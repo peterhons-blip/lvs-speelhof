@@ -43,10 +43,75 @@ class PortalLogsController extends Controller
         abort_unless(self::canOpen($request, $access), 403);
     }
 
-    public function index(Request $request, LibraryAccess $access)
+    private function recentErrors(): array
+    {
+        $rows=[];
+            // Only timestamps and levels, never exception messages, traces or raw log contents.
+            foreach (['laravel.log','laravel-'.now()->format('Y-m-d').'.log','laravel-'.now()->subDay()->format('Y-m-d').'.log'] as $file) {
+                $handle=@fopen(storage_path('logs/'.$file),'rb');
+                if (!$handle) continue;
+                try {
+                    $size=fstat($handle)['size'] ?? 0;
+                    $offset=max(0,$size-1048576);
+                    fseek($handle,$offset);
+                    if ($offset) fgets($handle);
+                    $tail=stream_get_contents($handle,1048576);
+                } finally { fclose($handle); }
+                foreach (array_reverse(explode("\n",(string)$tail)) as $line) {
+                    if (preg_match('/^\[([0-9-]+ [0-9:]+)\] [\w.-]+\.(ERROR|CRITICAL|ALERT|EMERGENCY):/',$line,$m)) $rows[]=[$m[1],$m[2],$file];
+                }
+            }
+            usort($rows,fn($a,$b)=>strcmp($b[0],$a[0]));
+            $rows=array_slice($rows,0,200);
+        return $rows;
+    }
+
+    private function summarize(string $section, PortalActivityLog $activity): array
+    {
+        if (in_array($section,['aanmeldingen','beheer','systeemfouten'],true)) {
+            $rows=$section==='systeemfouten' ? $this->recentErrors() : $activity->recent($section==='aanmeldingen'?'login':'management');
+            return [
+                'count'=>count($rows), 'latest'=>$rows[0][0] ?? null,
+                'scope'=>$section==='systeemfouten' ? 'Recente fouten (max. 200)' : 'Recente registraties (max. 500, 30 dagen)',
+                'secondary'=>$section==='aanmeldingen' ? count(array_filter($rows,fn($row)=>$row[3]!=='success')).' mislukte registraties in dit overzicht' : null,
+                'available'=>true,
+            ];
+        }
+        $sources=match($section) {
+            'email','smartschool'=>[['portal_sent_items','created_at','channel',$section]],
+            'synchronisaties'=>[['smartschool_sync_runs','created_at',null,null],['smartschool_staff_sync_runs','created_at',null,null],['scheduled_task_runs','started_at','task_key','class_staff_sync']],
+            'taken'=>[['scheduled_task_runs','started_at',null,null]],
+            'bibliotheek'=>[['library_loan_events','created_at',null,null],['library_copy_events','created_at',null,null]],
+            default=>[],
+        };
+        $count=0; $latest=null; $failed=0; $available=0;
+        foreach ($sources as [$table,$date,$filter,$value]) {
+            if (!Schema::hasTable($table)) continue;
+            $available++;
+            $query=DB::table($table);
+            if ($filter!==null) $query->where($filter,$value);
+            $summary=(clone $query)->selectRaw("COUNT(*) as total, MAX($date) as latest")->first();
+            $count+=(int)$summary->total;
+            if ($summary->latest && ($latest===null || $summary->latest>$latest)) $latest=$summary->latest;
+            if (in_array($section,['email','smartschool'],true)) {
+                $failed+=(clone $query)->where('status','failed')->count();
+            }
+        }
+        return [
+            'count'=>$count, 'latest'=>$latest,
+            'scope'=>$available<count($sources) ? 'Beschikbare registraties (bron ontbreekt)' : 'Alle bewaarde registraties',
+            'secondary'=>in_array($section,['email','smartschool'],true) && $available ? $failed.' mislukt' : null,
+            'available'=>$available>0,
+        ];
+    }
+
+    public function index(Request $request, LibraryAccess $access, PortalActivityLog $activity)
     {
         $this->authorizeLogs($request,$access);
-        return response()->view('logs.index',['sections'=>self::visibleSections($request,$access)])->header('Cache-Control','private, no-store');
+        $sections=self::visibleSections($request,$access);
+        $summaries=[];
+        foreach ($sections as $key=>$label) $summaries[$key]=$this->summarize($key,$activity);
+        return response()->view('logs.index',compact('sections','summaries'))->header('Cache-Control','private, no-store');
     }
 
     public function show(Request $request, LibraryAccess $access, PortalActivityLog $activity, string $section)
@@ -90,23 +155,7 @@ class PortalLogsController extends Controller
             $note='Bestaande gebeurtenissen, maximaal 100 per type. Geen vrije tekst met mogelijk vertrouwelijke informatie.';
         } else {
             $headers=['Tijdstip','Niveau','Bron'];
-            // Only timestamps and levels, never exception messages, traces or raw log contents.
-            foreach (['laravel.log','laravel-'.now()->format('Y-m-d').'.log','laravel-'.now()->subDay()->format('Y-m-d').'.log'] as $file) {
-                $handle=@fopen(storage_path('logs/'.$file),'rb');
-                if (!$handle) continue;
-                try {
-                    $size=fstat($handle)['size'] ?? 0;
-                    $offset=max(0,$size-1048576);
-                    fseek($handle,$offset);
-                    if ($offset) fgets($handle);
-                    $tail=stream_get_contents($handle,1048576);
-                } finally { fclose($handle); }
-                foreach (array_reverse(explode("\n",(string)$tail)) as $line) {
-                    if (preg_match('/^\[([0-9-]+ [0-9:]+)\] [\w.-]+\.(ERROR|CRITICAL|ALERT|EMERGENCY):/',$line,$m)) $rows[]=[$m[1],$m[2],$file];
-                }
-            }
-            usort($rows,fn($a,$b)=>strcmp($b[0],$a[0]));
-            $rows=array_slice($rows,0,200);
+            $rows=$this->recentErrors();
             $note='Laatste foutregistraties uit begrensde logbestanden. Foutdetails en stacktraces worden bewust niet in het portaal getoond.';
         }
         return response()->view('logs.show',compact('title','headers','rows','note','pagination','section'))->header('Cache-Control','private, no-store');
