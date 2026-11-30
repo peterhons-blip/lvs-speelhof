@@ -62,13 +62,33 @@ class LibraryLoanController extends Controller
         $loans = $query->orderByRaw('CASE WHEN loans.returned_at IS NULL AND loans.due_date < CURDATE() THEN 0 ELSE 1 END')
             ->orderByDesc('loans.id')->paginate(30)->withQueryString();
 
+        $historyFilters = [];
+        $historyLabels = [];
+        $scope = DB::table('library_loans');
+        foreach (['student_id'=>'leerling_id','staff_id'=>'staff_user_id','copy_id'=>'copy_id'] as $key=>$column) {
+            if (!$request->filled($key)) continue;
+            $id = (int)$request->query($key);
+            $historyFilters[$key] = $id;
+            $scope->where($column,$id);
+            if ($key === 'student_id') {
+                $person = DB::table('leerlingen')->where('id',$id)->first(['voornaam','naam']);
+                $historyLabels[] = 'Leerling: '.(trim(($person->voornaam ?? '').' '.($person->naam ?? '')) ?: '#'.$id);
+            } elseif ($key === 'staff_id') {
+                $person = DB::table('users')->where('id',$id)->first(['voornaam','name']);
+                $historyLabels[] = 'Personeelslid: '.(trim(($person->voornaam ?? '').' '.($person->name ?? '')) ?: '#'.$id);
+            } else {
+                $copy = DB::table('library_copies as copies')->join('library_books as books','books.id','=','copies.book_id')
+                    ->where('copies.id',$id)->first(['copies.barcode','books.title']);
+                $historyLabels[] = 'Exemplaar: '.($copy ? $copy->title.' · '.$copy->barcode : '#'.$id);
+            }
+        }
         $totals = [
-            'open' => DB::table('library_loans')->whereNull('returned_at')->count(),
-            'overdue' => DB::table('library_loans')->whereNull('returned_at')->where('due_date', '<', now()->toDateString())->count(),
-            'returned' => DB::table('library_loans')->whereNotNull('returned_at')->count(),
+            'open' => (clone $scope)->whereNull('returned_at')->count(),
+            'overdue' => (clone $scope)->whereNull('returned_at')->where('due_date', '<', now()->toDateString())->count(),
+            'returned' => (clone $scope)->whereNotNull('returned_at')->count(),
         ];
 
-        return view('bibliotheek.loans.index', compact('loans', 'totals', 'search', 'mode'));
+        return view('bibliotheek.loans.index', compact('loans', 'totals', 'search', 'mode', 'historyFilters', 'historyLabels'));
     }
 
     public function create(Request $request): View

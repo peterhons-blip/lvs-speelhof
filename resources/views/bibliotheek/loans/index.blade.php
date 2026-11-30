@@ -9,6 +9,9 @@
 @endsection
 @section('content')
 <style>
+.loan-history-banner { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; border-left:4px solid #ce0058; }
+.loan-history-banner h2 { margin:4px 0; }
+.loan-history-banner p { margin:0; }
 .loan-list-card .loan-list-filters { display:grid; grid-template-columns:minmax(200px,2fr) minmax(150px,1fr) auto; gap:12px; align-items:end; margin-bottom:16px; }
 .loan-list-card .loan-list-filters .loan-clear-filter { grid-column:1/-1; }
 .loan-list-card .loan-list-filters input,.loan-list-card .loan-list-filters select { min-height:38px; padding:8px 10px; font-size:14px; }
@@ -38,8 +41,8 @@
     <div class="library-page-head">
         <div>
             <p class="portal-eyebrow">BIBLIOTHEEK / UITLEENBEHEER</p>
-            <h1>Uitleningen</h1>
-            <p>Registreer, verleng en sluit uitleningen af per fysiek exemplaar.</p>
+            <h1>{{ $historyLabels ? 'Uitleenhistoriek' : 'Uitleningen' }}</h1>
+            <p>{{ $historyLabels ? implode(' · ', $historyLabels) : 'Registreer, verleng en sluit uitleningen af per fysiek exemplaar.' }}</p>
         </div>
         @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.loans.create'))
 <a href="{{ route('bibliotheek.loans.create') }}" class="library-button library-button-primary">+ Boek uitlenen</a>
@@ -48,14 +51,20 @@
     @if(session('success'))<div class="library-message" role="status">{{ session('success') }}</div>@endif
     @if($errors->any())<div class="library-errors" role="alert"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
 
+    @if($historyLabels)
+    <section class="library-form-card loan-history-banner" aria-label="Actieve historiekfilter">
+        <div><p class="portal-eyebrow">GEFILTERDE UITLEENHISTORIEK</p><h2>{{ implode(' · ', $historyLabels) }}</h2><p>De lijst en de aantallen hieronder gelden uitsluitend voor deze selectie.</p></div>
+        <a class="library-button library-button-secondary" href="{{ route('bibliotheek.loans.index',['filter'=>'all']) }}">Terug naar alle uitleningen</a>
+    </section>
+    @endif
     <div class="library-loan-stats">
-        <a href="{{ route('bibliotheek.loans.index', ['filter' => 'open']) }}" class="library-loan-stat">
+        <a href="{{ route('bibliotheek.loans.index', ['filter' => 'open'] + $historyFilters) }}" class="library-loan-stat">
             <span>Openstaande uitleningen</span><strong>{{ $totals['open'] }}</strong>
         </a>
-        <a href="{{ route('bibliotheek.loans.index', ['filter' => 'overdue']) }}" class="library-loan-stat {{ $totals['overdue'] ? 'library-loan-stat-alert' : '' }}">
+        <a href="{{ route('bibliotheek.loans.index', ['filter' => 'overdue'] + $historyFilters) }}" class="library-loan-stat {{ $totals['overdue'] ? 'library-loan-stat-alert' : '' }}">
             <span>Te laat</span><strong>{{ $totals['overdue'] }}</strong>
         </a>
-        <a href="{{ route('bibliotheek.loans.index', ['filter' => 'returned']) }}" class="library-loan-stat">
+        <a href="{{ route('bibliotheek.loans.index', ['filter' => 'returned'] + $historyFilters) }}" class="library-loan-stat">
             <span>Ingeleverd</span><strong>{{ $totals['returned'] }}</strong>
         </a>
     </div>
@@ -90,7 +99,6 @@
     <section class="library-form-card loan-list-card">
         <form method="get" class="library-loan-filters loan-list-filters">
             @foreach(['student_id','staff_id','copy_id'] as $key)@if(request()->filled($key))<input type="hidden" name="{{ $key }}" value="{{ request($key) }}">@endif @endforeach
-            @if(request()->hasAny(['student_id','staff_id','copy_id']))<a href="{{ route('bibliotheek.loans.index',['filter'=>'all']) }}" class="loan-clear-filter loan-history-link">Historiekfilter wissen</a>@endif
             <div class="library-field"><label for="loan-search">Zoeken op ontlener, titel of barcode</label>
                 <input id="loan-search" name="q" value="{{ $search }}" placeholder="Naam, gebruikersnaam, boek of barcode">
             </div>
