@@ -12,6 +12,23 @@
 @endsection
 
 @section('content')
+<style>
+.book-detail-toolbar { align-items:flex-start; flex-wrap:wrap; }
+.book-copy-quick { display:flex; flex-wrap:wrap; gap:5px; align-items:flex-start; }
+.book-copy-quick .library-button { min-height:32px; padding:6px 9px; font-size:12px; line-height:1.35; white-space:nowrap; }
+.book-copy-more,.book-delete-panel { min-width:0; }
+.book-copy-more > summary,.book-delete-panel > summary { cursor:pointer; list-style:none; display:inline-flex; align-items:center; gap:5px; }
+.book-copy-more > summary::-webkit-details-marker,.book-delete-panel > summary::-webkit-details-marker { display:none; }
+.book-copy-more > summary::after,.book-delete-panel > summary::after { content:' ▾'; }
+.book-action-panel { display:grid; gap:8px; padding:10px; margin-top:6px; border:1px solid #dbe3eb; border-radius:8px; background:#fff; max-width:290px; }
+.book-action-panel form { margin:0; }
+.book-action-panel p { margin:0; }
+.book-action-panel .library-button { justify-content:center; width:100%; }
+.book-status-details > summary { cursor:pointer; font-weight:600; padding:5px 0; }
+.book-status-form { display:grid; gap:6px; padding-top:6px; }
+.book-status-form input,.book-status-form select { width:100%; min-width:0; box-sizing:border-box; }
+.book-danger { color:#b42318 !important; }
+</style>
 <main class="library-page" aria-labelledby="book-title">
     <div class="library-page-head">
         <div><p class="portal-eyebrow">BIBLIOTHEEK / BOEKENCATALOGUS</p><h1 id="book-title">{{ $book->title }}</h1><p>{{ $book->authors ?: 'Auteur onbekend' }}</p></div>
@@ -26,23 +43,29 @@
         @endif
     </div>@endif
     @if($errors->any())<div class="library-errors" role="alert"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
-    <div class="library-form-actions">
+    <div class="library-form-actions book-detail-toolbar">
         @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.qr.view'))
-<a class="library-button library-button-secondary" href="{{ route('bibliotheek.books.qr-labels', ['book' => $book->id]) }}">Alle QR-codes van dit boek</a>
-@endif
+            <a class="library-button library-button-secondary" href="{{ route('bibliotheek.books.qr-labels', ['book' => $book->id]) }}">Alle QR-codes</a>
+        @endif
         @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.books.edit'))
-<a class="library-button library-button-secondary" href="{{ route('bibliotheek.books.edit', $book) }}">Boek bewerken</a>
-@endif
-        @if($book->copies->every(fn ($copy) => $copy->status === 'beschikbaar'))
-            @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.books.delete'))
-<form method="post" action="{{ route('bibliotheek.books.destroy', $book) }}" onsubmit="return confirm('Dit boek en alle bijbehorende exemplaren definitief verwijderen? Dit kan niet ongedaan gemaakt worden.');">
-                @csrf
-                @method('DELETE')
-                <button class="library-button library-button-secondary" type="submit">Boek verwijderen</button>
-            </form>
-@endif
-        @else
-            <span class="library-help">Verwijderen niet mogelijk: een exemplaar is niet beschikbaar of uitgeleend.</span>
+            <a class="library-button library-button-secondary" href="{{ route('bibliotheek.books.edit', $book) }}">Boek bewerken</a>
+        @endif
+        @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.books.delete'))
+            <details class="book-delete-panel">
+                <summary class="library-button library-button-secondary book-danger">Volledig boek verwijderen</summary>
+                <div class="book-action-panel">
+                    @if($book->copies->every(fn ($copy) => $copy->status === 'beschikbaar'))
+                        <p class="library-help">Verwijdert het boek en alle {{ $book->copies->count() }} exemplaren, uitsluitend als er geen reservering of historiek is.</p>
+                        <form method="post" action="{{ route('bibliotheek.books.destroy', $book) }}" onsubmit="return confirm('Dit boek en alle bijbehorende exemplaren definitief verwijderen? Dit kan niet ongedaan gemaakt worden.');">
+                            @csrf
+                            @method('DELETE')
+                            <button class="library-button library-button-secondary book-danger" type="submit">Definitief verwijderen</button>
+                        </form>
+                    @else
+                        <p class="library-help">Verwijderen niet mogelijk: minstens één exemplaar is niet beschikbaar. Gebruik afvoeren om historiek te behouden.</p>
+                    @endif
+                </div>
+            </details>
         @endif
     </div>
     <section class="library-detail-card">
@@ -71,37 +94,50 @@
                         <tr><td><strong>{{ $copy->barcode }}</strong></td><td>{{ $copy->shelf_location ?: '—' }}</td><td>{{ ucfirst($copy->condition) }}</td><td><span class="library-pill">{{ app(\App\Services\LibraryReservations::class)->active()->where('reserved_copy_id',$copy->id)->exists() ? 'Gereserveerd' : ucfirst($copy->status) }}</span></td>
                             <td>{{ $copy->qr_printed_at ? 'Etiket bevestigd' : ($copy->qr_generated_at ? 'QR gemaakt' : 'Nog niet gemaakt') }}</td>
                             <td>{{ $copy->notes ?: '—' }}</td><td>
-                            <div class="library-copy-actions">
-                                @if($copy->status === 'beschikbaar')
-                                    @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.loans.create'))
-<a class="library-button library-button-primary" href="{{ route('bibliotheek.loans.create', ['barcode' => $copy->barcode]) }}" aria-label="Exemplaar {{ $copy->barcode }} uitlenen">Uitlenen</a>
-@endif
+                            <div class="book-copy-quick">
+                                @if($copy->status === 'beschikbaar' && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.loans.create'))
+                                    <a class="library-button library-button-primary" href="{{ route('bibliotheek.loans.create', ['barcode' => $copy->barcode]) }}" aria-label="Exemplaar {{ $copy->barcode }} uitlenen">Uitlenen</a>
                                 @endif
                                 @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.qr.view'))
-<a class="library-button library-button-secondary" href="{{ route('bibliotheek.books.qr-labels', ['copy' => $copy->id]) }}">Etiket afdrukken</a>
-@endif
-                                <button type="button" class="library-button library-button-secondary library-single-qr" data-barcode="{{ $copy->barcode }}" data-copy-id="{{ $copy->id }}" aria-label="QR-code voor exemplaar {{ $copy->barcode }} downloaden">QR downloaden</button>
+                                    <a class="library-button library-button-secondary" href="{{ route('bibliotheek.books.qr-labels', ['copy' => $copy->id]) }}">Etiket</a>
+                                    <button type="button" class="library-button library-button-secondary library-single-qr" data-barcode="{{ $copy->barcode }}" data-copy-id="{{ $copy->id }}" aria-label="QR-code voor exemplaar {{ $copy->barcode }} downloaden">QR</button>
+                                @endif
                                 @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.copies.edit'))
-<a class="library-button library-button-secondary" href="{{ route('bibliotheek.books.copies.edit', [$book, $copy]) }}" aria-label="Exemplaar {{ $copy->barcode }} bewerken">Bewerken</a>
-@endif
-                                @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.loans.view'))
-                                    <a class="library-button library-button-secondary" href="{{ route('bibliotheek.loans.index',['filter'=>'all','copy_id'=>$copy->id]) }}">Uitleenhistoriek</a>
+                                    <a class="library-button library-button-secondary" href="{{ route('bibliotheek.books.copies.edit', [$book, $copy]) }}" aria-label="Exemplaar {{ $copy->barcode }} bewerken">Bewerken</a>
                                 @endif
-                                @if($copy->status !== 'uitgeleend' && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.copies.status'))
-                                    <form method="post" action="{{ route('bibliotheek.books.copies.status',[$book,$copy]) }}">@csrf
-                                    <select name="status">@foreach(['beschikbaar','beschadigd','verloren','afgevoerd'] as $status)<option @selected($copy->status===$status)>{{ $status }}</option>@endforeach</select>
-                                    <input name="note" required maxlength="2000" placeholder="Reden statuswijziging"><button class="library-button library-button-secondary">Status wijzigen</button></form>
-                                @endif
-                                @if($copy->status === 'beschikbaar')
-                                    @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.copies.delete'))
-<form method="post" action="{{ route('bibliotheek.books.copies.destroy', [$book, $copy]) }}" onsubmit="return confirm('Exemplaar {{ $copy->barcode }} definitief verwijderen? Het boek en de andere exemplaren blijven behouden.');">
-                                        @csrf
-                                        @method('DELETE')
-                                        <button type="submit" class="library-button library-button-secondary" aria-label="Exemplaar {{ $copy->barcode }} verwijderen">Verwijderen</button>
-                                    </form>
-@endif
-                                @else
-                                    <small class="library-help">Niet verwijderbaar zolang het exemplaar niet beschikbaar is.</small>
+                                @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.loans.view') || app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.copies.status') || app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.copies.delete'))
+                                    <details class="book-copy-more">
+                                        <summary class="library-button library-button-secondary">Meer acties</summary>
+                                        <div class="book-action-panel">
+                                            @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.loans.view'))
+                                                <a class="library-button library-button-secondary" href="{{ route('bibliotheek.loans.index',['filter'=>'all','copy_id'=>$copy->id]) }}">Uitleenhistoriek</a>
+                                            @endif
+                                            @if($copy->status !== 'uitgeleend' && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.copies.status'))
+                                                <details class="book-status-details">
+                                                    <summary>Status wijzigen</summary>
+                                                    <form method="post" action="{{ route('bibliotheek.books.copies.status',[$book,$copy]) }}" class="book-status-form">
+                                                        @csrf
+                                                        <label for="status-{{ $copy->id }}">Nieuwe status</label>
+                                                        <select id="status-{{ $copy->id }}" name="status">@foreach(['beschikbaar','beschadigd','verloren','afgevoerd'] as $status)<option @selected($copy->status===$status)>{{ $status }}</option>@endforeach</select>
+                                                        <label for="note-{{ $copy->id }}">Reden</label>
+                                                        <input id="note-{{ $copy->id }}" name="note" required maxlength="2000" placeholder="Reden statuswijziging">
+                                                        <button class="library-button library-button-secondary">Opslaan</button>
+                                                    </form>
+                                                </details>
+                                            @endif
+                                            @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.copies.delete'))
+                                                @if($copy->status === 'beschikbaar')
+                                                    <form method="post" action="{{ route('bibliotheek.books.copies.destroy', [$book, $copy]) }}" onsubmit="return confirm('Dit exemplaar definitief verwijderen? Het boek en de andere exemplaren blijven behouden.');">
+                                                        @csrf
+                                                        @method('DELETE')
+                                                        <button type="submit" class="library-button library-button-secondary book-danger">Exemplaar verwijderen</button>
+                                                    </form>
+                                                @else
+                                                    <small class="library-help">Exemplaar niet beschikbaar voor verwijdering.</small>
+                                                @endif
+                                            @endif
+                                        </div>
+                                    </details>
                                 @endif
                             </div>
                         </td></tr>
