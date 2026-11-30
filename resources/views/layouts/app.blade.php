@@ -203,10 +203,23 @@ $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccoun
                                 @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.birthdays.manage'))
                                 <a href="{{ route('beheer.birthdays.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.birthdays.*') ? 'is-active' : '' }}" @if(request()->routeIs('beheer.birthdays.*')) aria-current="page" @endif>Verjaardagsberichten</a>
                                 @endif
-                                @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.sent_items.view'))
+                                @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.sent_items.view') && (!\Illuminate\Support\Facades\Route::has('logs.index') || app(\App\Services\LibraryAccess::class)->role(request()) !== 'ict_coordinator' || session()->has('portal_preview')))
                                 <a href="{{ route('beheer.sent-items.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.sent-items.*') ? 'is-active' : '' }}" @if(request()->routeIs('beheer.sent-items.*')) aria-current="page" @endif>Verzonden items</a>
                                 @endif
                             </nav>
+                        @endif
+                    </div>
+                    @endif
+                    @if(\Illuminate\Support\Facades\Route::has('logs.index') && app(\App\Services\LibraryAccess::class)->role(request()) === 'ict_coordinator' && !session()->has('portal_preview'))
+                    <div class="portal-nav-module">
+                        <a href="{{ route('logs.index') }}" class="portal-nav-link {{ request()->routeIs('logs.*') ? 'is-current' : '' }}"><span class="portal-nav-icon" aria-hidden="true">☷</span> Logs</a>
+                        @if(request()->routeIs('logs.*'))
+                        <nav class="portal-nav-submenu" aria-label="Logs">
+                            <a href="{{ route('logs.index') }}" class="portal-nav-subitem {{ request()->routeIs('logs.index') ? 'is-active' : '' }}">Overzicht</a>
+                            @foreach(\App\Http\Controllers\PortalLogsController::SECTIONS as $key=>$label)
+                            <a href="{{ route('logs.show',['section'=>$key]) }}" class="portal-nav-subitem {{ request()->route('section') === $key ? 'is-active' : '' }}">{{ $label }}</a>
+                            @endforeach
+                        </nav>
                         @endif
                     </div>
                     @endif

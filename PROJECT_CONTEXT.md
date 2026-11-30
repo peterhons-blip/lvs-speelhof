@@ -163,3 +163,7 @@ Status: [x] = afgewerkt/bevestigd binnen beschreven scope; [ ] = nog testen, ver
 5. Overige uitbreidingen na prioritering.
 
 Bewaar bestaande werkende flows. Actualiseer deze planning na wezenlijke wijzigingen en onderscheid code-aanwezigheid, functionele test, productiebevestiging en open voorstellen.
+
+## 9. Logs (30 november 2026)
+
+Afzonderlijke ICT-only hoofdmodule /logs, geblokkeerd tijdens preview. Acht onderdelen: aanmeldingen, beheersverzoeken, e-mail, Smartschool, synchronisaties, geplande taken, systeemfouten en bibliotheek. Hergebruik bestaande historiektabellen; nieuwe aanmeld-/beheersverzoekmetadata in dagelijkse portal-activity logs (30 dagen). Geen nieuwe migraties, geen requestinhoud, tokens, IP-adressen of ruwe exceptiontekst. Beheersverzoeken zijn geen volledige wijzigingsaudit; oude gegevens worden niet gereconstrueerd. Bestaande gedelegeerde toegang tot Verzonden items blijft behouden. TODO: functioneel testen, veldgerichte audit uitbreiden waar nodig, filters en privacyretentie evalueren. 

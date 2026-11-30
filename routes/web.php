@@ -18,7 +18,9 @@ Route::get('/logout', [SmartschoolController::class, 'logout'])->name('logout');
 Route::get('/mijn-portaal', [\App\Http\Controllers\ExternalPortalController::class,'index'])->name('external.dashboard');
 Route::post('/mijn-portaal/aanvragen', [\App\Http\Controllers\ExternalLibraryWorkflowController::class,'submit'])->name('external.requests.submit')->middleware('throttle:20,1');
 // ===== Protected (na SSO) =====
-Route::middleware([EnsureSmartschoolAuthenticated::class])->group(function () {
+Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\RecordManagementActivity::class])->group(function () {
+    Route::get('/logs', [\App\Http\Controllers\PortalLogsController::class,'index'])->name('logs.index');
+    Route::get('/logs/{section}', [\App\Http\Controllers\PortalLogsController::class,'show'])->whereIn('section',['aanmeldingen','beheer','email','smartschool','synchronisaties','taken','systeemfouten','bibliotheek'])->name('logs.show');
     Route::get('/mijn-bibliotheek', [\App\Http\Controllers\ExternalPortalController::class,'staff'])->name('personal-library.index');
     Route::post('/mijn-bibliotheek/aanvragen', [\App\Http\Controllers\ExternalLibraryWorkflowController::class,'submitStaff'])->middleware('throttle:20,1')->name('personal-library.submit');
     Route::post('/beheer/preview/{staff}', [\App\Http\Controllers\PortalPreviewController::class,'start'])->whereNumber('staff')->name('portal-preview.start');

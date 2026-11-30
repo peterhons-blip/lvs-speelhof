@@ -37,6 +37,10 @@ class ManagementDashboardController extends Controller
             }
         }
 
+        if ($access->role($request) === 'ict_coordinator' && !$request->session()->has('portal_preview') && \Illuminate\Support\Facades\Route::has('logs.index')) {
+            $sections = array_values(array_filter($sections, fn($section) => $section['route'] !== 'beheer.sent-items.index'));
+        }
+
         $stats = [];
         if ($access->has($request, 'beheer.staff.manage') && Schema::hasTable('users')) {
             $activeStaff = DB::table('users')->where('schoolid', 1)

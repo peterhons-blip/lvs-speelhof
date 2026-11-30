@@ -47,11 +47,13 @@ class SmartschoolController extends Controller
     {
         $state=$request->session()->pull('smartschool_oauth_state');
         if (!is_string($state) || !is_string($request->query('state')) || !hash_equals($state,$request->query('state'))) {
+            \App\Services\PortalActivityLog::record('login','invalid_state');
             return redirect('/')->with('error','Ongeldige aanmeldsessie. Probeer opnieuw.');
         }
         $code = $request->get('code');
 
         if (!$code) {
+            \App\Services\PortalActivityLog::record('login','missing_code');
             return redirect('/')->with('error', 'Geen autorisatiecode ontvangen.');
         }
 
@@ -67,6 +69,7 @@ class SmartschoolController extends Controller
         $data = $response->json();
 
         if (!isset($data['access_token'])) {
+            \App\Services\PortalActivityLog::record('login','token_failed');
             return redirect('/')->with('error', 'Geen toegangstoken ontvangen.');
         }
 
@@ -91,6 +94,7 @@ class SmartschoolController extends Controller
         $co=in_array($user->isCoAccount??null,[1,'1',true],true);
         $username=trim((string)($user->username??''));
         if (!$expectedHost || !$actualHost || strcasecmp($expectedHost,$actualHost)!==0 || $main===$co || $username==='' || empty($user->userID)) {
+            \App\Services\PortalActivityLog::record('login','invalid_account');
             return redirect('/')->with('error','Smartschool-accounttype of schoolplatform kon niet worden bevestigd.');
         }
         $baseUser=$main ? User::where('smartschool_gebruikersnaam',$username)->where('schoolid',1)->first() : null;
@@ -99,7 +103,8 @@ class SmartschoolController extends Controller
             $access=app(\App\Services\ExternalPortalAccess::class);
             $student=$access->student($username,$role);
             if (!$student || !$access->has($role,'dashboard.view',(int)$student->id)) {
-                return redirect('/')->with('error','Je account heeft geen toegang tot dit portaal. Contacteer de school.');
+                \App\Services\PortalActivityLog::record('login','access_denied');
+            return redirect('/')->with('error','Je account heeft geen toegang tot dit portaal. Contacteer de school.');
             }
             $request->session()->invalidate();
             $request->session()->regenerateToken();
@@ -109,6 +114,7 @@ class SmartschoolController extends Controller
                 'gebruikersnaam'=>$username,'platform'=>$platform,'principal_type'=>$role,
                 'leerling_id'=>(int)$student->id,'groupname'=>$co?'Co-account':'Leerling',
             ]);
+            \App\Services\PortalActivityLog::record('login','success',$username,$role);
             return redirect()->route('external.dashboard');
         }
 
@@ -116,16 +122,19 @@ class SmartschoolController extends Controller
 
 
         if (!$baseUser) {
+            \App\Services\PortalActivityLog::record('login','unknown_account');
             return redirect('/')->with('error', 'Je account is niet gekend in het LVS. Contacteer de beheerder.');
         }
 
         // 2) Actuele Smartschool-status is onafhankelijk van de handmatige loginblokkering.
         if ($baseUser->smartschool_active !== null && (int) $baseUser->smartschool_active === 0) {
+            \App\Services\PortalActivityLog::record('login','inactive');
             return redirect('/')->with('error', 'Je account is niet meer actief volgens Smartschool.');
         }
 
         // 2) Is login toegestaan / account actief?
         if ((int)($baseUser->allowed_login ?? 0) !== 1) {   // of: $baseUser->active
+            \App\Services\PortalActivityLog::record('login','blocked');
             return redirect('/')->with('error', 'Je account is gedeactiveerd. Contacteer de beheerder.');
         }
 
@@ -152,6 +161,7 @@ class SmartschoolController extends Controller
             'groupname'      => $dbUser->groupname ?? null,
         ]);
 
+        \App\Services\PortalActivityLog::record('login','success',$username,'staff');
         return redirect('/'); // redirect na login
     }
 
