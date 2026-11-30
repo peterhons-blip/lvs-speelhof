@@ -5,7 +5,7 @@
 @endsection
 @section('content')
 <main class="library-page">
-    <div class="library-page-head"><div><p class="portal-eyebrow">LOGS / ICT</p><h1>{{ $title }}</h1><p>{{ $note }}</p></div><a class="library-button library-button-secondary" href="{{ route('logs.show',['section'=>$section]) }}">Vernieuwen</a></div>
+    <div class="library-page-head"><div><p class="portal-eyebrow">PORTAAL / LOGS</p><h1>{{ $title }}</h1><p>{{ $note }}</p></div><a class="library-button library-button-secondary" href="{{ route('logs.show',['section'=>$section]) }}">Vernieuwen</a></div>
     <section class="library-form-card">
         <div class="library-table-wrap"><table class="library-table">
             <thead><tr>@foreach($headers as $header)<th>{{ $header }}</th>@endforeach</tr></thead>

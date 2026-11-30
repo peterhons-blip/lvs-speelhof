@@ -17,21 +17,43 @@ class PortalLogsController extends Controller
         'systeemfouten'=>'Systeemfouten','bibliotheek'=>'Bibliotheekhistoriek',
     ];
 
+    public const SECTION_PERMISSIONS = [
+        'aanmeldingen'=>'logs.login.view', 'beheer'=>'logs.management.view',
+        'email'=>'logs.email.view', 'smartschool'=>'logs.smartschool.view',
+        'synchronisaties'=>'logs.sync.view', 'taken'=>'logs.tasks.view',
+        'systeemfouten'=>'logs.errors.view', 'bibliotheek'=>'logs.library.view',
+    ];
+
+    public static function canOpen(Request $request, LibraryAccess $access): bool
+    {
+        return !$request->session()->has('portal_preview')
+            && $access->staffId($request) !== null
+            && $access->has($request, 'logs.view');
+    }
+
+    public static function visibleSections(Request $request, LibraryAccess $access): array
+    {
+        if (!self::canOpen($request, $access)) return [];
+        return array_filter(self::SECTIONS, fn($key) =>
+            $access->has($request, self::SECTION_PERMISSIONS[$key]), ARRAY_FILTER_USE_KEY);
+    }
+
     private function authorizeLogs(Request $request, LibraryAccess $access): void
     {
-        abort_unless($access->role($request)==='ict_coordinator' && !$request->session()->has('portal_preview'),403);
+        abort_unless(self::canOpen($request, $access), 403);
     }
 
     public function index(Request $request, LibraryAccess $access)
     {
         $this->authorizeLogs($request,$access);
-        return response()->view('logs.index',['sections'=>self::SECTIONS])->header('Cache-Control','private, no-store');
+        return response()->view('logs.index',['sections'=>self::visibleSections($request,$access)])->header('Cache-Control','private, no-store');
     }
 
     public function show(Request $request, LibraryAccess $access, PortalActivityLog $activity, string $section)
     {
         $this->authorizeLogs($request,$access);
         abort_unless(isset(self::SECTIONS[$section]),404);
+        $access->requirePermission($request, self::SECTION_PERMISSIONS[$section]);
         $title=self::SECTIONS[$section];
         $headers=[]; $rows=[]; $note=''; $pagination=null;
         if (in_array($section,['aanmeldingen','beheer'],true)) {

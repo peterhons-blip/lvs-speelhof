@@ -138,6 +138,20 @@ return [
             'coaccount.library.renew.request' => 'Bibliotheek · Verlenging aanvragen voor gekoppelde leerling',
         ],
     ],
+    'logs' => [
+        'label' => 'Logs',
+        'permissions' => [
+            'logs.view' => 'Hoofdmodule Logs openen (ook het gewenste onderdeel toestaan)',
+            'logs.login.view' => 'Aanmeldgeschiedenis bekijken',
+            'logs.management.view' => 'Beheersgeschiedenis bekijken',
+            'logs.email.view' => 'Verzonden e-mails bekijken',
+            'logs.smartschool.view' => 'Verzonden Smartschool-berichten bekijken',
+            'logs.sync.view' => 'Synchronisatiegeschiedenis bekijken',
+            'logs.tasks.view' => 'Uitvoeringshistoriek geplande taken bekijken',
+            'logs.errors.view' => 'Systeemfouten (tijdstip en niveau) bekijken',
+            'logs.library.view' => 'Bibliotheekhistoriek bekijken',
+        ],
+    ],
     'beheer' => [
         'label' => 'Portaalbeheer',
         'permissions' => [
