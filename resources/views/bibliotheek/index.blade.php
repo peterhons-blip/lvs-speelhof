@@ -20,6 +20,40 @@
             <span class="portal-library-status">Catalogus en uitleningen</span>
         </div>
 
+        @php
+            $libraryAccess=app(\App\Services\LibraryAccess::class);
+            $canCountBooks=$libraryAccess->has(request(),'bibliotheek.books.view');
+            $canCountLoans=$libraryAccess->has(request(),'bibliotheek.loans.view');
+        @endphp
+        @if($canCountBooks || $canCountLoans)
+        <style>
+            .bib-overview-counts {display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:0 0 20px}
+            .bib-overview-count {display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid #dce5ec;border-radius:12px;background:#fff;color:inherit;text-decoration:none}
+            .bib-overview-count strong {font-size:28px;line-height:1.2;font-variant-numeric:tabular-nums;color:#12365b}
+            .bib-overview-count span {font-size:13px;color:#526b83}
+            .bib-overview-count.is-late strong {color:#b42318}
+        </style>
+        <div class="bib-overview-counts" aria-label="Bibliotheek in cijfers">
+            @if($canCountBooks)
+                @php
+                    $bookCount=\App\Models\LibraryBook::count();
+                    $copyCount=\App\Models\LibraryCopy::count();
+                @endphp
+                <a class="bib-overview-count" href="{{ route('bibliotheek.books.index') }}"><span>Boeken (unieke titels)</span><strong>{{ number_format($bookCount,0,',','.') }}</strong></a>
+                <a class="bib-overview-count" href="{{ route('bibliotheek.books.index') }}"><span>Fysieke exemplaren</span><strong>{{ number_format($copyCount,0,',','.') }}</strong></a>
+            @endif
+            @if($canCountLoans)
+                @php
+                    $loanCounts=\Illuminate\Support\Facades\DB::table('library_loans')
+                        ->selectRaw('COUNT(*) AS total, COUNT(CASE WHEN returned_at IS NULL THEN 1 END) AS open_count, COUNT(CASE WHEN returned_at IS NULL AND due_date < ? THEN 1 END) AS overdue_count',[now('Europe/Brussels')->toDateString()])->first();
+                @endphp
+                <a class="bib-overview-count" href="{{ route('bibliotheek.loans.index',['filter'=>'all']) }}"><span>Uitleningen (totaal)</span><strong>{{ number_format($loanCounts->total,0,',','.') }}</strong></a>
+                <a class="bib-overview-count" href="{{ route('bibliotheek.loans.index',['filter'=>'open']) }}"><span>Momenteel uitgeleend</span><strong>{{ number_format($loanCounts->open_count,0,',','.') }}</strong></a>
+                <a class="bib-overview-count {{ $loanCounts->overdue_count ? 'is-late' : '' }}" href="{{ route('bibliotheek.loans.index',['filter'=>'overdue']) }}"><span>Te laat</span><strong>{{ number_format($loanCounts->overdue_count,0,',','.') }}</strong></a>
+            @endif
+        </div>
+        @endif
+
         <div class="portal-library-feature-grid" aria-label="Bibliotheekfuncties">
             @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.requests.manage'))
             <a href="{{ route('bibliotheek.requests.index',['type'=>'reserve']) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon">☷</span><h2>Reserveringen</h2><p>Beheer aanvragen, wachtlijsten en af te halen boeken.</p></a>

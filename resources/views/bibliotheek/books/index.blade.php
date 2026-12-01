@@ -45,6 +45,7 @@
             @if($query !== '')<a class="library-button library-button-secondary" href="{{ route('bibliotheek.books.index') }}">Wissen</a>@endif
         </div>
     </form>
+    <p class="library-help"><strong>{{ number_format($books->total(),0,',','.') }}</strong> {{ $query !== '' ? 'gevonden titels' : 'titels in de catalogus' }}</p>
     <div class="library-list">
         @forelse($books as $book)
             <a class="library-list-item" href="{{ route('bibliotheek.books.show', $book) }}">
