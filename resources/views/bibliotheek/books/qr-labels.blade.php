@@ -71,6 +71,7 @@
             $qrPercent=$qrTotal ? round(100*$qrConfirmed/$qrTotal) : 0;
             $qrTiles=[
                 ['all','Totaal exemplaren',$qrTotal,''],
+                ['generated','QR-codes aangemaakt (totaal)',$qrConfirmed+(int)$qrCounts->generated_unconfirmed,'is-generated'],
                 ['printed','Etiket bevestigd',$qrConfirmed,'is-confirmed'],
                 ['unprinted','Nog te bevestigen',$qrPending,'is-pending'],
                 ['generated_unprinted','QR gemaakt, niet bevestigd',(int)$qrCounts->generated_unconfirmed,'is-generated'],
@@ -122,6 +123,7 @@
                     <label for="qr-status-filter">QR-etiketstatus</label>
                     <select id="qr-status-filter" name="qr_status">
                         <option value="all" @selected($qrStatus === 'all')>Alle exemplaren</option>
+                        <option value="generated" @selected($qrStatus === 'generated')>QR-codes aangemaakt (alle)</option>
                         <option value="not_generated" @selected($qrStatus === 'not_generated')>QR-code nog niet gemaakt</option>
                         <option value="generated_unprinted" @selected($qrStatus === 'generated_unprinted')>QR gemaakt, etiket niet bevestigd</option>
                         <option value="unprinted" @selected($qrStatus === 'unprinted')>Nog geen etiket bevestigd</option>
@@ -221,14 +223,16 @@
     const mayTrack = @json(app(\App\Services\LibraryAccess::class)->has(request(), 'bibliotheek.qr.track'));
     const csrf = @json(csrf_token());
     async function recordGenerated(copies) {
-        if (!mayTrack || !copies.length) return;
-        try {
-            await fetch(generatedEndpoint, {
+        if (!copies.length) return;
+        if (!mayTrack) throw new Error('Geen recht om QR-status te registreren.');
+        const response = await fetch(generatedEndpoint, {
                 method: 'POST',
                 headers: {'Content-Type':'application/json', 'Accept':'application/json', 'X-CSRF-TOKEN': csrf},
                 body: JSON.stringify({copies: copies.map(item => item.id)})
             });
-        } catch { /* A download must still work if optional tracking is unavailable. */ }
+        if (!response.ok || response.redirected) throw new Error('QR-status opslaan mislukt (HTTP '+response.status+').');
+        const result=await response.json();
+        if (typeof result.recorded !== 'number') throw new Error('QR-status niet bevestigd door de server.');
     }
     const countElement = document.getElementById('qr-selection-count');
     const statusForm = document.getElementById('qr-status-form');
@@ -327,7 +331,7 @@
     const printLabels = () => {
         const selected = selectedCopies();
         if (ready && selected.length) {
-            void recordGenerated(selected);
+            void recordGenerated(selected).then(()=>notify('QR-status opgeslagen. Vernieuw de lijst voor actuele tellers.')).catch(error=>notify(error.message));
             window.print();
         } else notify('Selecteer eerst minstens één exemplaar.');
     };
@@ -342,8 +346,10 @@
         try {
             const selected = selectedCopies();
             await LibraryQr.downloadZip(selected, 'bibliotheek-exemplaren-qr.zip');
-            await recordGenerated(selected);
-            notify('ZIP met ' + selected.length + ' QR-codes klaar.');
+            try {
+                await recordGenerated(selected);
+                notify('ZIP met ' + selected.length + ' QR-codes klaar. Vernieuw de lijst voor actuele tellers.');
+            } catch(error) { notify('ZIP klaar, maar '+error.message); }
         } catch (error) {
             notify('Download mislukt: ' + error.message);
         } finally {

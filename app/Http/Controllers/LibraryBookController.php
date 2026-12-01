@@ -70,7 +70,7 @@ class LibraryBookController extends Controller
         $copyId = $request->query('copy');
         if ($copyId !== null && (! ctype_digit((string) $copyId) || (int) $copyId < 1)) abort(404);
         $qrStatus = (string) $request->query('qr_status', 'all');
-        if (! in_array($qrStatus, ['all', 'unprinted', 'printed', 'not_generated', 'generated_unprinted'], true)) $qrStatus = 'all';
+        if (! in_array($qrStatus, ['all', 'unprinted', 'printed', 'not_generated', 'generated_unprinted', 'generated'], true)) $qrStatus = 'all';
         $todayOnly = $request->boolean('today');
         $hasRegistrar = \Illuminate\Support\Facades\Schema::hasColumn('library_copies','registered_by');
         $access=app(\App\Services\LibraryAccess::class);
@@ -115,7 +115,8 @@ class LibraryBookController extends Controller
             COUNT(CASE WHEN copies.qr_printed_at IS NULL AND copies.qr_generated_at IS NULL THEN 1 END) AS not_generated")->first();
         if ($qrStatus === 'unprinted') $query->whereNull('copies.qr_printed_at');
         if ($qrStatus === 'printed') $query->whereNotNull('copies.qr_printed_at');
-        if ($qrStatus === 'not_generated') $query->whereNull('copies.qr_generated_at');
+        if ($qrStatus === 'generated') $query->where(fn($q)=>$q->whereNotNull('copies.qr_generated_at')->orWhereNotNull('copies.qr_printed_at'));
+        if ($qrStatus === 'not_generated') $query->whereNull('copies.qr_generated_at')->whereNull('copies.qr_printed_at');
         if ($qrStatus === 'generated_unprinted') {
             $query->whereNotNull('copies.qr_generated_at')->whereNull('copies.qr_printed_at');
         }
