@@ -11,6 +11,7 @@
 @section('content')
 <style>
 .qr-top-actions { margin-left:auto; display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:8px; }
+.qr-bottom-actions { margin-top:16px; padding-top:16px; border-top:1px solid #d6e2ef; }
 .qr-filter-card { background:#f6f9fc; border:1px solid #d6e2ef; border-radius:12px; padding:16px; margin:0 0 16px; }
 .qr-filter-card h2 { margin:0 0 4px; font-size:1.05rem; }
 .qr-filter-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:14px; align-items:start; }
@@ -161,6 +162,14 @@
         </div>
         <p id="qr-feedback" class="library-help" role="status">QR-codes genereren...</p>
         <div id="qr-sheets" class="library-label-sheets"></div>
+        <div class="library-qr-toolbar qr-bottom-actions">
+            <strong id="qr-selection-count-bottom">0 geselecteerd</strong>
+            <div class="qr-top-actions">
+                <button type="button" class="library-button library-button-primary" id="qr-download-zip-bottom">Geselecteerde QR-codes downloaden (ZIP)</button>
+                <button type="button" class="library-button library-button-secondary" id="qr-print-bottom">A4-etiketten afdrukken / PDF opslaan</button>
+            </div>
+            <p id="qr-feedback-bottom" class="library-help" role="status" style="width:100%;margin:0"></p>
+        </div>
     </section>
 </main>
 @endsection
@@ -254,6 +263,7 @@
         const offset = Number(startPosition.value) - 1;
         const selected = selectedCopies();
         countElement.textContent = selected.length + ' van ' + copies.length + ' exemplaren geselecteerd';
+        document.getElementById('qr-selection-count-bottom').textContent = countElement.textContent;
         const slots = Array(offset).fill(null).concat(selected);
         const sheetCount = selected.length ? Math.ceil(slots.length / 21) : 0;
         for (let page = 0; page < sheetCount; page++) {
@@ -277,32 +287,36 @@
     } catch (error) {
         feedback.textContent = 'QR-codes genereren is mislukt: ' + error.message;
     }
-    document.getElementById('qr-print').addEventListener('click', () => {
+    const bottomFeedback = document.getElementById('qr-feedback-bottom');
+    const notify = message => { feedback.textContent = message; bottomFeedback.textContent = message; };
+    const printLabels = () => {
         const selected = selectedCopies();
         if (ready && selected.length) {
             void recordGenerated(selected);
             window.print();
-        } else feedback.textContent = 'Selecteer eerst minstens één exemplaar.';
-    });
-    document.getElementById('qr-download-zip').addEventListener('click', async () => {
+        } else notify('Selecteer eerst minstens één exemplaar.');
+    };
+    const downloadButtons = ['qr-download-zip','qr-download-zip-bottom'].map(id=>document.getElementById(id));
+    const downloadLabels = async () => {
         if (!ready || !selectedCopies().length) {
-            feedback.textContent = 'Selecteer eerst minstens één exemplaar.';
+            notify('Selecteer eerst minstens één exemplaar.');
             return;
         }
-        const button = document.getElementById('qr-download-zip');
-        button.disabled = true;
-        feedback.textContent = 'ZIP-bestand wordt samengesteld...';
+        downloadButtons.forEach(button=>button.disabled=true);
+        notify('ZIP-bestand wordt samengesteld...');
         try {
             const selected = selectedCopies();
             await LibraryQr.downloadZip(selected, 'bibliotheek-exemplaren-qr.zip');
             await recordGenerated(selected);
-            feedback.textContent = 'ZIP met ' + selected.length + ' QR-codes klaar.';
+            notify('ZIP met ' + selected.length + ' QR-codes klaar.');
         } catch (error) {
-            feedback.textContent = 'Download mislukt: ' + error.message;
+            notify('Download mislukt: ' + error.message);
         } finally {
-            button.disabled = false;
+            downloadButtons.forEach(button=>button.disabled=false);
         }
-    });
+    };
+    downloadButtons.forEach(button=>button.addEventListener('click',downloadLabels));
+    ['qr-print','qr-print-bottom'].forEach(id=>document.getElementById(id).addEventListener('click',printLabels));
 })();
 </script>
 @endpush
