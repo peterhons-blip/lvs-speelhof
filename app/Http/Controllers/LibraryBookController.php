@@ -77,7 +77,7 @@ class LibraryBookController extends Controller
         $mayFilterRegistrar=$access->staffId($request)!==null;
         $registrar=$mayFilterRegistrar ? mb_substr(trim((string)$request->query('registrar','')),0,120) : '';
         $registrars=$hasRegistrar && $mayFilterRegistrar
-            ? DB::table('library_copies')->whereNotNull('registered_by')->where('registered_by','<>','')->distinct()->orderBy('registered_by')->pluck('registered_by')
+            ? DB::table('library_copies')->whereNotNull('registered_by')->whereRaw("TRIM(registered_by) <> ''")->distinct()->orderBy('registered_by')->pluck('registered_by')
             : collect();
         if (!$hasRegistrar) $registrar='';
         $registrarFilter=$registrar!=='';
@@ -102,7 +102,11 @@ class LibraryBookController extends Controller
             });
         }
 
-        if ($registrarFilter) $query->where('copies.registered_by',$registrar);
+        if ($registrar === 'Onbekend (geen registratiegebruiker)') {
+            $query->where(fn($q)=>$q->whereNull('copies.registered_by')->orWhereRaw("TRIM(copies.registered_by) = ''"));
+        } elseif ($registrarFilter) {
+            $query->where('copies.registered_by',$registrar);
+        }
         if ($todayOnly) $query->whereDate('copies.created_at', now()->toDateString());
         if ($qrStatus === 'unprinted') $query->whereNull('copies.qr_printed_at');
         if ($qrStatus === 'printed') $query->whereNotNull('copies.qr_printed_at');

@@ -79,8 +79,8 @@
                 <div class="library-field">
                     <label for="qr-registrar">Geregistreerd door</label>
                     <input id="qr-registrar" name="registrar" list="qr-registrars" value="{{ $registrar }}" placeholder="Alle gebruikers · typ een naam" autocomplete="off">
-                    <datalist id="qr-registrars">@foreach($registrars as $person)<option value="{{ $person }}"></option>@endforeach</datalist>
-                    <p class="library-help">Kies de Smartschool-gebruikersnaam van de invoerder.</p>
+                    <datalist id="qr-registrars"><option value="Onbekend (geen registratiegebruiker)"></option>@foreach($registrars as $person)<option value="{{ $person }}"></option>@endforeach</datalist>
+                    <p class="library-help">Kies de invoerder of ‘Onbekend’ voor exemplaren zonder registratiegebruiker.</p>
                 </div>
                 @endif
                 <div class="library-field">
@@ -131,7 +131,7 @@
                 @foreach($copies as $copy)
                     <label class="library-qr-choice">
                         <input class="qr-copy-checkbox" type="checkbox" value="{{ $copy->id }}" checked>
-                        <span><strong>{{ $copy->title }}</strong><small>{{ $copy->barcode }} · Staat: {{ ucfirst($copy->condition ?? 'onbekend') }} · {{ $copy->qr_printed_at ? 'Etiket bevestigd' : ($copy->qr_generated_at ? 'QR gemaakt' : 'Nog geen QR gemaakt') }}@if($mayFilterRegistrar && $hasRegistrar) · Door: {{ $copy->registered_by ?: 'Onbekend' }}@endif</small></span>
+                        <span><strong>{{ $copy->title }}</strong><small>{{ $copy->barcode }} · Staat: {{ ucfirst($copy->condition ?? 'onbekend') }} · {{ $copy->qr_printed_at ? 'Etiket bevestigd' : ($copy->qr_generated_at ? 'QR gemaakt' : 'Nog geen QR gemaakt') }}@if($mayFilterRegistrar && $hasRegistrar) · Door: {{ trim((string)$copy->registered_by) !== '' ? $copy->registered_by : 'Onbekend' }}@endif</small></span>
                     </label>
                 @endforeach
             </div>
