@@ -15,7 +15,7 @@
     <div class="library-page-head">
         <div>
             <p class="portal-eyebrow">BIBLIOTHEEK</p>
-            <h1 id="catalog-title">Boekencatalogus</h1>
+            <h1 id="catalog-title">{{ $damagedOnly ? 'Beschadigde boeken' : 'Boekencatalogus' }}</h1>
             <p>Zoek boeken op titel, auteur, ISBN of exemplaarbarcode.</p>
         </div>
         <div class="library-form-actions" style="margin:0">
@@ -38,6 +38,7 @@
     </div>
     @if(session('success'))<div class="library-message" role="status">{{ session('success') }}</div>@endif
     <form class="library-search" action="{{ route('bibliotheek.books.index') }}" method="get" role="search">
+        @if($damagedOnly)<input type="hidden" name="condition" value="beschadigd"><p class="library-help">Alleen titels met beschadigde exemplaren. <a href="{{ route('bibliotheek.books.index') }}">Toon alle boeken</a></p>@endif
         <label for="book-search">Zoeken in de catalogus</label>
         <div class="library-search-row">
             <input id="book-search" name="q" value="{{ $query }}" placeholder="Titel, auteur, ISBN of barcode" autocomplete="off">
@@ -58,6 +59,7 @@
                     <strong>{{ $book->title }}</strong>
                     @if($book->authors)<span>{{ $book->authors }}</span>@endif
                     <small>ISBN: {{ $book->isbn ?: 'Niet ingevuld' }}</small>
+                    @if($damagedOnly)<small style="color:#b42318;font-weight:700">{{ $book->damaged_copies_count }} beschadigd(e) exemplaar/exemplaren</small>@endif
                 </div>
                 <div class="library-stock"><strong>{{ $book->available_copies_count }} / {{ $book->copies_count }}</strong><small>beschikbaar</small></div>
                 <span class="library-arrow" aria-hidden="true">→</span>

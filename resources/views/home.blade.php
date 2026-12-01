@@ -74,7 +74,8 @@
                 </a>
                 @endif
                 @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.view'))
-<a class="portal-module portal-module-active" href="{{ route('bibliotheek.index') }}">
+<div class="portal-module portal-module-active" style="position:relative">
+                    <a href="{{ route('bibliotheek.index') }}" aria-label="Bibliotheekbeheer openen" style="position:absolute;inset:0;border-radius:inherit;z-index:1"></a>
                     <span class="portal-module-icon" aria-hidden="true">▤</span>
                     <strong>Bibliotheek</strong>
                     <span>Boeken, exemplaren, uitleningen, herinneringen, QR-codes en rapportages beheren.</span>
@@ -88,7 +89,7 @@
                         <span class="portal-module-alert portal-module-alert-danger">⚠ {{ $bibliotheek['te_laat'] }} uitlening(en) te laat</span>
                     @endif
                     @if(($bibliotheek['beschadigd'] ?? 0) > 0)
-                        <span class="portal-module-alert portal-module-alert-danger">⚠ {{ $bibliotheek['beschadigd'] }} beschadigde exemplaren</span>
+                        <a class="portal-module-alert portal-module-alert-danger" href="{{ $bibliotheek['beschadigd_url'] }}" style="position:relative;z-index:2;text-decoration:underline">⚠ {{ $bibliotheek['beschadigd'] }} {{ $bibliotheek['beschadigd'] === 1 ? 'beschadigd exemplaar' : 'beschadigde exemplaren' }} →</a>
                     @endif
                     @if(($bibliotheek['imports_wachten'] ?? 0) > 0)
                         <span class="portal-module-alert portal-module-alert-warning">⏳ {{ $bibliotheek['imports_wachten'] }} ISBN('s) wachten op verwerking</span>
@@ -97,7 +98,7 @@
                         <span class="portal-module-hint">Uitleningen en achterstallige boeken: binnenkort beschikbaar</span>
                     @endif
                     <span class="portal-module-footer">Bekijk de module <span aria-hidden="true">→</span></span>
-                </a>
+                </div>
 @endif
                 <div class="portal-module portal-module-disabled" aria-disabled="true">
                     <span class="portal-module-icon" aria-hidden="true">▣</span><span class="portal-module-status">Binnenkort</span>

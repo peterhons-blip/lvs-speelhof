@@ -63,6 +63,12 @@ class DashboardController extends Controller
             $bibliotheek['beschikbaar'] = (int) $counts->beschikbaar;
             $bibliotheek['niet_beschikbaar'] = (int) $counts->niet_beschikbaar;
             $bibliotheek['beschadigd'] = (int) $counts->beschadigd;
+            if ($bibliotheek['beschadigd'] > 0) {
+                $damagedTitles = DB::table('library_copies')->where('condition','beschadigd')->distinct()->limit(2)->pluck('book_id');
+                $bibliotheek['beschadigd_url'] = $damagedTitles->count() === 1
+                    ? route('bibliotheek.books.show', $damagedTitles->first())
+                    : route('bibliotheek.books.index', ['condition'=>'beschadigd']);
+            }
         }
 
         if ($canSeeLibrary && $access->has(request(),'bibliotheek.import.history') && Schema::hasTable('library_import_items')) {

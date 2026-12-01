@@ -17,7 +17,10 @@ class LibraryBookController extends Controller
     public function index(Request $request): View
     {
         $query = trim((string) $request->query('q', ''));
+        $damagedOnly = $request->query('condition') === 'beschadigd';
         $books = LibraryBook::query()
+            ->when($damagedOnly, fn($q)=>$q->whereHas('copies',fn($copies)=>$copies->where('condition','beschadigd')))
+            ->withCount(['copies as damaged_copies_count'=>fn($q)=>$q->where('condition','beschadigd')])
             ->withCount(['copies', 'copies as available_copies_count' => fn ($q) => app(\App\Services\LibraryReservations::class)->available($q->where('status', 'beschikbaar'))])
             ->when($query !== '', function ($q) use ($query) {
                 $q->where(function ($sub) use ($query) {
@@ -30,7 +33,7 @@ class LibraryBookController extends Controller
             ->orderBy('title')
             ->paginate(15)->withQueryString();
 
-        return view('bibliotheek.books.index', compact('books', 'query'));
+        return view('bibliotheek.books.index', compact('books', 'query', 'damagedOnly'));
     }
 
     public function qrLabels(Request $request): View
