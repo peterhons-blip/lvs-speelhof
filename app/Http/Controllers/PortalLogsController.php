@@ -81,7 +81,7 @@ class PortalLogsController extends Controller
             'email','smartschool'=>[['portal_sent_items','created_at','channel',$section]],
             'synchronisaties'=>[['smartschool_sync_runs','created_at',null,null],['smartschool_staff_sync_runs','created_at',null,null],['scheduled_task_runs','started_at','task_key','class_staff_sync']],
             'taken'=>[['scheduled_task_runs','started_at',null,null]],
-            'bibliotheek'=>[['library_loan_events','created_at',null,null],['library_copy_events','created_at',null,null]],
+            'bibliotheek'=>[['library_loan_events','created_at',null,null],['library_copy_events','created_at',null,null],['library_catalog_events','created_at',null,null]],
             default=>[],
         };
         $count=0; $latest=null; $failed=0; $available=0;
@@ -148,16 +148,49 @@ class PortalLogsController extends Controller
             }
             $note='Bestaande uitvoeringshistoriek. Gedetailleerde taaklogs blijven onder Beheer.';
         } elseif ($section==='bibliotheek') {
-            $headers=['Tijdstip','Type','Referentie','Actie','Medewerker'];
-            if (Schema::hasTable('library_loan_events')) foreach(DB::table('library_loan_events')->orderByDesc('id')->limit(100)->get(['created_at','loan_id','action','actor']) as $item) $rows[]=[$item->created_at,'Uitlening',$item->loan_id,$item->action,$item->actor];
-            if (Schema::hasTable('library_copy_events')) foreach(DB::table('library_copy_events')->orderByDesc('id')->limit(100)->get(['created_at','copy_id','old_status','new_status','actor']) as $item) $rows[]=[$item->created_at,'Exemplaar',$item->copy_id,$item->old_status.' → '.$item->new_status,$item->actor];
-            usort($rows,fn($a,$b)=>strcmp((string)$b[0],(string)$a[0]));
-            $note='Bestaande gebeurtenissen, maximaal 100 per type. Geen vrije tekst met mogelijk vertrouwelijke informatie.';
+            return $this->libraryHistory($request,$title);
         } else {
             $headers=['Tijdstip','Niveau','Bron'];
             $rows=$this->recentErrors();
             $note='Laatste foutregistraties uit begrensde logbestanden. Foutdetails en stacktraces worden bewust niet in het portaal getoond.';
         }
         return response()->view('logs.show',compact('title','headers','rows','note','pagination','section'))->header('Cache-Control','private, no-store');
+    }
+    private function libraryHistory(Request $request,string $title)
+    {
+        $sources=[];
+        if(Schema::hasTable('library_catalog_events')) {
+            $sources[]=DB::table('library_catalog_events')->select('created_at','actor','action','title','barcode','detail','book_id','id')->selectRaw("'catalogus' AS source");
+        }
+        if(Schema::hasTable('library_loan_events')) {
+            $sources[]=DB::table('library_loan_events as e')->leftJoin('library_loans as l','l.id','=','e.loan_id')
+                ->leftJoin('library_copies as c','c.id','=','l.copy_id')->leftJoin('library_books as b','b.id','=','c.book_id')
+                ->select('e.created_at','e.actor')->selectRaw("CONCAT('Uitlening: ',e.action) AS action")
+                ->addSelect('b.title','c.barcode')->selectRaw('NULL AS detail')->addSelect('c.book_id','e.id')->selectRaw("'uitlening' AS source");
+        }
+        if(Schema::hasTable('library_copy_events')) {
+            $sources[]=DB::table('library_copy_events as e')->leftJoin('library_copies as c','c.id','=','e.copy_id')->leftJoin('library_books as b','b.id','=','c.book_id')
+                ->select('e.created_at','e.actor')->selectRaw("'Status gewijzigd' AS action")->addSelect('b.title','c.barcode')
+                ->selectRaw("CONCAT(e.old_status,' → ',e.new_status) AS detail")->addSelect('c.book_id','e.id')->selectRaw("'status' AS source");
+        }
+        $filters=$request->validate(['actor'=>'nullable|string|max:120','book'=>'nullable|string|max:255','action'=>'nullable|string|max:100','from'=>'nullable|date_format:Y-m-d','to'=>'nullable|date_format:Y-m-d']);
+        $pagination=null;$actions=collect();
+        if($sources) {
+            $union=array_shift($sources);
+            foreach($sources as $source) $union->unionAll($source);
+            $base=DB::query()->fromSub($union,'history');
+            $actions=(clone $base)->distinct()->orderBy('action')->pluck('action');
+            foreach(['actor','book'] as $key) {
+                if(empty($filters[$key]))continue;
+                $term='%'.addcslashes($filters[$key],'%_\\').'%';
+                if($key==='actor')$base->where('actor','like',$term);
+                else $base->where(fn($q)=>$q->where('title','like',$term)->orWhere('barcode','like',$term));
+            }
+            if(!empty($filters['action']))$base->where('action',$filters['action']);
+            if(!empty($filters['from']))$base->where('created_at','>=',$filters['from'].' 00:00:00');
+            if(!empty($filters['to']))$base->where('created_at','<=',$filters['to'].' 23:59:59');
+            $pagination=$base->orderByDesc('created_at')->orderBy('source')->orderByDesc('id')->paginate(50)->withQueryString();
+        }
+        return response()->view('logs.library-history',compact('title','pagination','actions','filters'))->header('Cache-Control','private, no-store');
     }
 }

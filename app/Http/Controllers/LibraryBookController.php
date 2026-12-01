@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\LibraryBook;
 use App\Models\LibraryCopy;
 use App\Services\LibraryIsbnLookup;
+use App\Services\LibraryCatalogHistory;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -122,9 +123,12 @@ class LibraryBookController extends Controller
             'copies' => ['required', 'array', 'min:1', 'max:500'],
             'copies.*' => ['required', 'integer', 'min:1', 'distinct'],
         ]);
-        $count = DB::table('library_copies')->whereIn('id', array_map('intval', $data['copies']))
-            ->whereNull('qr_generated_at')
-            ->update(['qr_generated_at' => now(), 'updated_at' => now()]);
+        $count = DB::transaction(function() use($data){
+            $copies=LibraryCopy::whereIn('id',array_map('intval',$data['copies']))->whereNull('qr_generated_at')->lockForUpdate()->get();
+            $copies->load('book');
+            foreach($copies as $copy) if($copy->book) LibraryCatalogHistory::record('QR gegenereerd',$copy->book,$copy);
+            return DB::table('library_copies')->whereIn('id',$copies->pluck('id'))->update(['qr_generated_at'=>now(),'updated_at'=>now()]);
+        });
         return response()->json(['recorded' => $count]);
     }
 
@@ -146,7 +150,12 @@ class LibraryBookController extends Controller
         ];
         $values['qr_generated_at'] = $printed
             ? DB::raw('COALESCE(qr_generated_at, CURRENT_TIMESTAMP)') : null;
-        $count = DB::table('library_copies')->whereIn('id', $ids)->update($values);
+        $count = DB::transaction(function() use($ids,$values,$printed){
+            $copies=LibraryCopy::whereIn('id',$ids)->lockForUpdate()->get();
+            $copies->load('book');
+            foreach($copies as $copy) if($copy->book) LibraryCatalogHistory::record($printed?'QR-etiket bevestigd':'QR-status gewist',$copy->book,$copy);
+            return DB::table('library_copies')->whereIn('id',$copies->pluck('id'))->update($values);
+        });
 
         return back()->with('success', $count.' exemplaren '.($printed
             ? 'gemarkeerd als voorzien van QR-etiket.' : 'waarvan de volledige QR-status is gewist.'));
@@ -327,7 +336,9 @@ class LibraryBookController extends Controller
             } else {
                 $newBook = false;
                 if (trim((string)$book->category) === '') {
+                    $detail=LibraryCatalogHistory::changes($book,['category'=>$data['category']],['category'=>'Genre']);
                     $book->update(['category'=>$data['category']]);
+                    LibraryCatalogHistory::record('Boek gewijzigd',$book,null,$actor,$detail);
                 }
             }
 
@@ -335,6 +346,8 @@ class LibraryBookController extends Controller
                 'barcode', 'shelf_location', 'condition', 'notes',
             ])->all() + ['registered_by'=>$actor]);
 
+            if ($newBook) LibraryCatalogHistory::record('Titel geregistreerd',$book,null,$actor);
+            LibraryCatalogHistory::record('Exemplaar geregistreerd',$book,$copy,$actor,'Locatie: '.$copy->shelf_location.' | Staat: '.$copy->condition);
             return [$book, $copy, $newBook];
         });
 
@@ -386,7 +399,15 @@ class LibraryBookController extends Controller
             $data['isbn'] = null;
         }
 
-        $book->update($data);
+        DB::transaction(function() use($book,$data){
+            $book=LibraryBook::whereKey($book->id)->lockForUpdate()->firstOrFail();
+            $detail=LibraryCatalogHistory::changes($book,$data,['isbn'=>'ISBN','title'=>'Titel','subtitle'=>'Ondertitel','authors'=>'Auteur','publisher'=>'Uitgever','published_year'=>'Uitgave','category'=>'Genre']);
+            $book->fill($data);
+            if ($book->isDirty()) {
+                $book->save();
+                LibraryCatalogHistory::record('Boek gewijzigd',$book,null,null,$detail ?? 'Overige boekgegevens gewijzigd');
+            }
+        });
         return redirect()->route('bibliotheek.books.show', $book)->with('success', 'Boekgegevens aangepast.');
     }
 
@@ -408,6 +429,8 @@ class LibraryBookController extends Controller
             }
 
             if (DB::table('library_copy_events')->whereIn('copy_id',$copies->pluck('id'))->exists() || DB::table('library_inventory_items')->whereIn('copy_id',$copies->pluck('id'))->exists()) return back()->withErrors(['delete'=>'Exemplaren hebben een historiek. Gebruik afvoeren.']);
+            foreach($copies as $copy) LibraryCatalogHistory::record('Exemplaar verwijderd',$book,$copy);
+            LibraryCatalogHistory::record('Titel verwijderd',$book);
             $book->delete();
             return redirect()->route('bibliotheek.books.index')->with('success', 'Boek en bijbehorende exemplaren verwijderd.');
         });
@@ -430,7 +453,11 @@ class LibraryBookController extends Controller
 
         $actor = mb_substr(app(\App\Services\LibraryAccess::class)->username($request),0,120);
         abort_if($actor === '',403);
-        $copy = $book->copies()->create($data + ['registered_by'=>$actor]);
+        $copy = DB::transaction(function() use($book,$data,$actor){
+            $copy=$book->copies()->create($data+['registered_by'=>$actor]);
+            LibraryCatalogHistory::record('Exemplaar geregistreerd',$book,$copy,$actor,'Locatie: '.$copy->shelf_location.' | Staat: '.$copy->condition);
+            return $copy;
+        });
 
         return redirect()->route('bibliotheek.books.show', $book)
             ->with('success', 'Extra exemplaar toegevoegd.')
@@ -456,7 +483,15 @@ class LibraryBookController extends Controller
         ]);
 
         // The loan state is never editable here; it belongs to the lending workflow.
-        $copy->update($data);
+        DB::transaction(function() use($book,$copy,$data){
+            $copy=$book->copies()->whereKey($copy->id)->lockForUpdate()->firstOrFail();
+            $detail=LibraryCatalogHistory::changes($copy,$data,['barcode'=>'Barcode','shelf_location'=>'Locatie','condition'=>'Staat']);
+            $copy->fill($data);
+            if ($copy->isDirty()) {
+                $copy->save();
+                LibraryCatalogHistory::record('Exemplaar gewijzigd',$book,$copy,null,$detail ?? 'Overige exemplaargegevens gewijzigd');
+            }
+        });
 
         return redirect()->route('bibliotheek.books.show', $book)
             ->with('success', 'Exemplaar '.$copy->barcode.' aangepast.');
@@ -511,6 +546,7 @@ class LibraryBookController extends Controller
 
             if (DB::table('library_copy_events')->where('copy_id',$copy->id)->exists() || DB::table('library_inventory_items')->where('copy_id',$copy->id)->exists()) return back()->withErrors(['delete'=>'Exemplaar heeft een inventaris- of statushistoriek. Gebruik afvoeren.']);
             $barcode = $copy->barcode;
+            LibraryCatalogHistory::record('Exemplaar verwijderd',$book,$copy);
             $copy->delete();
 
             return redirect()->route('bibliotheek.books.show', $book)

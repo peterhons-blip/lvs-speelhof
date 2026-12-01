@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\LibraryBook;
 use App\Models\LibraryCopy;
 use App\Services\LibraryIsbnLookup;
+use App\Services\LibraryCatalogHistory;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
@@ -79,17 +80,21 @@ class ImportLibraryIsbn implements ShouldQueue
                     }
 
                     if (trim((string)$book->category) === '') {
+                        $detail=LibraryCatalogHistory::changes($book,['category'=>$this->category ?: 'Overig'],['category'=>'Genre']);
                         $book->update(['category'=>$this->category ?: 'Overig']);
+                        LibraryCatalogHistory::record('Boek gewijzigd',$book,null,$actor,$detail);
                     }
 
                     // Every import line represents one physical copy, even if the
                     // title/ISBN already exists in the catalog or in this batch.
-                    $book->copies()->create([
+                    $copy=$book->copies()->create([
                         'barcode' => LibraryCopy::generateBarcode(),
                         'registered_by' => $actor,
                         'condition' => 'goed',
                         'shelf_location' => $this->shelfLocation,
                     ]);
+                    if (!$existing) LibraryCatalogHistory::record('Titel via ISBN geïmporteerd',$book,null,$actor);
+                    LibraryCatalogHistory::record('Exemplaar via ISBN geïmporteerd',$book,$copy,$actor,'Locatie: '.$copy->shelf_location.' | Staat: '.$copy->condition);
                     $this->finish($existing ? 'exemplaar' : 'toegevoegd', $book->title);
                     return 'done';
                 }, 3);
