@@ -159,7 +159,8 @@ class PortalLogsController extends Controller
     private function libraryHistory(Request $request,string $title)
     {
         $sources=[];
-        if(Schema::hasTable('library_catalog_events')) {
+        $catalogLogReady=Schema::hasTable('library_catalog_events');
+        if($catalogLogReady) {
             $sources[]=DB::table('library_catalog_events')->select('created_at','actor','action','title','barcode','detail','book_id','id')->selectRaw("'catalogus' AS source");
         }
         if(Schema::hasTable('library_loan_events')) {
@@ -173,13 +174,38 @@ class PortalLogsController extends Controller
                 ->select('e.created_at','e.actor')->selectRaw("'Status gewijzigd' AS action")->addSelect('b.title','c.barcode')
                 ->selectRaw("CONCAT(e.old_status,' → ',e.new_status) AS detail")->addSelect('c.book_id','e.id')->selectRaw("'status' AS source");
         }
+        // Earlier registrations can be reconstructed only from retained creation
+        // timestamps and recorded accounts. Never guess an actor or old field values.
+        if(Schema::hasTable('library_books') && Schema::hasTable('library_copies')) {
+            $bookActor=Schema::hasColumn('library_books','registered_by');
+            $copyActor=Schema::hasColumn('library_copies','registered_by');
+            $oldBooks=DB::table('library_books as b')->whereNotNull('b.created_at')
+                ->select('b.created_at')->selectRaw($bookActor?'b.registered_by AS actor':'NULL AS actor')
+                ->selectRaw("'Titel geregistreerd' AS action")->addSelect('b.title')->selectRaw('NULL AS barcode')
+                ->selectRaw("'Eerdere registratie (bestaande boekgegevens)' AS detail")
+                ->selectRaw("b.id AS book_id, b.id AS id, 'registratie-titel' AS source");
+            $oldCopies=DB::table('library_copies as c')->join('library_books as b','b.id','=','c.book_id')->whereNotNull('c.created_at')
+                ->select('c.created_at')->selectRaw($copyActor?'c.registered_by AS actor':'NULL AS actor')
+                ->selectRaw("'Exemplaar geregistreerd' AS action")->addSelect('b.title','c.barcode')
+                ->selectRaw("'Eerdere registratie (bestaande exemplaargegevens)' AS detail")
+                ->addSelect('c.book_id','c.id')->selectRaw("'registratie-exemplaar' AS source");
+            if($catalogLogReady) {
+                $oldBooks->whereNotExists(fn($q)=>$q->selectRaw('1')->from('library_catalog_events as e')->whereColumn('e.book_id','b.id')->whereIn('e.action',['Titel geregistreerd','Titel via ISBN geïmporteerd']));
+                $oldCopies->whereNotExists(fn($q)=>$q->selectRaw('1')->from('library_catalog_events as e')->whereColumn('e.copy_id','c.id')->whereIn('e.action',['Exemplaar geregistreerd','Exemplaar via ISBN geïmporteerd']));
+            }
+            $sources[]=$oldBooks;
+            $sources[]=$oldCopies;
+        }
         $filters=$request->validate(['actor'=>'nullable|string|max:120','book'=>'nullable|string|max:255','action'=>'nullable|string|max:100','from'=>'nullable|date_format:Y-m-d','to'=>'nullable|date_format:Y-m-d']);
-        $pagination=null;$actions=collect();
+        $pagination=null;$actions=collect();$actors=collect();$titles=collect();$barcodes=collect();
         if($sources) {
             $union=array_shift($sources);
             foreach($sources as $source) $union->unionAll($source);
             $base=DB::query()->fromSub($union,'history');
             $actions=(clone $base)->distinct()->orderBy('action')->pluck('action');
+            $actors=(clone $base)->whereNotNull('actor')->where('actor','<>','')->distinct()->orderBy('actor')->pluck('actor');
+            $titles=(clone $base)->whereNotNull('title')->where('title','<>','')->distinct()->orderBy('title')->pluck('title');
+            $barcodes=(clone $base)->whereNotNull('barcode')->where('barcode','<>','')->distinct()->orderBy('barcode')->pluck('barcode');
             foreach(['actor','book'] as $key) {
                 if(empty($filters[$key]))continue;
                 $term='%'.addcslashes($filters[$key],'%_\\').'%';
@@ -191,6 +217,6 @@ class PortalLogsController extends Controller
             if(!empty($filters['to']))$base->where('created_at','<=',$filters['to'].' 23:59:59');
             $pagination=$base->orderByDesc('created_at')->orderBy('source')->orderByDesc('id')->paginate(50)->withQueryString();
         }
-        return response()->view('logs.library-history',compact('title','pagination','actions','filters'))->header('Cache-Control','private, no-store');
+        return response()->view('logs.library-history',compact('title','pagination','actions','filters','actors','titles','barcodes','catalogLogReady'))->header('Cache-Control','private, no-store');
     }
 }
