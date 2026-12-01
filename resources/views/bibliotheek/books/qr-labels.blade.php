@@ -10,6 +10,15 @@
 @endsection
 @section('content')
 <style>
+.qr-filter-card { background:#f6f9fc; border:1px solid #d6e2ef; border-radius:12px; padding:16px; margin:0 0 16px; }
+.qr-filter-card h2 { margin:0 0 4px; font-size:1.05rem; }
+.qr-filter-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:14px; align-items:start; }
+.qr-filter-grid .library-field { margin:0; min-width:0; }
+.qr-filter-grid select,.qr-filter-grid input:not([type=checkbox]) { width:100%; min-width:0; }
+.qr-filter-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-top:14px; padding-top:12px; border-top:1px solid #d6e2ef; }
+.qr-filter-footer label { display:flex; align-items:center; gap:8px; }
+.qr-filter-buttons { display:flex; gap:8px; flex-wrap:wrap; }
+.qr-filter-summary { margin:12px 0 0; font-weight:600; }
 .library-sheet-label-text { gap: 1mm; }
 .library-sheet-label-text strong { -webkit-line-clamp: 3; }
 .library-sheet-label-text .library-label-condition { font-size: 8pt; font-weight: 650; }
@@ -47,17 +56,29 @@
             <strong id="qr-selection-count">0 geselecteerd</strong>
             <button type="button" class="library-button library-button-secondary" id="qr-refresh">Lijst vernieuwen</button>
             <span class="library-help">{{ $total }} exemplaren voldoen aan de filters.</span>
-            <button type="button" class="library-button library-button-primary" id="qr-download-zip">Alle QR-codes downloaden (ZIP)</button>
+            <button type="button" class="library-button library-button-primary" id="qr-download-zip">Geselecteerde QR-codes downloaden (ZIP)</button>
             <button type="button" class="library-button library-button-secondary" id="qr-print">A4-etiketten afdrukken / PDF opslaan</button>
         </div>
         @if($total > 500)
             <p class="library-help">Er zijn meer dan 500 exemplaren. Om de browser vlot te houden worden maximaal 500 labels per keer gegenereerd. Filter op titel of ISBN in de catalogus om de overige exemplaren afzonderlijk te downloaden.</p>
         @endif
         <div class="library-label-selection">
-            <form method="get" action="{{ route('bibliotheek.books.qr-labels') }}" class="library-loan-filters">
+            <div class="qr-filter-card">
+            <h2>1. Exemplaren filteren</h2>
+            <p class="library-help">Combineer filters en pas ze toe voordat je etiketten selecteert of afdrukt.</p>
+            <form method="get" action="{{ route('bibliotheek.books.qr-labels') }}">
+                <div class="qr-filter-grid">
                 @if($search !== '')<input type="hidden" name="q" value="{{ $search }}">@endif
                 @if($bookId !== null)<input type="hidden" name="book" value="{{ $bookId }}">@endif
                 @if($copyId !== null)<input type="hidden" name="copy" value="{{ $copyId }}">@endif
+                @if($mayFilterRegistrar && $hasRegistrar)
+                <div class="library-field">
+                    <label for="qr-registrar">Geregistreerd door</label>
+                    <input id="qr-registrar" name="registrar" list="qr-registrars" value="{{ $registrar }}" placeholder="Alle gebruikers · typ een naam" autocomplete="off">
+                    <datalist id="qr-registrars">@foreach($registrars as $person)<option value="{{ $person }}"></option>@endforeach</datalist>
+                    <p class="library-help">Kies de Smartschool-gebruikersnaam van de invoerder.</p>
+                </div>
+                @endif
                 <div class="library-field">
                     <label for="qr-status-filter">QR-etiketstatus</label>
                     <select id="qr-status-filter" name="qr_status">
@@ -84,9 +105,19 @@
                         <option value="registration" @selected($sort === 'registration')>Registratievolgorde (oudste eerst)</option>
                     </select>
                 </div>
-                <label><input type="checkbox" name="today" value="1" @checked($todayOnly)> Alleen vandaag geregistreerd</label>
-                <button type="submit" class="library-button library-button-secondary">Toepassen</button>
+                </div>
+                <div class="qr-filter-footer">
+                    <label><input type="checkbox" name="today" value="1" @checked($todayOnly)> Alleen vandaag geregistreerd</label>
+                    <div class="qr-filter-buttons">
+                        <a class="library-button library-button-secondary" href="{{ route('bibliotheek.books.qr-labels',array_filter(['q'=>$search,'book'=>$bookId,'copy'=>$copyId],fn($value)=>$value!==null && $value!=='')) }}">Filters wissen</a>
+                        <button type="submit" class="library-button library-button-primary">Filters toepassen</button>
+                    </div>
+                </div>
             </form>
+            <p class="qr-filter-summary">{{ $total }} passende exemplaren · {{ $copies->count() }} in de huidige selectie @if($registrar !== '') · Geregistreerd door: {{ $registrar }} @endif</p>
+            @if($mayFilterRegistrar && !$hasRegistrar)<p class="library-help">De migratie voor registratiegebruikers ontbreekt nog.</p>@endif
+            </div>
+            <h2 style="font-size:1.05rem;margin:0 0 8px">2. Etiketten selecteren</h2>
             <p class="library-help">{{ $mode === 'latest5' ? 'Gesorteerd op laatst toegevoegd.' : 'Vink alleen de exemplaren aan waarvoor je een QR-etiket wilt maken. Vernieuw de lijst pas nadat je de huidige etiketten hebt verwerkt.' }}</p>
             <div class="library-qr-toolbar">
                 <button type="button" class="library-button library-button-secondary" id="qr-select-all">Alles selecteren</button>
@@ -96,12 +127,12 @@
                 @foreach($copies as $copy)
                     <label class="library-qr-choice">
                         <input class="qr-copy-checkbox" type="checkbox" value="{{ $copy->id }}" checked>
-                        <span><strong>{{ $copy->title }}</strong><small>{{ $copy->barcode }} · Staat: {{ ucfirst($copy->condition ?? 'onbekend') }} · {{ $copy->qr_printed_at ? 'Etiket bevestigd' : ($copy->qr_generated_at ? 'QR gemaakt' : 'Nog geen QR gemaakt') }}</small></span>
+                        <span><strong>{{ $copy->title }}</strong><small>{{ $copy->barcode }} · Staat: {{ ucfirst($copy->condition ?? 'onbekend') }} · {{ $copy->qr_printed_at ? 'Etiket bevestigd' : ($copy->qr_generated_at ? 'QR gemaakt' : 'Nog geen QR gemaakt') }}@if($mayFilterRegistrar && $hasRegistrar) · Door: {{ $copy->registered_by ?: 'Onbekend' }}@endif</small></span>
                     </label>
                 @endforeach
             </div>
         </div>
-        @if(app(\App\Services\LibraryAccess::class)->has(request(), 'bibliotheek.books.manage'))
+        @if(app(\App\Services\LibraryAccess::class)->has(request(), 'bibliotheek.qr.track'))
             <form method="post" id="qr-status-form" action="{{ route('bibliotheek.books.qr-status') }}"
                 onsubmit="return confirm('De geselecteerde exemplaren als voorzien van een fysiek QR-etiket markeren (of die status wissen)?');">
                 @csrf
@@ -115,6 +146,7 @@
             </form>
         @endif
         <div class="library-field library-label-settings">
+            <h2 style="font-size:1.05rem;margin:0 0 8px">3. Afdrukinstellingen</h2>
             <label for="qr-start-position">Eerste etiket op het eerste A4-vel</label>
             <select id="qr-start-position">
                 @for($position = 1; $position <= 21; $position++)
@@ -139,7 +171,7 @@
     const copies = @json($copies);
     const checks = Array.from(document.querySelectorAll('.qr-copy-checkbox'));
     const generatedEndpoint = @json(route('bibliotheek.books.qr-generated'));
-    const mayTrack = @json(app(\App\Services\LibraryAccess::class)->has(request(), 'bibliotheek.books.manage'));
+    const mayTrack = @json(app(\App\Services\LibraryAccess::class)->has(request(), 'bibliotheek.qr.track'));
     const csrf = @json(csrf_token());
     async function recordGenerated(copies) {
         if (!mayTrack || !copies.length) return;

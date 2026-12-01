@@ -72,6 +72,15 @@ class LibraryBookController extends Controller
         $qrStatus = (string) $request->query('qr_status', 'all');
         if (! in_array($qrStatus, ['all', 'unprinted', 'printed', 'not_generated', 'generated_unprinted'], true)) $qrStatus = 'all';
         $todayOnly = $request->boolean('today');
+        $hasRegistrar = \Illuminate\Support\Facades\Schema::hasColumn('library_copies','registered_by');
+        $access=app(\App\Services\LibraryAccess::class);
+        $mayFilterRegistrar=$access->staffId($request)!==null;
+        $registrar=$mayFilterRegistrar ? mb_substr(trim((string)$request->query('registrar','')),0,120) : '';
+        $registrars=$hasRegistrar && $mayFilterRegistrar
+            ? DB::table('library_copies')->whereNotNull('registered_by')->where('registered_by','<>','')->distinct()->orderBy('registered_by')->pluck('registered_by')
+            : collect();
+        if (!$hasRegistrar) $registrar='';
+        $registrarFilter=$registrar!=='';
         $sort = $request->query('sort') === 'registration' ? 'registration' : 'title';
         $mode = (string) $request->query('select', 'all');
         if (! in_array($mode, ['all', 'latest5', 'next21', 'selected'], true)) $mode = 'all';
@@ -93,6 +102,7 @@ class LibraryBookController extends Controller
             });
         }
 
+        if ($registrarFilter) $query->where('copies.registered_by',$registrar);
         if ($todayOnly) $query->whereDate('copies.created_at', now()->toDateString());
         if ($qrStatus === 'unprinted') $query->whereNull('copies.qr_printed_at');
         if ($qrStatus === 'printed') $query->whereNotNull('copies.qr_printed_at');
@@ -110,10 +120,11 @@ class LibraryBookController extends Controller
         }
 
         $total = (clone $query)->count();
-        $copies = $query->limit($mode === 'latest5' ? 5 : ($mode === 'next21' ? 21 : 500))
-            ->get(['copies.id', 'copies.barcode', 'copies.condition', 'books.title', 'copies.created_at', 'copies.qr_printed_at', 'copies.qr_generated_at']);
+        $columns=['copies.id','copies.barcode','copies.condition','books.title','copies.created_at','copies.qr_printed_at','copies.qr_generated_at'];
+        if ($hasRegistrar && $mayFilterRegistrar) $columns[]='copies.registered_by';
+        $copies = $query->limit($mode === 'latest5' ? 5 : ($mode === 'next21' ? 21 : 500))->get($columns);
 
-        return view('bibliotheek.books.qr-labels', compact('copies', 'total', 'search', 'bookId', 'copyId', 'mode', 'qrStatus', 'todayOnly', 'sort'));
+        return view('bibliotheek.books.qr-labels', compact('copies', 'total', 'search', 'bookId', 'copyId', 'mode', 'qrStatus', 'todayOnly', 'sort','registrar','registrars','mayFilterRegistrar','hasRegistrar'));
     }
 
     public function recordQrGenerated(Request $request): JsonResponse
