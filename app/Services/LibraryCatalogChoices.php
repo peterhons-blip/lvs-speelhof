@@ -15,6 +15,14 @@ class LibraryCatalogChoices
     public const LOCATIONS = [
         'Nederlands 2de graad', 'Nederlands 3de graad A-L', 'Nederlands 3de graad M-Z',
     ];
+    public static function genres(): array
+    {
+        return collect(self::GENRES)
+            ->merge(DB::table('library_books')->whereNotNull('category')
+                ->where('category','<>','')->distinct()->orderBy('category')->pluck('category'))
+            ->unique(fn($value)=>mb_strtolower(trim($value)))->values()->all();
+    }
+
     public static function locations(): array
     {
         return collect(self::LOCATIONS)

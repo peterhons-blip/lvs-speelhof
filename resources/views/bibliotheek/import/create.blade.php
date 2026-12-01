@@ -23,6 +23,8 @@
     <form action="{{ route('bibliotheek.books.import.store') }}" method="post" class="library-form-card">
         @csrf
         @include('bibliotheek.partials.location-choice')
+        @include('bibliotheek.partials.genre-choice')
+        <p class="library-help">Het gekozen genre geldt voor nieuwe titels in deze import; bestaande titels behouden hun genre. Importeer boeken per genre.</p>
         <p class="library-help">Deze locatie geldt voor alle exemplaren in deze import. Importeer boeken per rek.</p>
         <div class="library-field">
             <label for="isbns">ISBN-nummers</label>

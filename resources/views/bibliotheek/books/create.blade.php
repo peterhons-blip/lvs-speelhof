@@ -200,9 +200,10 @@
         if (genre && !Array.from(select.options).some(option => option.value === genre)) {
             const option = new Option(genre + ' (opgezocht)', genre);
             option.dataset.lookupGenre = '1';
-            select.add(option);
+            select.add(option, select.querySelector('[data-add-choice]'));
         }
         select.value = genre;
+        select.dispatchEvent(new Event('change'));
     };
     const applyBook = (book, fromName = false) => {
         ['isbn', 'title', 'subtitle', 'authors', 'publisher', 'published_year', 'category', 'description', 'cover_url'].forEach(key => {

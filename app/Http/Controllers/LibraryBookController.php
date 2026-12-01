@@ -248,7 +248,8 @@ class LibraryBookController extends Controller
         if ($isbn !== '' && ! $this->validIsbn($isbn)) {
             return back()->withErrors(['isbn' => 'Ongeldig ISBN-controlecijfer.'])->withInput();
         }
-        $existing = $isbn !== '' && LibraryBook::where('isbn', $isbn)->exists();
+        $existingBook = $isbn !== '' ? LibraryBook::where('isbn', $isbn)->first() : null;
+        $existing = $existingBook !== null;
 
         $rules = [
             'isbn' => ['nullable', 'string', 'max:13'],
@@ -257,7 +258,7 @@ class LibraryBookController extends Controller
             'authors' => ['nullable', 'string', 'max:255'],
             'publisher' => ['nullable', 'string', 'max:255'],
             'published_year' => ['nullable', 'string', 'max:20'],
-            'category' => ['nullable', 'string', 'max:255'],
+            'category' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:5000'],
             'cover_url' => ['nullable', 'string', 'max:500', 'url', 'starts_with:https://covers.openlibrary.org/'],
             'barcode' => ['required', 'string', 'max:60', Rule::unique('library_copies', 'barcode')],
@@ -268,7 +269,7 @@ class LibraryBookController extends Controller
         // Existing editions keep their stored metadata; only validate copy fields.
         if ($existing) {
             foreach (['title', 'subtitle', 'authors', 'publisher', 'published_year',
-                'category', 'description', 'cover_url'] as $field) unset($rules[$field]);
+                'description', 'cover_url'] as $field) unset($rules[$field]);
         }
         $data = validator($input, $rules)->validate();
 
@@ -294,6 +295,9 @@ class LibraryBookController extends Controller
                 $newBook = $book->wasRecentlyCreated;
             } else {
                 $newBook = false;
+                if (trim((string)$book->category) === '') {
+                    $book->update(['category'=>$data['category']]);
+                }
             }
 
             $copy = $book->copies()->create(collect($data)->only([
@@ -339,7 +343,7 @@ class LibraryBookController extends Controller
             'authors' => ['nullable', 'string', 'max:255'],
             'publisher' => ['nullable', 'string', 'max:255'],
             'published_year' => ['nullable', 'string', 'max:20'],
-            'category' => ['nullable', 'string', 'max:255'],
+            'category' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:5000'],
             'cover_url' => ['nullable', 'string', 'max:500', 'url', 'starts_with:https://covers.openlibrary.org/'],
         ])->validate();

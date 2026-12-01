@@ -18,10 +18,12 @@ class ImportLibraryIsbn implements ShouldQueue
     public array $backoff = [10, 30];
 
     public ?string $shelfLocation = null;
+    public ?string $category = null;
 
-    public function __construct(public int $itemId, ?string $shelfLocation = null)
+    public function __construct(public int $itemId, ?string $shelfLocation = null, ?string $category = null)
     {
         $this->shelfLocation = $shelfLocation;
+        $this->category = $category;
         $this->onConnection('database');
         $this->onQueue('bibliotheek');
     }
@@ -64,10 +66,14 @@ class ImportLibraryIsbn implements ShouldQueue
                             'authors' => $metadata['authors'] ?: null,
                             'publisher' => $metadata['publisher'] ?: null,
                             'published_year' => $metadata['published_year'] ?: null,
-                            'category' => $metadata['category'] ?: null,
+                            'category' => $this->category ?: ($metadata['category'] ?: 'Overig'),
                             'description' => $metadata['description'] ?: null,
                             'cover_url' => $metadata['cover_url'],
                         ]);
+                    }
+
+                    if (trim((string)$book->category) === '') {
+                        $book->update(['category'=>$this->category ?: 'Overig']);
                     }
 
                     // Every import line represents one physical copy, even if the
