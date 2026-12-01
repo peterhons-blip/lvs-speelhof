@@ -10,6 +10,9 @@
 @endsection
 @section('content')
 <style>
+.library-sheet-label-text { gap: 1mm; }
+.library-sheet-label-text strong { -webkit-line-clamp: 3; }
+.library-sheet-label-text .library-label-condition { font-size: 8pt; font-weight: 650; }
 @@page { size: A4 portrait; margin: 0; }
 @media print {
     html, body { width: 210mm !important; margin: 0 !important; padding: 0 !important; background: white !important; }
@@ -33,7 +36,7 @@
     <div class="library-page-head">
         <div><p class="portal-eyebrow">BIBLIOTHEEK / INVENTARIS</p>
             <h1>QR-codes voor exemplaren</h1>
-            <p>Elke QR-code bevat de unieke exemplaarbarcode. Gebruik een QR-scanner om hetzelfde exemplaar te herkennen bij het uitlenen.</p>
+            <p>Elke QR-code bevat de unieke exemplaarbarcode. Op het A4-etiket staat ook de staat van het exemplaar op het moment van afdrukken. Gebruik een QR-scanner om hetzelfde exemplaar te herkennen bij het uitlenen.</p>
         </div>
         <a class="library-button library-button-secondary" href="{{ route('bibliotheek.books.index', $search ? ['q' => $search] : []) }}">Terug naar catalogus</a>
     </div>
@@ -93,7 +96,7 @@
                 @foreach($copies as $copy)
                     <label class="library-qr-choice">
                         <input class="qr-copy-checkbox" type="checkbox" value="{{ $copy->id }}" checked>
-                        <span><strong>{{ $copy->title }}</strong><small>{{ $copy->barcode }} · {{ $copy->qr_printed_at ? 'Etiket bevestigd' : ($copy->qr_generated_at ? 'QR gemaakt' : 'Nog geen QR gemaakt') }}</small></span>
+                        <span><strong>{{ $copy->title }}</strong><small>{{ $copy->barcode }} · Staat: {{ ucfirst($copy->condition ?? 'onbekend') }} · {{ $copy->qr_printed_at ? 'Etiket bevestigd' : ($copy->qr_generated_at ? 'QR gemaakt' : 'Nog geen QR gemaakt') }}</small></span>
                     </label>
                 @endforeach
             </div>
@@ -203,7 +206,11 @@
         title.title = copy.title || '';
         const code = document.createElement('span');
         code.textContent = copy.barcode;
-        text.append(title, code);
+        const condition = document.createElement('span');
+        condition.className = 'library-label-condition';
+        const conditions = {nieuw:'Nieuw',goed:'Goed',gebruikt:'Gebruikt',beschadigd:'Beschadigd'};
+        condition.textContent = 'Staat: ' + (conditions[copy.condition] || 'Onbekend');
+        text.append(title, code, condition);
         label.append(qr, text);
         return label;
     }

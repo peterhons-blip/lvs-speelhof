@@ -81,7 +81,7 @@ class LibraryBookController extends Controller
 
         $total = (clone $query)->count();
         $copies = $query->limit($mode === 'latest5' ? 5 : ($mode === 'next21' ? 21 : 500))
-            ->get(['copies.id', 'copies.barcode', 'books.title', 'copies.created_at', 'copies.qr_printed_at', 'copies.qr_generated_at']);
+            ->get(['copies.id', 'copies.barcode', 'copies.condition', 'books.title', 'copies.created_at', 'copies.qr_printed_at', 'copies.qr_generated_at']);
 
         return view('bibliotheek.books.qr-labels', compact('copies', 'total', 'search', 'bookId', 'copyId', 'mode', 'qrStatus', 'todayOnly', 'sort'));
     }
