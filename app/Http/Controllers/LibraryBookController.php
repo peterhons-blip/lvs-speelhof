@@ -16,24 +16,50 @@ class LibraryBookController extends Controller
 {
     public function index(Request $request): View
     {
-        $query = trim((string) $request->query('q', ''));
-        $damagedOnly = $request->query('condition') === 'beschadigd';
-        $books = LibraryBook::query()
-            ->when($damagedOnly, fn($q)=>$q->whereHas('copies',fn($copies)=>$copies->where('condition','beschadigd')))
-            ->withCount(['copies as damaged_copies_count'=>fn($q)=>$q->where('condition','beschadigd')])
-            ->withCount(['copies', 'copies as available_copies_count' => fn ($q) => app(\App\Services\LibraryReservations::class)->available($q->where('status', 'beschikbaar'))])
-            ->when($query !== '', function ($q) use ($query) {
-                $q->where(function ($sub) use ($query) {
-                    $sub->where('title', 'like', '%'.$query.'%')
-                        ->orWhere('isbn', 'like', '%'.$query.'%')
-                        ->orWhere('authors', 'like', '%'.$query.'%')
-                        ->orWhereHas('copies', fn ($copies) => $copies->where('barcode', 'like', '%'.$query.'%'));
-                });
-            })
-            ->orderBy('title')
-            ->paginate(15)->withQueryString();
-
-        return view('bibliotheek.books.index', compact('books', 'query', 'damagedOnly'));
+        $read = fn($key,$max=255)=>mb_substr(trim((string)$request->query($key,'')),0,$max);
+        $query = $read('q',120);
+        $filters = [
+            'category'=>$read('category'), 'authors'=>$read('authors'),
+            'location'=>$read('location',120), 'condition'=>$read('condition',30),
+            'availability'=>$read('availability',20), 'sort'=>$read('sort',20),
+        ];
+        if (!in_array($filters['condition'],['nieuw','goed','gebruikt','beschadigd'],true)) $filters['condition']='';
+        if (!in_array($filters['availability'],['available','unavailable'],true)) $filters['availability']='';
+        $sorts=['title'=>['title','asc'],'title_desc'=>['title','desc'],'author'=>['authors','asc'],'recent'=>['id','desc']];
+        if (!isset($sorts[$filters['sort']])) $filters['sort']='title';
+        $damagedOnly=$filters['condition']==='beschadigd';
+        $available=fn($q)=>app(\App\Services\LibraryReservations::class)->available($q->where('status','beschikbaar'));
+        $matchingCopy=fn($q)=>$q
+            ->when($filters['location']!=='',fn($x)=>$x->where('shelf_location',$filters['location']))
+            ->when($filters['condition']!=='',fn($x)=>$x->where('condition',$filters['condition']));
+        $booksQuery=LibraryBook::query()
+            ->withCount(['copies','copies as available_copies_count'=>$available,
+                'copies as damaged_copies_count'=>fn($q)=>$q->where('condition','beschadigd')])
+            ->with(['copies'=>fn($q)=>$q->select('id','book_id','shelf_location')->orderBy('shelf_location')])
+            ->when($filters['category']!=='',fn($q)=>$q->where('category',$filters['category']))
+            ->when($filters['authors']!=='',fn($q)=>$q->where('authors',$filters['authors']))
+            ->when($filters['location']!=='' || $filters['condition']!=='',fn($q)=>$q->whereHas('copies',$matchingCopy))
+            ->when($filters['availability']==='available',fn($q)=>$q->whereHas('copies',fn($x)=>$available($matchingCopy($x))))
+            ->when($filters['availability']==='unavailable',fn($q)=>$q->whereDoesntHave('copies',fn($x)=>$available($matchingCopy($x))))
+            ->when($query!=='',function($q)use($query){
+                $term='%'.addcslashes($query,'%_\\').'%';
+                $q->where(fn($sub)=>$sub->where('title','like',$term)
+                    ->orWhere('isbn','like',$term)->orWhere('authors','like',$term)
+                    ->orWhere('category','like',$term)
+                    ->orWhereHas('copies',fn($copies)=>$copies->where('barcode','like',$term)));
+            });
+        [$column,$direction]=$sorts[$filters['sort']];
+        $perPage=(int)$request->query('per_page',25);
+        if (!in_array($perPage,[15,25,50,100],true)) $perPage=25;
+        $books=$booksQuery->orderBy($column,$direction)->orderBy('id')->paginate($perPage)->withQueryString();
+        $data=compact('books','query','filters','damagedOnly','perPage');
+        if ($request->ajax()) return view('bibliotheek.books.partials.results',$data);
+        $options=[];
+        foreach (['category','authors'] as $field) {
+            $options[$field]=LibraryBook::whereNotNull($field)->where($field,'<>','')->distinct()->orderBy($field)->pluck($field);
+        }
+        $options['location']=collect(\App\Services\LibraryCatalogChoices::locations());
+        return view('bibliotheek.books.index',$data+compact('options'));
     }
 
     public function qrLabels(Request $request): View
