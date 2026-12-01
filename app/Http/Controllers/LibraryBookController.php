@@ -265,7 +265,7 @@ class LibraryBookController extends Controller
             'description' => ['nullable', 'string', 'max:5000'],
             'cover_url' => ['nullable', 'string', 'max:500', 'url', 'starts_with:https://covers.openlibrary.org/'],
             'barcode' => ['required', 'string', 'max:60', Rule::unique('library_copies', 'barcode')],
-            'shelf_location' => ['nullable', 'string', 'max:120'],
+            'shelf_location' => ['required', 'string', 'max:120'],
             'condition' => ['required', Rule::in(['nieuw', 'goed', 'gebruikt', 'beschadigd'])],
             'notes' => ['nullable', 'string', 'max:2000'],
         ];
@@ -395,7 +395,7 @@ class LibraryBookController extends Controller
 
         $data = validator($input, [
             'barcode' => ['required', 'string', 'max:60', Rule::unique('library_copies', 'barcode')],
-            'shelf_location' => ['nullable', 'string', 'max:120'],
+            'shelf_location' => ['required', 'string', 'max:120'],
             'condition' => ['required', Rule::in(['nieuw', 'goed', 'gebruikt', 'beschadigd'])],
             'notes' => ['nullable', 'string', 'max:2000'],
         ])->validate();
@@ -420,7 +420,7 @@ class LibraryBookController extends Controller
 
         $data = $request->validate([
             'barcode' => ['required', 'string', 'max:60', Rule::unique('library_copies', 'barcode')->ignore($copy->id)],
-            'shelf_location' => ['nullable', 'string', 'max:120'],
+            'shelf_location' => ['required', 'string', 'max:120'],
             'condition' => ['required', Rule::in(['nieuw', 'goed', 'gebruikt', 'beschadigd'])],
             'notes' => ['nullable', 'string', 'max:2000'],
         ]);
