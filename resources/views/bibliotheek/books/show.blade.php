@@ -12,6 +12,7 @@
 @endsection
 
 @section('content')
+@php($showRegistrationActor = app(\App\Services\LibraryAccess::class)->staffId(request()) !== null)
 <style>
 .book-detail-toolbar { align-items:flex-start; flex-wrap:wrap; }
 .book-copy-quick { display:flex; flex-wrap:wrap; gap:5px; align-items:flex-start; }
@@ -80,6 +81,10 @@
                 <div><dt>Uitgever</dt><dd>{{ $book->publisher ?: 'Niet ingevuld' }}</dd></div>
                 <div><dt>Uitgave</dt><dd>{{ $book->published_year ?: 'Niet ingevuld' }}</dd></div>
                 <div><dt>Categorie</dt><dd>{{ $book->category ?: 'Niet ingevuld' }}</dd></div>
+                @if($showRegistrationActor)
+                <div><dt>Geregistreerd door</dt><dd>{{ $book->registered_by ?: 'Onbekend (oudere registratie)' }}</dd></div>
+                <div><dt>Registratiedatum</dt><dd>{{ $book->created_at?->format('d/m/Y H:i') ?? '—' }}</dd></div>
+                @endif
             </dl>
             @if($book->description)<p class="library-description">{{ $book->description }}</p>@endif
         </div>
@@ -91,7 +96,7 @@
                 <thead><tr><th>Barcode</th><th>Locatie</th><th>Staat</th><th>Status</th><th>QR-etiket</th><th>Opmerking</th><th>Actie</th></tr></thead>
                 <tbody>
                     @foreach($book->copies as $copy)
-                        <tr><td><strong>{{ $copy->barcode }}</strong></td><td>{{ $copy->shelf_location ?: '—' }}</td><td>{{ ucfirst($copy->condition) }}</td><td><span class="library-pill">{{ app(\App\Services\LibraryReservations::class)->active()->where('reserved_copy_id',$copy->id)->exists() ? 'Gereserveerd' : ucfirst($copy->status) }}</span></td>
+                        <tr><td><strong>{{ $copy->barcode }}</strong>@if($showRegistrationActor)<div class="library-help">Door: {{ $copy->registered_by ?: 'Onbekend' }}<br>{{ $copy->created_at?->format('d/m/Y H:i') ?? '—' }}</div>@endif</td><td>{{ $copy->shelf_location ?: '—' }}</td><td>{{ ucfirst($copy->condition) }}</td><td><span class="library-pill">{{ app(\App\Services\LibraryReservations::class)->active()->where('reserved_copy_id',$copy->id)->exists() ? 'Gereserveerd' : ucfirst($copy->status) }}</span></td>
                             <td>{{ $copy->qr_printed_at ? 'Etiket bevestigd' : ($copy->qr_generated_at ? 'QR gemaakt' : 'Nog niet gemaakt') }}</td>
                             <td>{{ $copy->notes ?: '—' }}</td><td>
                             <div class="book-copy-quick">

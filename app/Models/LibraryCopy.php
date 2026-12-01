@@ -10,7 +10,7 @@ class LibraryCopy extends Model
 {
     protected $table = 'library_copies';
 
-    protected $fillable = ['barcode', 'shelf_location', 'condition', 'notes'];
+    protected $fillable = ['barcode', 'shelf_location', 'condition', 'notes', 'registered_by'];
 
     /** Generate a compact inventory code without relying on MAX(id) and risking concurrent collisions. */
     public static function generateBarcode(): string

@@ -278,7 +278,9 @@ class LibraryBookController extends Controller
 
         $data['isbn'] = $isbn !== '' ? $isbn : null;
 
-        [$book, $copy, $newBook] = DB::transaction(function () use ($data, $existing) {
+        $actor = mb_substr(app(\App\Services\LibraryAccess::class)->username($request),0,120);
+        abort_if($actor === '',403);
+        [$book, $copy, $newBook] = DB::transaction(function () use ($data, $existing, $actor) {
             $book = $data['isbn'] !== null
                 ? LibraryBook::where('isbn', $data['isbn'])->first() : null;
 
@@ -291,7 +293,7 @@ class LibraryBookController extends Controller
                 $metadata = collect($data)->only([
                     'title', 'subtitle', 'authors', 'publisher', 'published_year',
                     'category', 'description', 'cover_url',
-                ])->all();
+                ])->all() + ['registered_by'=>$actor];
                 $book = $data['isbn'] !== null
                     ? LibraryBook::firstOrCreate(['isbn' => $data['isbn']], $metadata)
                     : LibraryBook::create(['isbn' => null] + $metadata);
@@ -305,7 +307,7 @@ class LibraryBookController extends Controller
 
             $copy = $book->copies()->create(collect($data)->only([
                 'barcode', 'shelf_location', 'condition', 'notes',
-            ])->all());
+            ])->all() + ['registered_by'=>$actor]);
 
             return [$book, $copy, $newBook];
         });
@@ -400,7 +402,9 @@ class LibraryBookController extends Controller
             'notes' => ['nullable', 'string', 'max:2000'],
         ])->validate();
 
-        $copy = $book->copies()->create($data);
+        $actor = mb_substr(app(\App\Services\LibraryAccess::class)->username($request),0,120);
+        abort_if($actor === '',403);
+        $copy = $book->copies()->create($data + ['registered_by'=>$actor]);
 
         return redirect()->route('bibliotheek.books.show', $book)
             ->with('success', 'Extra exemplaar toegevoegd.')

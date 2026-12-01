@@ -11,7 +11,7 @@ class LibraryBook extends Model
 
     protected $fillable = [
         'isbn', 'title', 'subtitle', 'authors', 'publisher',
-        'published_year', 'category', 'description', 'cover_url',
+        'published_year', 'category', 'description', 'cover_url', 'registered_by',
     ];
 
     public function copies(): HasMany

@@ -52,6 +52,11 @@ class ImportLibraryIsbn implements ShouldQueue
                     // for an item cancelled while an external request was in progress.
                     if (! $pending || $pending->status !== 'wachten') return 'gestopt';
 
+                    $actor = DB::table('library_import_batches')->where('id',$pending->batch_id)->value('initiated_by');
+                    if (!is_string($actor) || trim($actor)==='') {
+                        $this->finish('fout','Importgebruiker ontbreekt.');
+                        return 'fout';
+                    }
                     $book = LibraryBook::where('isbn', $isbn)->first();
                     $existing = $book !== null;
                     if (! $book) {
@@ -61,6 +66,7 @@ class ImportLibraryIsbn implements ShouldQueue
                         }
                         $book = LibraryBook::create([
                             'isbn' => $isbn,
+                            'registered_by' => $actor,
                             'title' => $metadata['title'],
                             'subtitle' => $metadata['subtitle'] ?: null,
                             'authors' => $metadata['authors'] ?: null,
@@ -80,6 +86,7 @@ class ImportLibraryIsbn implements ShouldQueue
                     // title/ISBN already exists in the catalog or in this batch.
                     $book->copies()->create([
                         'barcode' => LibraryCopy::generateBarcode(),
+                        'registered_by' => $actor,
                         'condition' => 'goed',
                         'shelf_location' => $this->shelfLocation,
                     ]);
