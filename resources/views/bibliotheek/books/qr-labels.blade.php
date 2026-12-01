@@ -12,6 +12,16 @@
 <style>
 .qr-top-actions { margin-left:auto; display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:8px; }
 .qr-bottom-actions { margin-top:16px; padding-top:16px; border-top:1px solid #d6e2ef; }
+.qr-status-overview { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin:0 0 12px; }
+.qr-status-tile { display:block; padding:12px 14px; border:1px solid #d6e2ef; border-radius:10px; background:#fff; color:inherit; text-decoration:none; }
+.qr-status-tile:hover,.qr-status-tile.is-active { border-color:#647f9b; box-shadow:0 0 0 1px #647f9b; }
+.qr-status-tile strong { display:block; font-size:1.55rem; line-height:1.2; margin-bottom:5px; }
+.qr-status-tile span { font-size:.85rem; }
+.qr-status-tile.is-confirmed strong { color:#16734b; }
+.qr-status-tile.is-pending strong { color:#b45309; }
+.qr-status-tile.is-generated strong { color:#245d91; }
+.qr-status-progress { height:8px; background:#e1e8ef; border-radius:8px; overflow:hidden; margin:8px 0; }
+.qr-status-progress > span { display:block; height:100%; background:#16734b; }
 .qr-filter-card { background:#f6f9fc; border:1px solid #d6e2ef; border-radius:12px; padding:16px; margin:0 0 16px; }
 .qr-filter-card h2 { margin:0 0 4px; font-size:1.05rem; }
 .qr-filter-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:14px; align-items:start; }
@@ -28,7 +38,7 @@
 @media print {
     html, body { width: 210mm !important; margin: 0 !important; padding: 0 !important; background: white !important; }
     .portal-topbar, .portal-sidebar, .portal-page-breadcrumb, .library-page-head,
-    .library-qr-toolbar, .library-label-selection, .library-label-settings, #qr-status-form, #qr-feedback { display: none !important; }
+    .library-qr-toolbar, .library-label-selection, .library-label-settings, .qr-status-panel, #qr-status-form, #qr-feedback { display: none !important; }
     .app, .portal-workspace, .portal-content, .library-page, .library-form-card, .library-label-sheets {
         display: block !important; width: 210mm !important; min-width: 0 !important;
         max-width: none !important; height: auto !important; margin: 0 !important;
@@ -54,6 +64,31 @@
     @if(session('success'))<div class="library-message" role="status">{{ session('success') }}</div>@endif
     @if($errors->any())<div class="library-errors" role="alert"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
     <section class="library-form-card">
+        @php
+            $qrTotal=(int)$qrCounts->total;
+            $qrConfirmed=(int)$qrCounts->confirmed;
+            $qrPending=$qrTotal-$qrConfirmed;
+            $qrPercent=$qrTotal ? round(100*$qrConfirmed/$qrTotal) : 0;
+            $qrTiles=[
+                ['all','Totaal exemplaren',$qrTotal,''],
+                ['printed','Etiket bevestigd',$qrConfirmed,'is-confirmed'],
+                ['unprinted','Nog te bevestigen',$qrPending,'is-pending'],
+                ['generated_unprinted','QR gemaakt, niet bevestigd',(int)$qrCounts->generated_unconfirmed,'is-generated'],
+                ['not_generated','Nog geen QR gemaakt',(int)$qrCounts->not_generated,''],
+            ];
+        @endphp
+        <div class="qr-status-panel" style="margin-bottom:20px">
+            <h2 style="font-size:1.05rem;margin:0 0 8px">Voortgang QR-etiketten</h2>
+            <div class="qr-status-overview">
+                @foreach($qrTiles as [$status,$label,$number,$class])
+                <a class="qr-status-tile {{ $class }} {{ $qrStatus===$status?'is-active':'' }}" href="{{ route('bibliotheek.books.qr-labels',array_merge(request()->only(['q','book','copy','registrar','today','sort','select']),['qr_status'=>$status])) }}" @if($qrStatus===$status) aria-current="true" @endif>
+                    <strong>{{ number_format($number,0,',','.') }}</strong><span>{{ $label }}</span>
+                </a>
+                @endforeach
+            </div>
+            <div class="qr-status-progress" role="progressbar" aria-label="Bevestigde QR-etiketten" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ $qrPercent }}"><span style="width:{{ $qrPercent }}%"></span></div>
+            <p class="library-help" style="margin:0">{{ $qrPercent }}% bevestigd · Tellers volgen de toegepaste gebruiker-, datum- en boekfilters, onafhankelijk van QR-status en batchgrootte. Klik op een teller om die exemplaren te tonen. Een geopend afdrukvenster of download geldt niet als bevestiging.</p>
+        </div>
         <div class="library-qr-toolbar">
             <strong id="qr-selection-count">0 geselecteerd</strong>
             <button type="button" class="library-button library-button-secondary" id="qr-refresh">Lijst vernieuwen</button>

@@ -108,6 +108,11 @@ class LibraryBookController extends Controller
             $query->where('copies.registered_by',$registrar);
         }
         if ($todayOnly) $query->whereDate('copies.created_at', now()->toDateString());
+        // Count the entire filtered cohort before applying status or batch limits.
+        $qrCounts=(clone $query)->selectRaw("COUNT(*) AS total,
+            COUNT(CASE WHEN copies.qr_printed_at IS NOT NULL THEN 1 END) AS confirmed,
+            COUNT(CASE WHEN copies.qr_printed_at IS NULL AND copies.qr_generated_at IS NOT NULL THEN 1 END) AS generated_unconfirmed,
+            COUNT(CASE WHEN copies.qr_printed_at IS NULL AND copies.qr_generated_at IS NULL THEN 1 END) AS not_generated")->first();
         if ($qrStatus === 'unprinted') $query->whereNull('copies.qr_printed_at');
         if ($qrStatus === 'printed') $query->whereNotNull('copies.qr_printed_at');
         if ($qrStatus === 'not_generated') $query->whereNull('copies.qr_generated_at');
@@ -128,7 +133,7 @@ class LibraryBookController extends Controller
         if ($hasRegistrar && $mayFilterRegistrar) $columns[]='copies.registered_by';
         $copies = $query->limit($mode === 'latest5' ? 5 : ($mode === 'next21' ? 21 : 500))->get($columns);
 
-        return view('bibliotheek.books.qr-labels', compact('copies', 'total', 'search', 'bookId', 'copyId', 'mode', 'qrStatus', 'todayOnly', 'sort','registrar','registrars','mayFilterRegistrar','hasRegistrar'));
+        return view('bibliotheek.books.qr-labels', compact('copies', 'total', 'search', 'bookId', 'copyId', 'mode', 'qrStatus', 'todayOnly', 'sort','registrar','registrars','mayFilterRegistrar','hasRegistrar','qrCounts'));
     }
 
     public function recordQrGenerated(Request $request): JsonResponse
