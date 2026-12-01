@@ -102,7 +102,7 @@
                 <div class="library-field"><label for="authors">Auteur(s)</label><input id="authors" name="authors" value="{{ old('authors') }}" maxlength="255"></div>
                 <div class="library-field"><label for="publisher">Uitgever</label><input id="publisher" name="publisher" value="{{ old('publisher') }}" maxlength="255"></div>
                 <div class="library-field"><label for="published_year">Uitgavejaar / datum</label><input id="published_year" name="published_year" value="{{ old('published_year') }}" maxlength="20"></div>
-                <div class="library-field"><label for="category">Categorie / genre</label><input id="category" name="category" value="{{ old('category') }}" maxlength="255"></div>
+                @include('bibliotheek.partials.genre-choice')
                 <div class="library-field library-wide"><label for="description">Omschrijving</label><textarea id="description" name="description" rows="3" maxlength="5000">{{ old('description') }}</textarea></div>
                 <input type="hidden" id="cover_url" name="cover_url" value="{{ old('cover_url') }}">
             </div>
@@ -116,7 +116,7 @@
             <div class="library-form-grid">
                 <div class="library-field"><label for="barcode">Unieke barcode / inventarisnummer <span aria-hidden="true">*</span></label><input id="barcode" name="barcode" value="{{ old('barcode', $suggestedBarcode) }}" maxlength="60" required></div>
                 <p class="library-help library-wide">Een unieke barcode is automatisch ingevuld. Je mag die indien nodig aanpassen.</p>
-                <div class="library-field"><label for="shelf_location">Rek / locatie</label><input id="shelf_location" name="shelf_location" value="{{ old('shelf_location') }}" maxlength="120" placeholder="Bijv. A3"></div>
+                @include('bibliotheek.partials.location-choice')
                 <div class="library-field"><label for="condition">Staat</label><select id="condition" name="condition"><option value="nieuw" @selected(old('condition') === 'nieuw')>Nieuw</option><option value="goed" @selected(old('condition', 'goed') === 'goed')>Goed</option><option value="gebruikt" @selected(old('condition') === 'gebruikt')>Gebruikt</option><option value="beschadigd" @selected(old('condition') === 'beschadigd')>Beschadigd</option></select></div>
                 <div class="library-field library-wide"><label for="notes">Opmerkingen over dit exemplaar</label><textarea id="notes" name="notes" rows="2" maxlength="2000">{{ old('notes') }}</textarea></div>
             </div>
@@ -193,10 +193,22 @@
     let editionData = null;
     let editionRequest = 0;
 
+    const setGenre = value => {
+        const select = document.getElementById('category');
+        const genre = String(value || '').trim().slice(0,255);
+        select.querySelectorAll('option[data-lookup-genre]').forEach(option => option.remove());
+        if (genre && !Array.from(select.options).some(option => option.value === genre)) {
+            const option = new Option(genre + ' (opgezocht)', genre);
+            option.dataset.lookupGenre = '1';
+            select.add(option);
+        }
+        select.value = genre;
+    };
     const applyBook = (book, fromName = false) => {
         ['isbn', 'title', 'subtitle', 'authors', 'publisher', 'published_year', 'category', 'description', 'cover_url'].forEach(key => {
             const input = document.getElementById(key);
             if (!input) return;
+            if (key === 'category') { setGenre(book[key]); return; }
             input.value = fromName && key === 'cover_url' ? '' : (book[key] || '');
         });
         if (book.cover_url && !fromName) {
@@ -411,7 +423,7 @@
                     const details = await response.json();
                     if (document.getElementById('title').value === edition.title) {
                         if (details.description && !document.getElementById('description').value) document.getElementById('description').value = details.description;
-                        if (details.category && !document.getElementById('category').value) document.getElementById('category').value = details.category;
+                        if (details.category && !document.getElementById('category').value) setGenre(details.category);
                         if (details.subtitle && !document.getElementById('subtitle').value) document.getElementById('subtitle').value = details.subtitle;
                     }
                 }

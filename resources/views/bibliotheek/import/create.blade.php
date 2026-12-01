@@ -22,6 +22,8 @@
     @if($errors->any())<div class="library-errors" role="alert"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
     <form action="{{ route('bibliotheek.books.import.store') }}" method="post" class="library-form-card">
         @csrf
+        @include('bibliotheek.partials.location-choice')
+        <p class="library-help">Deze locatie geldt voor alle exemplaren in deze import. Importeer boeken per rek.</p>
         <div class="library-field">
             <label for="isbns">ISBN-nummers</label>
             <textarea id="isbns" name="isbns" rows="12" maxlength="15000" required placeholder="9780747532699&#10;9789026127267">{{ old('isbns') }}</textarea>

@@ -26,7 +26,7 @@
                 <div class="library-field"><label for="authors">Auteur(s)</label><input id="authors" name="authors" value="{{ old('authors', $book->authors) }}" maxlength="255"></div>
                 <div class="library-field"><label for="publisher">Uitgever</label><input id="publisher" name="publisher" value="{{ old('publisher', $book->publisher) }}" maxlength="255"></div>
                 <div class="library-field"><label for="published_year">Uitgavejaar / datum</label><input id="published_year" name="published_year" value="{{ old('published_year', $book->published_year) }}" maxlength="20"></div>
-                <div class="library-field library-wide"><label for="category">Categorie / genre</label><input id="category" name="category" value="{{ old('category', $book->category) }}" maxlength="255"></div>
+                @include('bibliotheek.partials.genre-choice',['value'=>$book->category,'fieldClass'=>'library-wide'])
                 <div class="library-field library-wide"><label for="description">Omschrijving</label><textarea id="description" name="description" rows="6" maxlength="5000">{{ old('description', $book->description) }}</textarea></div>
                 <div class="library-field library-wide"><label for="cover_url">Omslag-URL (Open Library)</label><input id="cover_url" name="cover_url" value="{{ old('cover_url', $book->cover_url) }}" maxlength="500" placeholder="Laat leeg om de omslag te verwijderen"><p class="library-help">Je kunt een onjuiste omslag verwijderen door dit veld leeg te maken.</p></div>
             </div>

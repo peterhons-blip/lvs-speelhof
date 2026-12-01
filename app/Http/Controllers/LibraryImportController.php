@@ -50,6 +50,7 @@ class LibraryImportController extends Controller
     {
         $input = $request->validate([
             'isbns' => ['required', 'string', 'max:15000'],
+            'shelf_location' => ['nullable', 'string', 'max:120'],
         ]);
 
         $lines = preg_split('/[\r\n,;\t]+/', $input['isbns']);
@@ -86,7 +87,7 @@ class LibraryImportController extends Controller
         });
 
         foreach ($ids['ids'] as $id) {
-            ImportLibraryIsbn::dispatch($id);
+            ImportLibraryIsbn::dispatch($id, $input['shelf_location'] ?? null);
         }
 
         return redirect()->route('bibliotheek.books.import.show', $ids['batchId'])

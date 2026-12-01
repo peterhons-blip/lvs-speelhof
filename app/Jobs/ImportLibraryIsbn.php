@@ -17,8 +17,11 @@ class ImportLibraryIsbn implements ShouldQueue
     public int $timeout = 40;
     public array $backoff = [10, 30];
 
-    public function __construct(public int $itemId)
+    public ?string $shelfLocation = null;
+
+    public function __construct(public int $itemId, ?string $shelfLocation = null)
     {
+        $this->shelfLocation = $shelfLocation;
         $this->onConnection('database');
         $this->onQueue('bibliotheek');
     }
@@ -72,6 +75,7 @@ class ImportLibraryIsbn implements ShouldQueue
                     $book->copies()->create([
                         'barcode' => LibraryCopy::generateBarcode(),
                         'condition' => 'goed',
+                        'shelf_location' => $this->shelfLocation,
                     ]);
                     $this->finish($existing ? 'exemplaar' : 'toegevoegd', $book->title);
                     return 'done';
