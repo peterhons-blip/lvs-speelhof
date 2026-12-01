@@ -10,6 +10,7 @@
 @endsection
 @section('content')
 <style>
+.qr-top-actions { margin-left:auto; display:flex; flex-wrap:wrap; justify-content:flex-end; align-items:center; gap:8px; }
 .qr-filter-card { background:#f6f9fc; border:1px solid #d6e2ef; border-radius:12px; padding:16px; margin:0 0 16px; }
 .qr-filter-card h2 { margin:0 0 4px; font-size:1.05rem; }
 .qr-filter-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:14px; align-items:start; }
@@ -56,8 +57,10 @@
             <strong id="qr-selection-count">0 geselecteerd</strong>
             <button type="button" class="library-button library-button-secondary" id="qr-refresh">Lijst vernieuwen</button>
             <span class="library-help">{{ $total }} exemplaren voldoen aan de filters.</span>
+            <div class="qr-top-actions">
             <button type="button" class="library-button library-button-primary" id="qr-download-zip">Geselecteerde QR-codes downloaden (ZIP)</button>
             <button type="button" class="library-button library-button-secondary" id="qr-print">A4-etiketten afdrukken / PDF opslaan</button>
+            </div>
         </div>
         @if($total > 500)
             <p class="library-help">Er zijn meer dan 500 exemplaren. Om de browser vlot te houden worden maximaal 500 labels per keer gegenereerd. Filter op titel of ISBN in de catalogus om de overige exemplaren afzonderlijk te downloaden.</p>
