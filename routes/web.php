@@ -87,6 +87,8 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
     });
 
     Route::prefix('bibliotheek/boeken')->name('bibliotheek.books.')->group(function () {
+        Route::get('/export', [\App\Http\Controllers\LibraryCatalogExportController::class,'index'])->name('export')->middleware(\App\Http\Middleware\RequirePortalPermission::class.':bibliotheek.stock.export');
+        Route::get('/export/download', [\App\Http\Controllers\LibraryCatalogExportController::class,'download'])->name('export.download')->middleware(\App\Http\Middleware\RequirePortalPermission::class.':bibliotheek.stock.export');
         Route::get('/', [\App\Http\Controllers\LibraryBookController::class, 'index'])->name('index')->middleware(\App\Http\Middleware\RequirePortalPermission::class.':bibliotheek.books.view');
         Route::get('/nieuw', [\App\Http\Controllers\LibraryBookController::class, 'create'])->name('create')->middleware(\App\Http\Middleware\RequirePortalPermission::class.':bibliotheek.books.create');
         Route::get('/qr-labels', [\App\Http\Controllers\LibraryBookController::class, 'qrLabels'])

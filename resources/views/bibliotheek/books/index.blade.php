@@ -19,6 +19,9 @@
             <p>Zoek boeken op titel, auteur, ISBN of exemplaarbarcode.</p>
         </div>
         <div class="library-form-actions" style="margin:0">
+            @if(Route::has('bibliotheek.books.export') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.stock.export'))
+            <a class="library-button library-button-secondary" href="{{ route('bibliotheek.books.export') }}">Lijsten exporteren (Excel)</a>
+            @endif
             @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.qr.view'))
 <a class="library-button library-button-secondary" href="{{ route('bibliotheek.books.qr-labels') }}">QR-codes (volledig overzicht)</a>
 @endif

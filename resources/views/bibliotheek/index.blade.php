@@ -55,6 +55,9 @@
         @endif
 
         <div class="portal-library-feature-grid" aria-label="Bibliotheekfuncties">
+            @if(Route::has('bibliotheek.books.export') && $libraryAccess->has(request(),'bibliotheek.stock.export'))
+            <a href="{{ route('bibliotheek.books.export') }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">▤</span><h2>Boekenlijsten exporteren</h2><p>Maak gefilterde lijsten per titel of exemplaar voor Excel.</p><span class="portal-library-feature-state">Export samenstellen →</span></a>
+            @endif
             @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.requests.manage'))
             <a href="{{ route('bibliotheek.requests.index',['type'=>'reserve']) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon">☷</span><h2>Reserveringen</h2><p>Beheer aanvragen, wachtlijsten en af te halen boeken.</p></a>
             <a href="{{ route('bibliotheek.requests.index',['type'=>'renew']) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon">↻</span><h2>Verlengingsaanvragen</h2><p>Beoordeel aanvragen voor een langere uitleentermijn.</p></a>
