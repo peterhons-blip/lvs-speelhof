@@ -39,7 +39,9 @@
             </div>
             <div class="library-wide library-report-actions">
                 <button class="library-button library-button-primary" type="submit">Rapport bekijken</button>
-                <a class="library-button library-button-secondary" href="{{ route('bibliotheek.reports.export', compact('from','to','status','borrower')) }}">Uitleningen exporteren (CSV)</a>
+                @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.reports.export'))
+                    <a class="library-button library-button-secondary" href="{{ route('bibliotheek.reports.export', compact('from','to','status','borrower')) }}">Uitleningen exporteren (CSV)</a>
+                @endif
             </div>
         </form>
 @endif
@@ -61,9 +63,10 @@
     </div>
     <section class="library-form-card"><h2>Uitleningen per huidige klas</h2><p class="library-help">Gebaseerd op de huidige klas in LVS, niet de klas op de uitleendatum.</p>@forelse($classes as $row)<p>{{ $row->klasnaam ?: 'Onbekende klas' }} · {{ $row->total }} uitleningen</p>@empty<p>Geen gegevens.</p>@endforelse</section>
     <section class="library-form-card"><h2>Voorraad per status</h2>@foreach($stockStatus as $row)<p>{{ ucfirst($row->status) }}: <strong>{{ $row->total }}</strong></p>@endforeach
-    @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.books.view'))@if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.stock.export'))
-<a class="library-button library-button-secondary" href="{{ route('bibliotheek.reports.stock') }}">Voorraad exporteren (CSV voor Excel)</a>
-@endif@endif</section>
+        @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.books.view') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.stock.export'))
+            <a class="library-button library-button-secondary" href="{{ route('bibliotheek.reports.stock') }}">Voorraad exporteren (CSV voor Excel)</a>
+        @endif
+    </section>
     <section class="library-form-card"><h2>Meest uitgeleende auteurs</h2>@forelse($authors as $row)<p>{{ $row->authors }} · {{ $row->total }} uitleningen</p>@empty<p>Geen gegevens.</p>@endforelse</section>
     <section class="library-form-card"><h2>Registraties per dag (gekozen periode)</h2><table class="library-table"><thead><tr><th>Datum</th><th>Exemplaren</th></tr></thead><tbody>@foreach($registered as $row)<tr><td>{{ $row->day }}</td><td>{{ $row->total }}</td></tr>@endforeach</tbody></table></section>
     <section class="library-form-card"><h2>Nooit uitgeleend (max. 100 titels)</h2>@forelse($unused as $row)<p>{{ $row->title }}</p>@empty<p>Geen titels.</p>@endforelse</section>
