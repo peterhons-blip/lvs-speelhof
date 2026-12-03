@@ -13,7 +13,7 @@ class LibraryCatalogExportController extends Controller
 {
     private function filters(Request $request): array
     {
-        return $request->validate([
+        $filters=$request->validate([
             'q'=>'nullable|string|max:255','category'=>'nullable|string|max:255',
             'authors'=>'nullable|string|max:255','location'=>'nullable|string|max:120',
             'condition'=>'nullable|in:nieuw,goed,gebruikt,beschadigd',
@@ -21,8 +21,24 @@ class LibraryCatalogExportController extends Controller
             'qr'=>'nullable|in:confirmed,pending',
             'from'=>'nullable|date_format:Y-m-d','to'=>'nullable|date_format:Y-m-d',
             'mode'=>'nullable|in:copies,titles','sort'=>'nullable|in:title,title_desc,author,location,recent',
+            'sort_column'=>'nullable|in:title,author,isbn,category,publisher,year,count,location,barcode,condition,status,qr,registration',
+            'sort_direction'=>'nullable|in:asc,desc',
             'format'=>'nullable|in:xlsx,csv',
         ]);
+        $legacy=['title'=>['title','asc'],'title_desc'=>['title','desc'],'author'=>['author','asc'],'location'=>['location','asc'],'recent'=>['registration','desc']];
+        [$column,$direction]=$legacy[$filters['sort']??'title'];
+        $column=$filters['sort_column']??$column;
+        $direction=$filters['sort_direction']??$direction;
+        if (!isset($this->sortColumns(($filters['mode']??'copies')==='titles')[$column])) { $column='title'; $direction='asc'; }
+        $filters['sort_column']=$column;
+        $filters['sort_direction']=$direction;
+        return $filters;
+    }
+
+    private function sortColumns(bool $titles): array
+    {
+        $common=['title'=>'b.title','author'=>'b.authors','isbn'=>'b.isbn','category'=>'b.category','publisher'=>'b.publisher','year'=>'b.published_year'];
+        return $common+($titles?['count'=>'copies_count','location'=>'locations','registration'=>'latest_registration']:['barcode'=>'c.barcode','location'=>'c.shelf_location','condition'=>'c.condition','status'=>'actual_status','qr'=>'c.qr_printed_at','registration'=>'c.created_at']);
     }
 
     private function rows(array $f)
@@ -61,13 +77,12 @@ class LibraryCatalogExportController extends Controller
             $q->addSelect('c.id as copy_id','c.barcode','c.shelf_location','c.condition','c.status','c.created_at','c.qr_printed_at');
             $q->selectRaw("CASE WHEN c.status='beschikbaar' AND EXISTS (SELECT 1 FROM external_library_requests h WHERE h.reserved_copy_id=c.id AND h.request_type='reserve' AND h.status='approved' AND h.reserved_until>=?) THEN 'gereserveerd' ELSE c.status END AS actual_status",[now('Europe/Brussels')->toDateString()]);
         }
-        switch ($filters['sort']??'title') {
-            case 'title_desc': $q->orderByDesc('b.title'); break;
-            case 'author': $q->orderBy('b.authors')->orderBy('b.title'); break;
-            case 'location': $q->orderBy($titles?'locations':'c.shelf_location')->orderBy('b.title'); break;
-            case 'recent': $q->orderByDesc($titles?'latest_registration':'c.created_at'); break;
-            default: $q->orderBy('b.title');
-        }
+        $columns=$this->sortColumns($titles);
+        $column=$filters['sort_column']??'title';
+        $direction=$filters['sort_direction']??'asc';
+        if ($column==='qr' && !$titles) $q->orderByRaw('CASE WHEN c.qr_printed_at IS NULL THEN 0 ELSE 1 END '.$direction);
+        else $q->orderBy($columns[$column]??'b.title',$direction);
+        if ($column!=='title') $q->orderBy('b.title');
         $q->orderBy('b.id');
         if (!$titles) $q->orderBy('c.id');
         return $q;
@@ -137,13 +152,15 @@ class LibraryCatalogExportController extends Controller
             $write($overview,3,['Unieke boektitels',count($bookIds)]);
             $write($overview,4,['Fysieke exemplaren',$copyCount]);
             $write($overview,5,['Type lijst',$titles?'Per unieke boektitel':'Per fysiek exemplaar']);
-            $labels=['q'=>'Zoekterm','category'=>'Genre','authors'=>'Auteur(s)','location'=>'Reklocatie','condition'=>'Staat','availability'=>'Beschikbaarheid','qr'=>'QR-etiket','from'=>'Vanaf','to'=>'Tot en met','sort'=>'Sortering'];
+            $labels=['q'=>'Zoekterm','category'=>'Genre','authors'=>'Auteur(s)','location'=>'Reklocatie','condition'=>'Staat','availability'=>'Beschikbaarheid','qr'=>'QR-etiket','from'=>'Vanaf','to'=>'Tot en met','sort_column'=>'Sorteren op','sort_direction'=>'Sorteervolgorde'];
             $values=['__missing__'=>'Geen locatie ingevuld','available'=>'Beschikbaar','unavailable'=>'Niet beschikbaar','confirmed'=>'Bevestigd','pending'=>'Nog niet bevestigd','title'=>'Titel A–Z','title_desc'=>'Titel Z–A','author'=>'Auteur A–Z','location'=>'Reklocatie','recent'=>'Laatst geregistreerd'];
             $n=6;
             foreach($labels as $key=>$label){
                 $value=$filters[$key]??'';
-                if($key==='sort' && $value==='') $value='title';
-                $write($overview,$n++,[$label,$value===''?'Alle':(in_array($key,['location','availability','qr','sort'],true)?($values[$value]??$value):$value)]);
+                if($key==='sort_column') $value=['title'=>'Titel','author'=>'Auteur(s)','isbn'=>'ISBN','category'=>'Genre','publisher'=>'Uitgever','year'=>'Uitgavejaar','count'=>'Aantal exemplaren','location'=>'Reklocatie','barcode'=>'Barcode','condition'=>'Staat','status'=>'Status','qr'=>'QR bevestigd','registration'=>'Registratiedatum'][$value]??'Titel';
+                elseif($key==='sort_direction') $value=$value==='desc'?'Aflopend':'Oplopend';
+                elseif(in_array($key,['location','availability','qr'],true)) $value=$values[$value]??$value;
+                $write($overview,$n++,[$label,$value===''?'Alle':$value]);
             }
             $styleHeader($overview,'A1:B1');
             $overview->getColumnDimension('A')->setWidth(32);

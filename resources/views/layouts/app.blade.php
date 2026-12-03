@@ -72,7 +72,7 @@ $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccoun
                             <nav class="portal-nav-submenu" aria-label="Bibliotheek-subnavigatie">
                                 <a href="{{ route('bibliotheek.index') }}" class="portal-nav-subitem {{ request()->routeIs('bibliotheek.index') ? 'is-active' : '' }}" @if(request()->routeIs('bibliotheek.index')) aria-current="page" @endif>Overzicht</a>
                                 @if((Route::has('bibliotheek.books.index') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.books.view')) || (Route::has('bibliotheek.books.create') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.books.create')) || (Route::has('bibliotheek.books.import.create') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.import.manage')) || (Route::has('bibliotheek.books.import.history') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.import.history')))
-                                <div class="portal-nav-category" style="font-size:.78rem;font-weight:800;letter-spacing:.035em;text-transform:uppercase;color:#173b60;background:#e8f0f5;border-left:3px solid #008895;border-radius:4px;margin:12px 0 3px;padding:7px 10px;line-height:1.3">Catalogus</div>
+                                <div class="portal-nav-category" style="font-size:.73rem;font-weight:800;letter-spacing:.035em;text-transform:uppercase;color:#173b60;border-top:1px solid #dce5ec;margin:10px 0 2px;padding:7px 12px 2px;line-height:1.3">Catalogus</div>
                                 @if(Route::has('bibliotheek.books.index') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.books.view'))
                                 <a href="{{ route('bibliotheek.books.index',[]) }}" class="portal-nav-subitem {{ (request()->routeIs('bibliotheek.books.index','bibliotheek.books.show','bibliotheek.books.edit','bibliotheek.books.copies.*')) ? 'is-active' : '' }}" @if(request()->routeIs('bibliotheek.books.index','bibliotheek.books.show','bibliotheek.books.edit','bibliotheek.books.copies.*')) aria-current="page" @endif>Boekencatalogus</a>
                                 @endif
@@ -87,7 +87,7 @@ $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccoun
                                 @endif
                                 @endif
                                 @if((Route::has('bibliotheek.books.qr-labels') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.qr.view')) || (Route::has('bibliotheek.books.export') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.stock.export')))
-                                <div class="portal-nav-category" style="font-size:.78rem;font-weight:800;letter-spacing:.035em;text-transform:uppercase;color:#173b60;background:#e8f0f5;border-left:3px solid #008895;border-radius:4px;margin:12px 0 3px;padding:7px 10px;line-height:1.3">QR & etiketten</div>
+                                <div class="portal-nav-category" style="font-size:.73rem;font-weight:800;letter-spacing:.035em;text-transform:uppercase;color:#173b60;border-top:1px solid #dce5ec;margin:10px 0 2px;padding:7px 12px 2px;line-height:1.3">QR & etiketten</div>
                                 @if(Route::has('bibliotheek.books.qr-labels') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.qr.view'))
                                 <a href="{{ route('bibliotheek.books.qr-labels',[]) }}" class="portal-nav-subitem {{ (request()->routeIs('bibliotheek.books.qr-labels')) ? 'is-active' : '' }}" @if(request()->routeIs('bibliotheek.books.qr-labels')) aria-current="page" @endif>QR-codes en etiketten</a>
                                 @endif
@@ -96,7 +96,7 @@ $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccoun
                                 @endif
                                 @endif
                                 @if((Route::has('bibliotheek.loans.create') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.loans.create')) || (Route::has('bibliotheek.loans.index') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.loans.view')) || (Route::has('bibliotheek.requests.index') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.requests.manage')))
-                                <div class="portal-nav-category" style="font-size:.78rem;font-weight:800;letter-spacing:.035em;text-transform:uppercase;color:#173b60;background:#e8f0f5;border-left:3px solid #008895;border-radius:4px;margin:12px 0 3px;padding:7px 10px;line-height:1.3">Uitlenen</div>
+                                <div class="portal-nav-category" style="font-size:.73rem;font-weight:800;letter-spacing:.035em;text-transform:uppercase;color:#173b60;border-top:1px solid #dce5ec;margin:10px 0 2px;padding:7px 12px 2px;line-height:1.3">Uitlenen</div>
                                 @if(Route::has('bibliotheek.loans.create') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.loans.create'))
                                 <a href="{{ route('bibliotheek.loans.create',[]) }}" class="portal-nav-subitem {{ (request()->routeIs('bibliotheek.loans.create')) ? 'is-active' : '' }}" @if(request()->routeIs('bibliotheek.loans.create')) aria-current="page" @endif>Boek uitlenen</a>
                                 @endif
@@ -111,7 +111,7 @@ $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccoun
                                 @endif
                                 @endif
                                 @if((Route::has('bibliotheek.loans.index') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.loans.view')) || (Route::has('bibliotheek.loans.escalations.index') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.escalations.view')))
-                                <div class="portal-nav-category" style="font-size:.78rem;font-weight:800;letter-spacing:.035em;text-transform:uppercase;color:#173b60;background:#e8f0f5;border-left:3px solid #008895;border-radius:4px;margin:12px 0 3px;padding:7px 10px;line-height:1.3">Opvolging</div>
+                                <div class="portal-nav-category" style="font-size:.73rem;font-weight:800;letter-spacing:.035em;text-transform:uppercase;color:#173b60;border-top:1px solid #dce5ec;margin:10px 0 2px;padding:7px 12px 2px;line-height:1.3">Opvolging</div>
                                 @if(Route::has('bibliotheek.loans.index') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.loans.view'))
                                 <a href="{{ route('bibliotheek.loans.index',['filter'=>'overdue']) }}" class="portal-nav-subitem {{ (request()->routeIs('bibliotheek.loans.index') && request('filter','all')==='overdue') ? 'is-active' : '' }}" @if(request()->routeIs('bibliotheek.loans.index') && request('filter','all')==='overdue') aria-current="page" @endif>Achterstallige uitleningen</a>
                                 @endif
@@ -123,19 +123,19 @@ $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccoun
                                 @endif
                                 @endif
                                 @if((Route::has('bibliotheek.messages.index') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.messages.manage')))
-                                <div class="portal-nav-category" style="font-size:.78rem;font-weight:800;letter-spacing:.035em;text-transform:uppercase;color:#173b60;background:#e8f0f5;border-left:3px solid #008895;border-radius:4px;margin:12px 0 3px;padding:7px 10px;line-height:1.3">Communicatie</div>
+                                <div class="portal-nav-category" style="font-size:.73rem;font-weight:800;letter-spacing:.035em;text-transform:uppercase;color:#173b60;border-top:1px solid #dce5ec;margin:10px 0 2px;padding:7px 12px 2px;line-height:1.3">Communicatie</div>
                                 @if(Route::has('bibliotheek.messages.index') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.messages.manage'))
                                 <a href="{{ route('bibliotheek.messages.index',[]) }}" class="portal-nav-subitem {{ (request()->routeIs('bibliotheek.messages.*')) ? 'is-active' : '' }}" @if(request()->routeIs('bibliotheek.messages.*')) aria-current="page" @endif>Smartschool-berichten</a>
                                 @endif
                                 @endif
                                 @if((Route::has('bibliotheek.reports.index') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.reports.view')))
-                                <div class="portal-nav-category" style="font-size:.78rem;font-weight:800;letter-spacing:.035em;text-transform:uppercase;color:#173b60;background:#e8f0f5;border-left:3px solid #008895;border-radius:4px;margin:12px 0 3px;padding:7px 10px;line-height:1.3">Inzichten</div>
+                                <div class="portal-nav-category" style="font-size:.73rem;font-weight:800;letter-spacing:.035em;text-transform:uppercase;color:#173b60;border-top:1px solid #dce5ec;margin:10px 0 2px;padding:7px 12px 2px;line-height:1.3">Inzichten</div>
                                 @if(Route::has('bibliotheek.reports.index') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.reports.view'))
                                 <a href="{{ route('bibliotheek.reports.index',[]) }}" class="portal-nav-subitem {{ (request()->routeIs('bibliotheek.reports.*')) ? 'is-active' : '' }}" @if(request()->routeIs('bibliotheek.reports.*')) aria-current="page" @endif>Rapportages</a>
                                 @endif
                                 @endif
                                 @if((Route::has('bibliotheek.loans.settings') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.settings.manage')))
-                                <div class="portal-nav-category" style="font-size:.78rem;font-weight:800;letter-spacing:.035em;text-transform:uppercase;color:#173b60;background:#e8f0f5;border-left:3px solid #008895;border-radius:4px;margin:12px 0 3px;padding:7px 10px;line-height:1.3">Instellingen</div>
+                                <div class="portal-nav-category" style="font-size:.73rem;font-weight:800;letter-spacing:.035em;text-transform:uppercase;color:#173b60;border-top:1px solid #dce5ec;margin:10px 0 2px;padding:7px 12px 2px;line-height:1.3">Instellingen</div>
                                 @if(Route::has('bibliotheek.loans.settings') && app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.settings.manage'))
                                 <a href="{{ route('bibliotheek.loans.settings',[]) }}" class="portal-nav-subitem {{ (request()->routeIs('bibliotheek.loans.settings')) ? 'is-active' : '' }}" @if(request()->routeIs('bibliotheek.loans.settings')) aria-current="page" @endif>Uitleeninstellingen</a>
                                 @endif
