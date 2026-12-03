@@ -40,9 +40,14 @@
 <div class="library-form-actions" style="margin-top:16px">
 <a class="library-button library-button-secondary" href="{{ route('bibliotheek.books.export') }}">Filters wissen</a>
 <button class="library-button library-button-secondary" type="submit">Voorbeeld bijwerken</button>
-<button class="library-button library-button-primary" type="submit" formaction="{{ route('bibliotheek.books.export.download') }}">Download voor Excel (CSV)</button>
+@if(class_exists(\PhpOffice\PhpSpreadsheet\Spreadsheet::class))
+<button class="library-button library-button-primary" type="submit" name="format" value="xlsx" formaction="{{ route('bibliotheek.books.export.download') }}">Download Excel (.xlsx)</button>
+@else
+<span class="library-help">Excel-export nog niet geïnstalleerd; CSV blijft beschikbaar.</span>
+@endif
+<button class="library-button library-button-secondary" type="submit" name="format" value="csv" formaction="{{ route('bibliotheek.books.export.download') }}">Download CSV</button>
 </div>
-<p class="library-help">CSV met puntkomma's en UTF-8, geschikt voor Excel. De download bevat alle resultaten, niet alleen het voorbeeld. Bij een lijst per titel telt het aantal uitsluitend de passende fysieke exemplaren.</p>
+<p class="library-help">Excel bevat een overzichtsblad en een filterbare boekenlijst. CSV met puntkomma's en UTF-8 blijft beschikbaar. De download bevat alle resultaten, niet alleen het voorbeeld. Bij een lijst per titel telt het aantal uitsluitend de passende fysieke exemplaren.</p>
 </form>
 </section>
 <div class="export-summary"><div class="export-count"><strong>{{ number_format($counts['titles'],0,',','.') }}</strong> titels</div><div class="export-count"><strong>{{ number_format($counts['copies'],0,',','.') }}</strong> exemplaren</div><span class="library-help">Voorbeeld: maximaal 25 rijen</span></div>

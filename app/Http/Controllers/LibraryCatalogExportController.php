@@ -21,6 +21,7 @@ class LibraryCatalogExportController extends Controller
             'qr'=>'nullable|in:confirmed,pending',
             'from'=>'nullable|date_format:Y-m-d','to'=>'nullable|date_format:Y-m-d',
             'mode'=>'nullable|in:copies,titles','sort'=>'nullable|in:title,title_desc,author,location,recent',
+            'format'=>'nullable|in:xlsx,csv',
         ]);
     }
 
@@ -93,7 +94,69 @@ class LibraryCatalogExportController extends Controller
         $filters=$this->filters($request);
         $titles=($filters['mode']??'copies')==='titles';
         $query=$this->listing($filters);
-        $filename='bibliotheek-'.($titles?'titels':'exemplaren').'-'.now('Europe/Brussels')->format('Y-m-d').'.csv';
+        $stem='bibliotheek-'.($titles?'titels':'exemplaren').'-'.now('Europe/Brussels')->format('Y-m-d');
+        if (($filters['format']??'xlsx')==='xlsx') {
+            if (!class_exists(\PhpOffice\PhpSpreadsheet\Spreadsheet::class)) {
+                return response()->streamDownload(function(){echo 'Excel-export is nog niet geïnstalleerd. Gebruik voorlopig CSV.';},'excel-export-niet-beschikbaar.txt',['Content-Type'=>'text/plain; charset=UTF-8']);
+            }
+            $workbook=new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+            $overview=$workbook->getActiveSheet()->setTitle('Overzicht');
+            $sheet=$workbook->createSheet()->setTitle($titles?'Boektitels':'Exemplaren');
+            $headers=array_merge(['Titel','Auteur(s)','ISBN','Genre','Uitgever','Uitgave'],$titles?['Aantal passende exemplaren','Reklocaties']:['Barcode','Reklocatie','Staat','Status','QR-etiket bevestigd','Registratiedatum']);
+            $write=function($target,int $line,array $cells){
+                foreach($cells as $i=>$value){
+                    $address=\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($i+1).$line;
+                    if(is_int($value)) $target->setCellValueExplicit($address,$value,\PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_NUMERIC);
+                    else $target->setCellValueExplicit($address,(string)($value??''),\PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+                }
+            };
+            $write($sheet,1,$headers);
+            $line=2;$copyCount=0;$bookIds=[];
+            foreach($query->cursor() as $row){
+                $cells=[$row->title,$row->authors,$row->isbn,$row->category,$row->publisher,$row->published_year];
+                $cells=array_merge($cells,$titles?[(int)$row->copies_count,$row->locations]:[$row->barcode,$row->shelf_location,$row->condition,$row->actual_status,$row->qr_printed_at?'Ja':'Nee',$row->created_at]);
+                $write($sheet,$line++,$cells);
+                $copyCount+=$titles?(int)$row->copies_count:1;
+                $bookIds[$row->book_id]=true;
+            }
+            $last=\PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(count($headers));
+            $sheet->setAutoFilter('A1:'.$last.max(1,$line-1));
+            $sheet->freezePane('A2');
+            $sheet->getPageSetup()->setOrientation(\PhpOffice\PhpSpreadsheet\Worksheet\PageSetup::ORIENTATION_LANDSCAPE)->setPaperSize(\PhpOffice\PhpSpreadsheet\Worksheet\PageSetup::PAPERSIZE_A4)->setFitToWidth(1)->setFitToHeight(0)->setRowsToRepeatAtTopByStartAndEnd(1,1);
+            $sheet->getPageSetup()->setPrintArea('A1:'.$last.max(1,$line-1));
+            $widths=$titles?[48,30,18,24,24,16,22,44]:[48,30,18,24,24,16,23,32,16,20,22,23];
+            foreach($widths as $i=>$width) $sheet->getColumnDimensionByColumn($i+1)->setWidth($width);
+            $sheet->getStyle('A1:'.$last.max(1,$line-1))->getAlignment()->setVertical(\PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_TOP)->setWrapText(true);
+            $styleHeader=function($target,$range){
+                $target->getStyle($range)->applyFromArray(['font'=>['bold'=>true,'color'=>['rgb'=>'FFFFFF']],'fill'=>['fillType'=>\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID,'startColor'=>['rgb'=>'173B60']],'alignment'=>['wrapText'=>true]]);
+                $target->getRowDimension(1)->setRowHeight(30);
+            };
+            $styleHeader($sheet,'A1:'.$last.'1');
+            $write($overview,1,['Bibliotheek – exportoverzicht','Waarde']);
+            $write($overview,2,['Exportdatum',now('Europe/Brussels')->format('d/m/Y H:i')]);
+            $write($overview,3,['Unieke boektitels',count($bookIds)]);
+            $write($overview,4,['Fysieke exemplaren',$copyCount]);
+            $write($overview,5,['Type lijst',$titles?'Per unieke boektitel':'Per fysiek exemplaar']);
+            $labels=['q'=>'Zoekterm','category'=>'Genre','authors'=>'Auteur(s)','location'=>'Reklocatie','condition'=>'Staat','availability'=>'Beschikbaarheid','qr'=>'QR-etiket','from'=>'Vanaf','to'=>'Tot en met','sort'=>'Sortering'];
+            $values=['__missing__'=>'Geen locatie ingevuld','available'=>'Beschikbaar','unavailable'=>'Niet beschikbaar','confirmed'=>'Bevestigd','pending'=>'Nog niet bevestigd','title'=>'Titel A–Z','title_desc'=>'Titel Z–A','author'=>'Auteur A–Z','location'=>'Reklocatie','recent'=>'Laatst geregistreerd'];
+            $n=6;
+            foreach($labels as $key=>$label){
+                $value=$filters[$key]??'';
+                if($key==='sort' && $value==='') $value='title';
+                $write($overview,$n++,[$label,$value===''?'Alle':(in_array($key,['location','availability','qr','sort'],true)?($values[$value]??$value):$value)]);
+            }
+            $styleHeader($overview,'A1:B1');
+            $overview->getColumnDimension('A')->setWidth(32);
+            $overview->getColumnDimension('B')->setWidth(65);
+            $overview->getStyle('A1:B'.($n-1))->getAlignment()->setWrapText(true);
+            $overview->freezePane('A2');
+            $workbook->setActiveSheetIndex(1);
+            return response()->streamDownload(function()use($workbook){
+                try { (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($workbook))->save('php://output'); }
+                finally { $workbook->disconnectWorksheets(); }
+            },$stem.'.xlsx',['Content-Type'=>'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','Cache-Control'=>'private, no-store']);
+        }
+        $filename=$stem.'.csv';
         return response()->streamDownload(function()use($query,$titles){
             $out=fopen('php://output','w');
             fwrite($out,"\xEF\xBB\xBF");
