@@ -53,7 +53,7 @@ return [
             'bibliotheek.import.history' => 'Importhistoriek bekijken',
             'bibliotheek.lookup.use' => 'Externe boekgegevens opzoeken',
             'bibliotheek.qr.view' => 'QR-labels bekijken en afdrukken',
-            'bibliotheek.stock.export' => 'Voorraad exporteren',
+            'bibliotheek.stock.export' => 'Boekenlijsten en voorraad exporteren (Excel / CSV)',
             'bibliotheek.books.manage' => 'Boekbeheer (bestaande schermtoegang)',
             'bibliotheek.copies.delete' => 'Exemplaren verwijderen',
             'bibliotheek.copies.edit' => 'Exemplaren wijzigen',

@@ -1,5 +1,9 @@
 <div data-library-result-fragment>
-    <p class="library-help" style="margin:0 0 12px"><strong>{{ number_format($books->total(),0,',','.') }}</strong> gevonden titels</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:0 0 16px" aria-label="Resultaten van de catalogusfilters">
+    @foreach(['Gevonden titels'=>$books->total(),'Fysieke exemplaren'=>$catalogCounts['copies'],'Beschikbaar'=>$catalogCounts['available'],'Beschadigd'=>$catalogCounts['damaged']] as $label=>$count)
+    <div style="background:#fff;border:1px solid #dce5ec;border-radius:10px;padding:12px 15px"><span class="library-help">{{ $label }}</span><strong style="display:block;font-size:1.6rem;color:{{ $label==='Beschadigd' && $count ? '#b42318':'#12365b' }}">{{ number_format($count,0,',','.') }}</strong></div>
+    @endforeach
+    </div>
     <div class="library-list">
         @forelse($books as $book)
             <a class="library-list-item" href="{{ route('bibliotheek.books.show', $book) }}">

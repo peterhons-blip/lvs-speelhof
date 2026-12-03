@@ -49,11 +49,20 @@ class LibraryBookController extends Controller
                     ->orWhere('category','like',$term)
                     ->orWhereHas('copies',fn($copies)=>$copies->where('barcode','like',$term)));
             });
+        $matchingBooks=(clone $booksQuery)->withoutEagerLoads()->select('library_books.id');
+        $matchingCopies=LibraryCopy::query()->whereIn('book_id',$matchingBooks);
+        $matchingCopy($matchingCopies);
+        if ($filters['availability']==='available') $available($matchingCopies);
+        $catalogCounts=[
+            'copies'=>(clone $matchingCopies)->count(),
+            'available'=>$available(clone $matchingCopies)->count(),
+            'damaged'=>(clone $matchingCopies)->where('condition','beschadigd')->count(),
+        ];
         [$column,$direction]=$sorts[$filters['sort']];
         $perPage=(int)$request->query('per_page',25);
         if (!in_array($perPage,[15,25,50,100],true)) $perPage=25;
         $books=$booksQuery->orderBy($column,$direction)->orderBy('id')->paginate($perPage)->withQueryString();
-        $data=compact('books','query','filters','damagedOnly','perPage');
+        $data=compact('books','query','filters','damagedOnly','perPage','catalogCounts');
         if ($request->ajax()) return view('bibliotheek.books.partials.results',$data);
         $options=[];
         foreach (['category','authors'] as $field) {

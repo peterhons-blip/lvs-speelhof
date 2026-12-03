@@ -54,22 +54,21 @@
         </div>
         @endif
 
-        <div class="portal-library-feature-grid" aria-label="Bibliotheekfuncties">
-            @if(Route::has('bibliotheek.books.export') && $libraryAccess->has(request(),'bibliotheek.stock.export'))
-            <a href="{{ route('bibliotheek.books.export') }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">▤</span><h2>Boekenlijsten exporteren</h2><p>Maak gefilterde lijsten per titel of exemplaar voor Excel.</p><span class="portal-library-feature-state">Export samenstellen →</span></a>
+        @if($libraryAccess->has(request(),'bibliotheek.books.view') || $libraryAccess->has(request(),'bibliotheek.books.create') || $libraryAccess->has(request(),'bibliotheek.import.manage') || $libraryAccess->has(request(),'bibliotheek.import.history') || $libraryAccess->has(request(),'bibliotheek.qr.view') || $libraryAccess->has(request(),'bibliotheek.stock.export'))
+        <h2 style="font-size:1.15rem;margin:22px 0 12px">Catalogus en registratie</h2>
+        <div class="portal-library-feature-grid" aria-label="Catalogus en registratie">
+            @if(Route::has('bibliotheek.books.index') && $libraryAccess->has(request(),'bibliotheek.books.view'))
+            <a href="{{ route('bibliotheek.books.index',[]) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">▤</span><h2>Boekencatalogus</h2><p>Zoek en beheer boeken en exemplaren.</p><span class="portal-library-feature-state">Open de catalogus →</span></a>
             @endif
-            @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.requests.manage'))
-            <a href="{{ route('bibliotheek.requests.index',['type'=>'reserve']) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon">☷</span><h2>Reserveringen</h2><p>Beheer aanvragen, wachtlijsten en af te halen boeken.</p></a>
-            <a href="{{ route('bibliotheek.requests.index',['type'=>'renew']) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon">↻</span><h2>Verlengingsaanvragen</h2><p>Beoordeel aanvragen voor een langere uitleentermijn.</p></a>
+            @if(Route::has('bibliotheek.books.create') && $libraryAccess->has(request(),'bibliotheek.books.create'))
+            <a href="{{ route('bibliotheek.books.create',[]) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">+</span><h2>Boek toevoegen</h2><p>Registreer een nieuw boek of exemplaar.</p><span class="portal-library-feature-state">Boek registreren →</span></a>
             @endif
-            @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.books.view'))
-<a href="{{ route('bibliotheek.books.index') }}" class="portal-library-feature portal-library-feature-active">
-                <span class="portal-library-feature-icon" aria-hidden="true">▤</span>
-                <h2>Boekencatalogus</h2>
-                <p>Boeken registreren via ISBN, met titel, auteur, omslag en meerdere exemplaren.</p>
-                <span class="portal-library-feature-state">Open de catalogus →</span>
-            </a>
-@endif
+            @if(Route::has('bibliotheek.books.import.create') && $libraryAccess->has(request(),'bibliotheek.import.manage'))
+            <a href="{{ route('bibliotheek.books.import.create',[]) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">⇧</span><h2>ISBN-lijst importeren</h2><p>Registreer meerdere exemplaren tegelijk.</p><span class="portal-library-feature-state">Import starten →</span></a>
+            @endif
+            @if(Route::has('bibliotheek.books.import.history') && $libraryAccess->has(request(),'bibliotheek.import.history'))
+            <a href="{{ route('bibliotheek.books.import.history',[]) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">☷</span><h2>Importhistoriek</h2><p>Bekijk resultaten van ISBN-imports.</p><span class="portal-library-feature-state">Importhistoriek bekijken →</span></a>
+            @endif
             @if(app(\App\Services\LibraryAccess::class)->has(request(), 'bibliotheek.qr.view'))
 @php
                     $today = now()->toDateString();
@@ -88,68 +87,54 @@
                 </a>
 @endif
             @endif
-            @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.loans.create'))
-<a href="{{ route('bibliotheek.loans.create') }}" class="portal-library-feature portal-library-feature-active">
-                <span class="portal-library-feature-icon" aria-hidden="true">↗</span>
-                <h2>Boek uitlenen</h2>
-                <p>Scan een exemplaar of zoek op titel/ISBN. Leen uit aan leerlingen of personeel.</p>
-                <span class="portal-library-feature-state">Start een uitlening →</span>
-            </a>
-@endif
-            @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.loans.view'))
-<a href="{{ route('bibliotheek.loans.index') }}" class="portal-library-feature portal-library-feature-active">
-                <span class="portal-library-feature-icon" aria-hidden="true">↩</span>
-                <h2>Uitleningen</h2>
-                <p>Bekijk de uitleningen en beschikbare acties.</p>
-                <span class="portal-library-feature-state">Open uitleningen →</span>
-            </a>
-@endif
-            @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.loans.view'))
-<a href="{{ route('bibliotheek.loans.index', ['filter' => 'overdue']) }}" class="portal-library-feature portal-library-feature-active">
-                <span class="portal-library-feature-icon" aria-hidden="true">◎</span>
-                <h2>Achterstallige uitleningen</h2>
-                <p>Bekijk vervallen inleverdatums en alle openstaande uitleningen.</p>
-                <span class="portal-library-feature-state">Bekijk te late boeken →</span>
-            </a>
-@endif
-            @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.loans.view'))
-                @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.loans.view'))
-<a href="{{ route('bibliotheek.loans.index',['filter'=>'departed']) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon">↗</span><h2>Uitgeschreven leerlingen</h2><p>Openstaande uitleningen bij niet-actieve leerlingen.</p><span class="portal-library-feature-state">Bekijk opvolging →</span></a>
-@endif
+            @if(Route::has('bibliotheek.books.qr-labels') && $libraryAccess->has(request(),'bibliotheek.qr.view'))
+            <a href="{{ route('bibliotheek.books.qr-labels',[]) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">▦</span><h2>QR-codes en etiketten</h2><p>Selecteer exemplaren en druk QR-etiketten af.</p><span class="portal-library-feature-state">QR-codes maken →</span></a>
             @endif
-            @if(app(\App\Services\LibraryAccess::class)->has(request(), 'bibliotheek.messages.manage'))
-                <a href="{{ route('bibliotheek.messages.index') }}" class="portal-library-feature portal-library-feature-active">
-                    <span class="portal-library-feature-icon" aria-hidden="true">✉</span>
-                    <h2>Smartschool-berichten</h2>
-                    <p>Beheer bevestigingen bij uitlenen en terugbrengen, automatische herinneringen en de afzender bib.</p>
-                    <span class="portal-library-feature-state">Berichten instellen →</span>
-                </a>
+            @if(Route::has('bibliotheek.books.export') && $libraryAccess->has(request(),'bibliotheek.stock.export'))
+            <a href="{{ route('bibliotheek.books.export',[]) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">⇩</span><h2>Boekenlijsten exporteren</h2><p>Maak gefilterde lijsten per titel of exemplaar voor Excel.</p><span class="portal-library-feature-state">Export samenstellen →</span></a>
             @endif
-            @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.qr.view'))
-<a href="{{ route('bibliotheek.books.qr-labels') }}" class="portal-library-feature portal-library-feature-active">
-                    <span class="portal-library-feature-icon" aria-hidden="true">▦</span>
-                    <h2>QR-codes en etiketten</h2>
-                    <p>Selecteer exemplaren, download QR-codes of druk 21 etiketten per A4-vel af.</p>
-                    <span class="portal-library-feature-state">QR-codes maken →</span>
-                </a>
-@endif
-            @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.reports.view'))
-<a href="{{ route('bibliotheek.reports.index') }}" class="portal-library-feature portal-library-feature-active">
-                    <span class="portal-library-feature-icon" aria-hidden="true">▥</span>
-                    <h2>Rapportages</h2>
-                    <p>Voorraad, uitleningen per periode, populaire boeken, QR-status en export naar CSV.</p>
-                    <span class="portal-library-feature-state">Rapportages bekijken →</span>
-                </a>
-@endif
-            @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.settings.manage'))
-<a href="{{ route('bibliotheek.loans.settings') }}" class="portal-library-feature portal-library-feature-active">
-                <span class="portal-library-feature-icon" aria-hidden="true">⚙</span>
-                <h2>Uitleeninstellingen</h2>
-                <p>Termijnen, aantal uitleningen en verlengingen beheren.</p>
-                <span class="portal-library-feature-state">Instellingen openen →</span>
-            </a>
-@endif
         </div>
+        @endif
+        @if($libraryAccess->has(request(),'bibliotheek.loans.create') || $libraryAccess->has(request(),'bibliotheek.loans.view') || $libraryAccess->has(request(),'bibliotheek.requests.manage') || $libraryAccess->has(request(),'bibliotheek.escalations.view'))
+        <h2 style="font-size:1.15rem;margin:22px 0 12px">Uitleningen en opvolging</h2>
+        <div class="portal-library-feature-grid" aria-label="Uitleningen en opvolging">
+            @if(Route::has('bibliotheek.loans.create') && $libraryAccess->has(request(),'bibliotheek.loans.create'))
+            <a href="{{ route('bibliotheek.loans.create',[]) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">↗</span><h2>Boek uitlenen</h2><p>Scan of zoek een exemplaar en registreer de uitlening.</p><span class="portal-library-feature-state">Start een uitlening →</span></a>
+            @endif
+            @if(Route::has('bibliotheek.loans.index') && $libraryAccess->has(request(),'bibliotheek.loans.view'))
+            <a href="{{ route('bibliotheek.loans.index',[]) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">↩</span><h2>Uitleningen</h2><p>Bekijk de uitleningen en beschikbare acties.</p><span class="portal-library-feature-state">Open uitleningen →</span></a>
+            @endif
+            @if(Route::has('bibliotheek.requests.index') && $libraryAccess->has(request(),'bibliotheek.requests.manage'))
+            <a href="{{ route('bibliotheek.requests.index',['type'=>'reserve']) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">☷</span><h2>Reserveringen</h2><p>Beheer aanvragen, wachtlijsten en af te halen boeken.</p><span class="portal-library-feature-state">Reserveringen bekijken →</span></a>
+            @endif
+            @if(Route::has('bibliotheek.requests.index') && $libraryAccess->has(request(),'bibliotheek.requests.manage'))
+            <a href="{{ route('bibliotheek.requests.index',['type'=>'renew']) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">↻</span><h2>Verlengingsaanvragen</h2><p>Beoordeel aanvragen voor een langere uitleentermijn.</p><span class="portal-library-feature-state">Aanvragen bekijken →</span></a>
+            @endif
+            @if(Route::has('bibliotheek.loans.index') && $libraryAccess->has(request(),'bibliotheek.loans.view'))
+            <a href="{{ route('bibliotheek.loans.index',['filter'=>'overdue']) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">◎</span><h2>Achterstallige uitleningen</h2><p>Bekijk vervallen inleverdatums.</p><span class="portal-library-feature-state">Bekijk te late boeken →</span></a>
+            @endif
+            @if(Route::has('bibliotheek.loans.index') && $libraryAccess->has(request(),'bibliotheek.loans.view'))
+            <a href="{{ route('bibliotheek.loans.index',['filter'=>'departed']) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">↗</span><h2>Uitgeschreven leerlingen</h2><p>Openstaande uitleningen bij niet-actieve leerlingen.</p><span class="portal-library-feature-state">Bekijk opvolging →</span></a>
+            @endif
+            @if(Route::has('bibliotheek.loans.escalations.index') && $libraryAccess->has(request(),'bibliotheek.escalations.view'))
+            <a href="{{ route('bibliotheek.loans.escalations.index',[]) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">!</span><h2>Opvolging niet-ingeleverde boeken</h2><p>Bekijk geëscaleerde uitleningen.</p><span class="portal-library-feature-state">Open opvolging →</span></a>
+            @endif
+        </div>
+        @endif
+        @if($libraryAccess->has(request(),'bibliotheek.reports.view') || $libraryAccess->has(request(),'bibliotheek.messages.manage') || $libraryAccess->has(request(),'bibliotheek.settings.manage'))
+        <h2 style="font-size:1.15rem;margin:22px 0 12px">Rapportages en instellingen</h2>
+        <div class="portal-library-feature-grid" aria-label="Rapportages en instellingen">
+            @if(Route::has('bibliotheek.reports.index') && $libraryAccess->has(request(),'bibliotheek.reports.view'))
+            <a href="{{ route('bibliotheek.reports.index',[]) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">▥</span><h2>Rapportages</h2><p>Voorraad, uitleningen, populaire boeken en QR-status.</p><span class="portal-library-feature-state">Rapportages bekijken →</span></a>
+            @endif
+            @if(Route::has('bibliotheek.messages.index') && $libraryAccess->has(request(),'bibliotheek.messages.manage'))
+            <a href="{{ route('bibliotheek.messages.index',[]) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">✉</span><h2>Smartschool-berichten</h2><p>Beheer berichten en automatische herinneringen.</p><span class="portal-library-feature-state">Berichten instellen →</span></a>
+            @endif
+            @if(Route::has('bibliotheek.loans.settings') && $libraryAccess->has(request(),'bibliotheek.settings.manage'))
+            <a href="{{ route('bibliotheek.loans.settings',[]) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">⚙</span><h2>Uitleeninstellingen</h2><p>Beheer termijnen, aantallen en verlengingen.</p><span class="portal-library-feature-state">Instellingen openen →</span></a>
+            @endif
+        </div>
+        @endif
         @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.messages.manage'))
 <p class="portal-library-notice">Smartschool-berichten vertrekken vanuit account bib. Beheer de teksten en schakel verzending in via de tegel Smartschool-berichten.</p>
 @endif
