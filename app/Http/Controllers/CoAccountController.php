@@ -298,7 +298,6 @@ class CoAccountController extends Controller
         $lock=\Illuminate\Support\Facades\Cache::lock('coaccount-recovery:'.$student->id.':'.$account,60);
         if(!$lock->get()) return back()->withErrors(['recovery'=>'Er loopt al een verzending voor dit co-account.']);
         try {
-            if(DB::table('portal_sent_items')->where('source',$source)->where('coaccount',$account)->where('created_at','>=',now()->subMinutes(10))->exists()) return back()->withErrors(['recovery'=>'Er was recent een verzendpoging. Wacht minstens tien minuten.']);
             $actor=$access->username($request);
             // Persist an attempt before external delivery, with no body or credentials.
             $id=DB::table('portal_sent_items')->insertGetId(['channel'=>'email','source'=>$source,'sender'=>$actor,'recipient'=>$target['email'],'recipient_type'=>'coaccount','subject'=>$subject,'coaccount'=>$account,'status'=>'pending','created_at'=>now()]);
