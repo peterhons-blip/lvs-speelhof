@@ -72,6 +72,15 @@ $ownStaff=app(\App\Services\LibraryAccess::class)->staffId(request());
 </section>
 </main>
 <script>
+// Open the native date/time picker from the whole input, not only its calendar icon.
+// Keep the browser's normal keyboard/manual entry and native fallback.
+document.querySelectorAll('input[type="datetime-local"]').forEach(function(input){
+    input.addEventListener('click',function(){
+        if(typeof input.showPicker==='function' && !input.disabled && !input.readOnly){
+            try { input.showPicker(); } catch (_) { /* Native icon/manual entry remains available. */ }
+        }
+    });
+});
 document.querySelectorAll('[data-ema-search]').forEach(function(input){
     input.addEventListener('input',function(){
         const q=input.value.trim().toLowerCase();
