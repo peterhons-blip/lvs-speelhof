@@ -72,7 +72,7 @@ class CoAccountController extends Controller
             return redirect()->route('beheer.coaccounts.show',$student->id)->withErrors(['create'=>'De actuele accountplaatsen konden niet worden gecontroleerd.']);
         }
         $target=$accounts[$account-1];
-        abort_unless(!$adult && self::isEmptySlot($target),403);
+        abort_unless($access->role($request)==='ict_coordinator' && !$adult && self::isEmptySlot($target),403);
         return response()->view('beheer.coaccounts.create',compact('student','account','contactWarning'))->header('Cache-Control','private, no-store');
     }
 
@@ -110,19 +110,13 @@ class CoAccountController extends Controller
         return $body;
     }
 
-    public static function testSlotAllowed(object $student,int $slot): bool
-    {
-        $configured=trim((string)config('services.smartschool.coaccount_test_student',''));
-        return $configured!=='' && $configured===$student->gebruikersnaam && $slot>=1 && $slot<=6 && $slot===(int)config('services.smartschool.coaccount_test_slot',3);
-    }
-
     private function writeAction(Request $request,LibraryAccess $access,int $student,int $account,string $action)
     {
         $this->authorizeStaff($request,$access);
         $access->requirePermission($request,match($action){'create'=>'beheer.coaccounts.create','email'=>'beheer.coaccounts.email.edit','reset'=>'beheer.coaccounts.password.reset'});
         abort_unless($access->role($request)==='ict_coordinator',403);
         $student=$this->students()->where('leerlingen.id',$student)->first();
-        abort_unless($student && self::testSlotAllowed($student,$account),403);
+        abort_unless($student && $account>=1 && $account<=6,403);
         $rules=['confirm'=>'accepted'];
         if($action==='create') $rules+=['firstname'=>'required|string|max:100','lastname'=>'required|string|max:100','email'=>'nullable|email:rfc|max:254'];
         if($action==='email') $rules+=['email'=>'required|email:rfc|max:254'];
@@ -137,7 +131,8 @@ class CoAccountController extends Controller
         try {
             [$accounts,$adult,$warning]=$this->readAccounts($student);
             $target=$accounts[$account-1];
-            if($adult || ($action==='create'?!self::isEmptySlot($target):($target['status']!=='actief' || $target['last_login']!==''))) return $redirect()->withErrors(['action'=>'Test beperkt tot een vrije of actieve, nog nooit gebruikte accountplaats van een minderjarige.']);
+            if($adult || ($action==='create'?!self::isEmptySlot($target):$target['status']!=='actief')) return $redirect()->withErrors(['action'=>'Actie niet mogelijk: controleer leeftijd en accountstatus.']);
+            if($action==='reset' && $request->boolean('notify') && (!filter_var($target['email'],FILTER_VALIDATE_EMAIL) || !$access->has($request,'beheer.coaccounts.recovery.send'))) return $redirect()->withErrors(['action'=>'Geen geldig adres of verzendrecht. Reset niet uitgevoerd.']);
             $source='Co-account beheer '.$student->id;
             $id=DB::table('portal_sent_items')->insertGetId(['channel'=>'smartschool','source'=>$source,'sender'=>$access->username($request),'recipient'=>$student->gebruikersnaam,'recipient_type'=>'coaccount','subject'=>$action,'coaccount'=>$account,'status'=>'pending','created_at'=>now()]);
             $soap=app(SmartschoolSoap::class);
@@ -161,7 +156,6 @@ class CoAccountController extends Controller
                 [$check]=$this->readAccounts($student);
                 if($check[$account-1]['email']!==$data['email']) throw new \RuntimeException('Readback mismatch');
             } else {
-                if($request->boolean('notify') && (!filter_var($target['email'],FILTER_VALIDATE_EMAIL) || !$access->has($request,'beheer.coaccounts.recovery.send'))) return $redirect()->withErrors(['action'=>'Geen geldig adres of verzendrecht. Reset niet uitgevoerd.']);
                 $password=\Illuminate\Support\Str::password(24);
                 $soap->resetCoAccountPassword($username,$account,$password);
                 unset($password);
@@ -172,10 +166,12 @@ class CoAccountController extends Controller
             return $redirect()->withErrors(['action'=>'Smartschool-wijziging niet volledig bevestigd. Er kunnen deelwijzigingen zijn uitgevoerd. Controleer Smartschool; niet blind opnieuw proberen.']);
         } finally { $lock->release(); }
         if($action==='reset' && $request->boolean('notify')){
-            // Reuse the independently authorized instruction flow; never include temporary credentials.
-            return $this->sendRecovery($request,$access,$student->id,$account);
+            // Separate audit and delivery: a successful password reset is not undone by a mail failure.
+            $response=$this->sendRecovery($request,$access,$student->id,$account);
+            $previous=$request->session()->get('success');
+            return $response->with('success','Wachtwoordreset door Smartschool bevestigd. '.($previous?:'Controleer afzonderlijk het resultaat van de herstelmail.'));
         }
-        return $redirect()->with('success',match($action){'create'=>'Test-co-account aangemaakt. Gebruik de officiële wachtwoordherstelfunctie voor toegang.','email'=>'E-mailadres bijgewerkt en gecontroleerd in Smartschool.','reset'=>'Wachtwoordreset door Smartschool bevestigd. Gebruik de officiële wachtwoordherstelfunctie voor toegang.'});
+        return $redirect()->with('success',match($action){'create'=>'Co-account aangemaakt. Gebruik de officiële wachtwoordherstelfunctie voor toegang.','email'=>'E-mailadres bijgewerkt en gecontroleerd in Smartschool.','reset'=>'Wachtwoordreset door Smartschool bevestigd. Gebruik de officiële wachtwoordherstelfunctie voor toegang.'});
     }
 
     public function store(Request $request,LibraryAccess $access,int $student,int $account){return $this->writeAction($request,$access,$student,$account,'create');}

@@ -48,8 +48,6 @@ return [
         'oauth_url' => env('SMARTSCHOOL_OAUTH_URL'), // je eigen Smartschool-platform
         'wsdl'       => env('SMARTSCHOOL_WSDL'),
         'accesscode' => env('SMARTSCHOOL_ACCESSCODE'),
-        'coaccount_test_student' => env('SMARTSCHOOL_COACCOUNT_TEST_STUDENT',''),
-        'coaccount_test_slot' => (int) env('SMARTSCHOOL_COACCOUNT_TEST_SLOT',3),
         'identifier'   => env('SMARTSCHOOL_USER_IDENTIFIER_FIELD', 'username'),
     ],
 
