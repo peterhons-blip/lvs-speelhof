@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\EmaWorkflow;
 use App\Services\EmaNumbering;
 use App\Services\ClassStaffLinks;
+use App\Services\SchoolSubjectGroups;
 use App\Services\LibraryAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -38,7 +39,9 @@ class EmaSettingsController extends Controller
             DB::table('ema_settings')->insertOrIgnore(['school_id'=>EmaWorkflow::SCHOOL,'configuration'=>EmaWorkflow::encode(EmaWorkflow::defaults()),'created_at'=>now(),'updated_at'=>now()]);
             $row=DB::table('ema_settings')->where('school_id',EmaWorkflow::SCHOOL)->lockForUpdate()->first();
             $config=array_replace(EmaWorkflow::defaults(),EmaWorkflow::decode($row->configuration));
+            $config['groups']=SchoolSubjectGroups::groups(EmaWorkflow::SCHOOL,$config['groups'],true);
             $config=$change($config);
+            if (SchoolSubjectGroups::installed()) unset($config['groups']);
             DB::table('ema_settings')->where('school_id',EmaWorkflow::SCHOOL)->update(['configuration'=>EmaWorkflow::encode($config),'updated_by'=>$actor,'updated_at'=>now()]);
         });
     }
@@ -60,9 +63,8 @@ class EmaSettingsController extends Controller
         if ($tab==='numbering') {
             $data['numbering']=EmaNumbering::overview();
             $data['currentYear']=ClassStaffLinks::year();
-        } elseif (in_array($tab,['groups','approvals','recipients'],true)) {
+        } elseif (in_array($tab,['approvals','recipients'],true)) {
             $data=array_merge($data,$this->ema->choices($actor));
-            if ($tab==='groups') $data['groupsText']=collect($settings['groups'])->map(fn($subjects,$group)=>$group.'|'.implode(';',$subjects))->implode("\n");
         }
         return response()->view('ema.settings',$data)->header('Cache-Control','private, no-store');
     }
@@ -90,24 +92,6 @@ class EmaSettingsController extends Controller
             $result[]=['ema_category'=>$row['ema_category']??'','subject'=>trim((string)($row['subject']??'')),'group'=>$group,'class_id'=>$class,'transport'=>$row['transport']??'','target'=>$target,'value'=>in_array($target,['user','role'],true)?$value:'']+($kind==='approval_rules'?['step'=>(int)$row['step']]:['event'=>$row['event']]);
         }
         return $result;
-    }
-
-    private function parseGroups(?string $text): array
-    {
-        $groups=[];$seen=[];
-        foreach (preg_split('/\R/u',$text??'') as $line) {
-            if (trim($line)==='') continue;
-            $parts=explode('|',$line,2);
-            $group=trim($parts[0]);$subjects=array_values(array_filter(array_map('trim',explode(';',$parts[1]??''))));
-            if ($group===''||mb_strlen($group)>100||!$subjects||isset($groups[$group])) throw ValidationException::withMessages(['groups'=>'Gebruik één unieke vakgroep per regel: Vakgroep|Vak 1;Vak 2.']);
-            foreach ($subjects as $subject) {
-                $key=mb_strtolower($subject);
-                if (isset($seen[$key])) throw ValidationException::withMessages(['groups'=>'Een vak mag slechts aan één vakgroep gekoppeld zijn: '.$subject]);
-                $seen[$key]=true;
-            }
-            $groups[$group]=$subjects;
-        }
-        return $groups;
     }
 
     private function ruleValidation(string $key): array
@@ -152,11 +136,10 @@ class EmaSettingsController extends Controller
     public function update(Request $request)
     {
         $actor=$this->actor($request,'ema.settings.manage');
-        $head=$request->validate(['section'=>'required|in:steps,groups,approvals,recipients,smartschool','version'=>'required|string|size:64']);
+        $head=$request->validate(['section'=>'required|in:steps,approvals,recipients,smartschool','version'=>'required|string|size:64']);
         $tab=$head['section'];
         $validation=match($tab) {
             'steps'=>['steps'=>'required|array|min:1|max:8','steps.*.name'=>'required|string|max:100','steps.*.mode'=>'required|in:any,all','steps.*.original_step'=>'required|integer|min:0|max:8'],
-            'groups'=>['groups'=>'nullable|string|max:12000'],
             'approvals'=>$this->ruleValidation('approval_rules'),
             'recipients'=>$this->ruleValidation('recipient_rules'),
             'smartschool'=>['enabled'=>'nullable|in:1'],
@@ -167,14 +150,6 @@ class EmaSettingsController extends Controller
             switch ($tab) {
                 case 'steps':
                     $config=$this->updateSteps($config,$data['steps']);
-                    break;
-                case 'groups':
-                    $groups=$this->parseGroups($data['groups']??null);
-                    foreach (array_merge($config['approval_rules'],$config['recipient_rules']) as $rule) {
-                        $group=$rule['group']??'';
-                        if ($group!=='' && !array_key_exists($group,$groups)) throw ValidationException::withMessages(['groups'=>'Vakgroep "'.$group.'" wordt nog gebruikt in een verantwoordelijken- of ontvangersregel. Pas eerst die regels aan.']);
-                    }
-                    $config['groups']=$groups;
                     break;
                 case 'approvals':
                     $config['approval_rules']=$this->rules($data['approval_rules']??[],'approval_rules',$config['steps'],$config['groups']);

@@ -14,6 +14,8 @@
 </nav>
 @if($tab==='numbering')
 @include('ema.settings.numbering')
+@elseif($tab==='groups')
+@include('ema.settings.groups')
 @else
 @if(in_array($tab,['steps','approvals','recipients','smartschool'],true))
 <div class="ema-notice"><strong>Goed om te weten</strong><p style="margin:5px 0 0">Wijzigingen gelden voor nieuwe indieningen. Lopende aanvragen behouden hun vastgelegde goedkeuringsketen. Ontvangers hebben toegang tot EMA nodig; beoordelaars ook het recht om te beoordelen.</p></div>
@@ -25,9 +27,6 @@
 @switch($tab)
 @case('steps')
 @include('ema.settings.steps')
-@break
-@case('groups')
-@include('ema.settings.groups')
 @break
 @case('approvals')
 @include('ema.settings.approvals')

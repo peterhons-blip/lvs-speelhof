@@ -61,7 +61,9 @@ final class EmaWorkflow
     public function settings(): array
     {
         $raw=DB::table('ema_settings')->where('school_id',self::SCHOOL)->value('configuration');
-        return $raw ? array_replace(self::defaults(),self::decode($raw)) : self::defaults();
+        $config=$raw ? array_replace(self::defaults(),self::decode($raw)) : self::defaults();
+        $config['groups']=SchoolSubjectGroups::groups(self::SCHOOL,$config['groups']);
+        return $config;
     }
 
     public function staff()
@@ -111,8 +113,7 @@ final class EmaWorkflow
 
     public static function groupFor(string $subject,array $groups): string
     {
-        foreach ($groups as $group=>$subjects) foreach ($subjects as $item) if (self::norm($subject)===self::norm($item)) return $group;
-        return '';
+        return SchoolSubjectGroups::groupFor($subject,$groups);
     }
 
     public static function matches(array $rule,array $details,?int $class=null): bool

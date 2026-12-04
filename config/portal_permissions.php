@@ -167,6 +167,7 @@ return [
             'beheer.permissions.manage' => 'Rechten per rol en module beheren',
             'beheer.staff.manage' => 'Personeelsbeheer: medewerkers en schoolrollen beheren',
             'beheer.classes.manage' => 'Klassen en personeelskoppelingen beheren',
+            'beheer.subject_groups.manage' => 'Centrale vakgroepen en vakkoppelingen beheren',
             'beheer.students.manage' => 'Leerlingenbeheer bekijken',
             'beheer.coaccounts.view' => 'Co-accountbeheer en actuele contactgegevens raadplegen',
             'beheer.coaccounts.create' => 'Nieuwe co-account voorbereiden en registreren',

@@ -181,3 +181,6 @@ EMA IN, EMA UIT en EMA OP SCHOOL: afzonderlijke reeksen per schooljaar; ligging 
 
 ### EMA – officieel schoolformulier
 Aanvraagdatum automatisch bij eerste indiening, leiding, externe begeleiding, lescontext, lokaal, vervoer besteld bij en busprijs, acht lesuren per dag met klas/studietaak/vaste vervanging, meerdere toezichten met tijdstip, plaats en overnemer. Opslag in bestaande details-JSON en revisies; zichtbaar op detail en afdrukdocument. Lesuren en toezichten handmatig, zonder Untis-koppeling. Eén liggingkeuze bepaalt de bestaande categorie en nummerreeks. Geen extra migratie voor deze formuliervelden.
+
+### Centraal vakgroepenbeheer
+Beheer → Vakgroepenbeheer, recht beheer.subject_groups.manage. School-scoped school_subject_groups-tabel met gedeelde groepsindeling, migratie neemt bestaande EMA-groepen over. Herbruikbare SchoolSubjectGroups-service, vaknamen uit huidige class_staff_links, selectie en aanvullende vaknamen; EMA-tabblad is een leesoverzicht met link. Geen gegokte schoolvakgroepen: de laatste screenshot met de officiële lijst was niet beschikbaar. Migratie 2026_12_04_180000_create_school_subject_groups.php afzonderlijk uitvoeren na back-up. Bescherming tegen gelijktijdige wijzigingen en verwijderen/hernoemen van in EMA-regels gebruikte groepen. Bestaande revisies ongewijzigd.

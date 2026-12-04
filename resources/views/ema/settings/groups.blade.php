@@ -1,4 +1,15 @@
-<section class="library-form-card ema-card ema-settings-section" id="ema-groups"><h2>Vakken &amp; vakgroepen</h2>
-<div class="ema-field"><label for="ema-groups-text">Vakgroepindeling</label><textarea id="ema-groups-text" name="groups" rows="6" maxlength="12000" placeholder="Techniek|Elektriciteit;Mechanica&#10;Talen|Nederlands;Frans;Engels">{{ old('groups',$groupsText) }}</textarea><p class="ema-help">Eén vakgroep per regel. Noteer de naam, een verticaal streepje en de vaknamen gescheiden door puntkomma’s. Gebruik de benamingen uit Smartschool. De voorbeelden zijn geen vooraf ingestelde vakgroepen.</p></div>
-@if(count($allSubjects))<details style="margin-top:12px"><summary>Beschikbare vaknamen uit de huidige klaskoppelingen ({{ count($allSubjects) }})</summary><p class="ema-help">{{ implode(' · ',$allSubjects) }}</p></details>@endif
+<section class="library-form-card ema-card"><h2>Centrale vakgroepen</h2>
+<p>Vakgroepen worden centraal beheerd en automatisch gebruikt door de EMA-module. Er is geen afzonderlijke EMA-vakgroepindeling meer.</p>
+@if(\Illuminate\Support\Facades\Route::has('beheer.subject-groups.index') && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.subject_groups.manage'))
+<div class="ema-actions" style="margin:12px 0 16px"><a class="library-button library-button-primary" href="{{ route('beheer.subject-groups.index') }}">Vakgroepenbeheer openen</a></div>
+@else
+<p class="ema-help">Vraag een medewerker met het recht op vakgroepenbeheer om de indeling aan te passen.</p>
+@endif
+<div class="library-table-wrap"><table class="library-table"><thead><tr><th>Vakgroep</th><th>Vakken</th><th>Aantal</th></tr></thead><tbody>
+@forelse($settings['groups'] as $name=>$subjects)
+<tr><td><strong>{{ $name }}</strong></td><td>{{ implode(', ',$subjects)?:'Nog geen vakken gekoppeld' }}</td><td>{{ count($subjects) }}</td></tr>
+@empty<tr><td colspan="3">Er zijn nog geen vakgroepen ingesteld.</td></tr>
+@endforelse
+</tbody></table></div>
+<p class="ema-help">De centrale indeling geldt voor nieuwe indieningen. Bestaande aanvragen behouden hun vastgelegde goedkeuringsketen.</p>
 </section>

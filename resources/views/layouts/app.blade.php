@@ -244,6 +244,9 @@ $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccoun
                                 @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.classes.manage'))
                                 <a href="{{ route('beheer.classes.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.classes.*') ? 'is-active' : '' }}">Klassenbeheer</a>
                                 @endif
+                                @if(Route::has('beheer.subject-groups.index') && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.subject_groups.manage'))
+                                <a href="{{ route('beheer.subject-groups.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.subject-groups.*')?'is-active':'' }}">Vakgroepenbeheer</a>
+                                @endif
                                 @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.students.manage'))
                                 <a href="{{ route('beheer.students.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.students.*') ? 'is-active' : '' }}">Leerlingenbeheer</a>
                                 @endif
