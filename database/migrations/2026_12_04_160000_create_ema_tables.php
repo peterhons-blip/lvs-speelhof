@@ -58,6 +58,17 @@ return new class extends Migration {
             $t->timestamp('created_at');
             $t->index(['request_id','id']);
         });
+        if (!Schema::hasTable('ema_attachments')) Schema::create('ema_attachments', function (Blueprint $t) {
+            $t->id();
+            $t->unsignedBigInteger('request_id');
+            $t->unsignedBigInteger('uploaded_by');
+            $t->string('name',255);
+            $t->string('path',255);
+            $t->unsignedBigInteger('size');
+            $t->timestamp('removed_at')->nullable();
+            $t->timestamps();
+            $t->index(['request_id','removed_at']);
+        });
         if (!Schema::hasTable('ema_notifications')) Schema::create('ema_notifications', function (Blueprint $t) {
             $t->id();
             $t->unsignedBigInteger('school_id');
@@ -81,6 +92,6 @@ return new class extends Migration {
 
     public function down(): void
     {
-        foreach (['ema_notifications','ema_events','ema_reviewers','ema_requests','ema_settings'] as $table) Schema::dropIfExists($table);
+        foreach (['ema_notifications','ema_attachments','ema_events','ema_reviewers','ema_requests','ema_settings'] as $table) Schema::dropIfExists($table);
     }
 };

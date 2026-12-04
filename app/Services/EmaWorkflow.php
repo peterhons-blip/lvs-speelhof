@@ -17,7 +17,7 @@ final class EmaWorkflow
 
     public static function ready(): bool
     {
-        foreach (['ema_settings','ema_requests','ema_reviewers','ema_events','ema_notifications'] as $table) if (!Schema::hasTable($table)) return false;
+        foreach (['ema_settings','ema_requests','ema_reviewers','ema_events','ema_notifications','ema_attachments'] as $table) if (!Schema::hasTable($table)) return false;
         return true;
     }
 
@@ -144,6 +144,17 @@ final class EmaWorkflow
         return array_values(array_filter(array_unique(array_map('intval',$ids)),fn($id)=>$staff->has($id)));
     }
 
+    /** Match the portal's role/individual permission precedence for recipients. */
+    public function staffCan(object $staff,string $permission): bool
+    {
+        $role=array_search($staff->groupname,LibraryAccess::ROLES,true);
+        if ($role===false) return false;
+        if ($role==='ict_coordinator') return true;
+        $override=DB::table('portal_user_permissions')->where('user_id',$staff->id)->where('permission',$permission)->value('allowed');
+        if ($override!==null) return (bool)$override;
+        return DB::table('portal_role_permissions')->where('role',$role)->where('permission',$permission)->exists();
+    }
+
     public function buildReviewers(object $row,array $details,array $settings): array
     {
         $staff=$this->staff();
@@ -156,8 +167,8 @@ final class EmaWorkflow
                 $specificity=max(array_map([self::class,'specificity'],$rules));
                 $matched=[];
                 foreach ($rules as $rule) if (self::specificity($rule)===$specificity) $matched=array_merge($matched,$this->resolve($rule,$row,$details,$staff));
-                $matched=array_values(array_diff(array_unique($matched),[(int)$row->applicant_id]));
-                if (!$matched) throw ValidationException::withMessages(['workflow'=>'Geen actieve, onafhankelijke beoordelaar voor stap '.$number.' ('.$step['name'].').']);
+                $matched=array_values(array_filter(array_diff(array_unique($matched),[(int)$row->applicant_id]),fn($id)=>$this->staffCan($staff->get($id),'ema.view') && $this->staffCan($staff->get($id),'ema.approve')));
+                if (!$matched) throw ValidationException::withMessages(['workflow'=>'Geen actieve, onafhankelijke beoordelaar met EMA-rechten voor stap '.$number.' ('.$step['name'].').']);
                 $ids=array_merge($ids,$matched);
             }
             $result[$number]=array_map(fn($id)=>['id'=>$id,'name'=>self::name($staff->get($id))],array_values(array_unique($ids)));
@@ -182,13 +193,13 @@ final class EmaWorkflow
         $ids=array_values(array_unique(array_map('intval',$ids)));
         $template=$settings['templates'][$event]??self::defaults()['templates'][$event];
         $url=route('ema.show',$row->id);
-        $vars=['{titel}'=>$row->title,'{aanvrager}'=>$details['applicant_name']??'','{datum}'=>\Illuminate\Support\Carbon::parse($row->starts_at)->format('d/m/Y H:i'),' {klassen}'=>'','{klassen}'=>implode(', ',$details['class_names']??[]),'{vervoer}'=>implode(', ',array_map(fn($t)=>self::TRANSPORT[$t]??$t,$details['transport']??[])),'{reden}'=>$note??'','{stap}'=>$step?($settings['steps'][$step-1]['name']??''):'','{link}'=>$url,'{vervoerlink}'=>route('ema.document',['id'=>$row->id,'vervoer'=>1])];
+        $vars=['{titel}'=>$row->title,'{aanvrager}'=>$details['applicant_name']??'','{datum}'=>\Illuminate\Support\Carbon::parse($row->starts_at)->format('d/m/Y H:i'),'{klassen}'=>implode(', ',$details['class_names']??[]),'{vervoer}'=>implode(', ',array_map(fn($t)=>self::TRANSPORT[$t]??$t,$details['transport']??[])),'{reden}'=>$note??'','{stap}'=>$step?($settings['steps'][$step-1]['name']??''):'','{link}'=>$url,'{vervoerlink}'=>route('ema.document',['id'=>$row->id,'vervoer'=>1])];
         $subject=mb_substr(strtr($template['subject'],$vars),0,180);
         $body=strtr($template['body'],$vars);
         if (!str_contains($body,$url)) $body.="\n\n".$url;
         foreach ($ids as $id) {
             $person=$staff->get($id);
-            if (!$person) continue;
+            if (!$person || !$this->staffCan($person,'ema.view')) continue;
             DB::table('ema_notifications')->insertOrIgnore(['school_id'=>self::SCHOOL,'request_id'=>$row->id,'revision'=>$row->revision,'event'=>$event,'step'=>$step,'user_id'=>$id,'username'=>$person->username,'subject'=>$subject,'body'=>$body,'status'=>'pending','created_at'=>now(),'updated_at'=>now()]);
         }
     }
@@ -204,7 +215,7 @@ final class EmaWorkflow
         $snapshot=$settings;unset($snapshot['enabled']);
         DB::table('ema_requests')->where('id',$row->id)->where('school_id',self::SCHOOL)->update(['revision'=>$row->revision,'status'=>'review','current_step'=>1,'details'=>$row->details,'workflow'=>self::encode($snapshot),'updated_at'=>now()]);
         foreach ($reviewers as $step=>$people) foreach ($people as $person) DB::table('ema_reviewers')->insert(['request_id'=>$row->id,'revision'=>$row->revision,'step'=>$step,'user_id'=>$person['id'],'name'=>$person['name'],'status'=>'pending']);
-        $this->event($row,$actor,'submitted',null,$details);
+        $this->event($row,$actor,'submitted',null,['details'=>$details,'workflow'=>$snapshot,'reviewers'=>$reviewers]);
         $this->enqueue($row,'submitted',$snapshot);
         $this->enqueue($row,'review',$snapshot,null,1,array_column($reviewers[1],'id'));
     }
