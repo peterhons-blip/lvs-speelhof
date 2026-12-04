@@ -160,6 +160,8 @@ return [
             'beheer.classes.manage' => 'Klassen en personeelskoppelingen beheren',
             'beheer.students.manage' => 'Leerlingenbeheer bekijken',
             'beheer.coaccounts.view' => 'Co-accountbeheer en actuele contactgegevens raadplegen',
+            'beheer.coaccounts.recovery.send' => 'Wachtwoordherstelinstructies mailen naar geverifieerde co-accounts',
+            'beheer.coaccounts.history.view' => 'Historiek van co-accountacties raadplegen',
             'beheer.students.edit' => 'Leerlinggegevens wijzigen',
             'beheer.students.status' => 'Leerlingstatus wijzigen',
             'beheer.smartschool_test.send' => 'Smartschool-testberichten versturen',

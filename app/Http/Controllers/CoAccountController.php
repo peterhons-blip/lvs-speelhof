@@ -46,23 +46,73 @@ class CoAccountController extends Controller
         abort_unless($student,404);
         $accounts=[]; $error=null; $adult=true; $contactWarning=false;
         try {
-            $adult=!$student->geboortedatum || \Illuminate\Support\Carbon::parse($student->geboortedatum)->addYears(18)->startOfDay()->lte(now('Europe/Brussels'));
-            $username=trim((string)$student->gebruikersnaam);
-            if($username==='' || DB::table('leerlingen')->where('schoolid',1)->where('gebruikersnaam',$username)->count()!==1) throw new \RuntimeException('Ambiguous account');
-            $raw=app(SmartschoolSoap::class)->getUserDetails($username);
-            $details=is_string($raw)?json_decode($raw,true,512,JSON_THROW_ON_ERROR):$raw;
-            if(!is_array($details) || mb_strtolower(trim((string)($details['gebruikersnaam']??'')))!==mb_strtolower($username) || !array_key_exists('status1',$details)) throw new \RuntimeException('Unexpected response');
-            if(($details['status']??'')!=='actief') throw new \RuntimeException('Inactive Smartschool account');
-            $contactWarning=filled($details['Overige']??null);
-            foreach($details as $key=>$value) {
-                if(str_starts_with((string)$key,'informat_comm_') && str_ends_with((string)$key,'_comment') && filled($value)) $contactWarning=true;
-            }
-            $accounts=self::extractAccounts($details);
-            unset($raw,$details);
+            [$accounts,$adult,$contactWarning]=$this->readAccounts($student);
         } catch(\Throwable) {
             $error='De actuele co-accountgegevens konden niet veilig worden opgehaald. Controleer de Smartschool-koppeling en de leerlingidentificatie.';
         }
-        return response()->view('beheer.coaccounts.show',compact('student','accounts','error','adult','contactWarning'))->header('Cache-Control','private, no-store');
+        $canSend=$access->has($request,'beheer.coaccounts.recovery.send');
+        $canHistory=$access->has($request,'beheer.coaccounts.history.view');
+        $history=[];
+        if($canHistory && \Illuminate\Support\Facades\Schema::hasTable('portal_sent_items')){
+            $history=DB::table('portal_sent_items')->where('source','Co-account herstel '.$student->id)->orderByDesc('id')->limit(30)->get(['created_at','coaccount','status','sender']);
+        }
+        return response()->view('beheer.coaccounts.show',compact('student','accounts','error','adult','contactWarning','canSend','canHistory','history'))->header('Cache-Control','private, no-store');
+    }
+
+    private function readAccounts(object $student): array
+    {
+        $adult=!$student->geboortedatum || \Illuminate\Support\Carbon::parse($student->geboortedatum)->addYears(18)->startOfDay()->lte(now('Europe/Brussels'));
+        $username=trim((string)$student->gebruikersnaam);
+        if($username==='' || DB::table('leerlingen')->where('schoolid',1)->where('gebruikersnaam',$username)->count()!==1) throw new \RuntimeException('Ambiguous account');
+        $raw=app(SmartschoolSoap::class)->getUserDetails($username);
+        $details=is_string($raw)?json_decode($raw,true,512,JSON_THROW_ON_ERROR):$raw;
+        if(!is_array($details) || mb_strtolower(trim((string)($details['gebruikersnaam']??'')))!==mb_strtolower($username) || !array_key_exists('status1',$details) || ($details['status']??'')!=='actief') throw new \RuntimeException('Unexpected response');
+        $adult=$adult || empty($details['geboortedatum']) || \Illuminate\Support\Carbon::parse($details['geboortedatum'])->addYears(18)->startOfDay()->lte(now('Europe/Brussels'));
+        $contactWarning=filled($details['Overige']??null);
+        foreach($details as $key=>$value){
+            if(str_starts_with((string)$key,'informat_comm_') && str_ends_with((string)$key,'_comment') && filled($value)) $contactWarning=true;
+        }
+        return [self::extractAccounts($details),$adult,$contactWarning];
+    }
+
+    public function sendRecovery(Request $request, LibraryAccess $access, int $student, int $account)
+    {
+        $this->authorizeStaff($request,$access);
+        $access->requirePermission($request,'beheer.coaccounts.recovery.send');
+        abort_unless($account>=1 && $account<=6,404);
+        $request->validate(['confirm'=>'accepted']);
+        $student=$this->students()->where('leerlingen.id',$student)->first();
+        abort_unless($student,404);
+        try {
+            [$accounts,$adult,$warning]=$this->readAccounts($student);
+        } catch(\Throwable) {
+            return back()->withErrors(['recovery'=>'Smartschoolgegevens konden niet gecontroleerd worden. Geen e-mail verstuurd.']);
+        }
+        $target=$accounts[$account-1];
+        if($adult || $warning || $target['status']!=='actief' || !$target['verified'] || !filter_var($target['email'],FILTER_VALIDATE_EMAIL)){
+            return back()->withErrors(['recovery'=>'Verzending geblokkeerd: controleer leeftijd, contactafspraken, accountstatus en e-mailverificatie in Smartschool.']);
+        }
+        $source='Co-account herstel '.$student->id;
+        $subject='Smartschool – wachtwoord herstellen';
+        $body="Beste ouder of voogd,\n\nJe kan je Smartschool-wachtwoord herstellen via de aanmeldpagina van onze school. Kies daar ‘Wachtwoord vergeten?’, volg de instructies voor jouw co-account en gebruik je geregistreerde e-mailadres.\n\nLukt dit niet, neem dan contact op met het schoolsecretariaat. Deel je wachtwoord nooit via e-mail.\n\nMet vriendelijke groeten\nGO! Atheneum Sint-Truiden";
+        // Never send a password, token, or sensitive dossier information.
+        if(!\Illuminate\Support\Facades\Schema::hasTable('portal_sent_items')) return back()->withErrors(['recovery'=>'Verzendhistoriek niet beschikbaar. Geen e-mail verstuurd.']);
+        $lock=\Illuminate\Support\Facades\Cache::lock('coaccount-recovery:'.$student->id.':'.$account,60);
+        if(!$lock->get()) return back()->withErrors(['recovery'=>'Er loopt al een verzending voor dit co-account.']);
+        try {
+            if(DB::table('portal_sent_items')->where('source',$source)->where('coaccount',$account)->where('created_at','>=',now()->subMinutes(10))->exists()) return back()->withErrors(['recovery'=>'Er was recent een verzendpoging. Wacht minstens tien minuten.']);
+            $actor=$access->username($request);
+            // Persist an attempt before external delivery, with no body or credentials.
+            $id=DB::table('portal_sent_items')->insertGetId(['channel'=>'email','source'=>$source,'sender'=>$actor,'recipient'=>$target['email'],'recipient_type'=>'coaccount','subject'=>$subject,'coaccount'=>$account,'status'=>'pending','created_at'=>now()]);
+            try {
+                \Illuminate\Support\Facades\Mail::raw($body,function($message)use($target,$subject){$message->to($target['email'])->subject($subject);});
+            } catch(\Throwable) {
+                DB::table('portal_sent_items')->where('id',$id)->update(['status'=>'failed']);
+                return back()->withErrors(['recovery'=>'Verzending niet bevestigd. Controleer de verzendhistoriek voordat je opnieuw probeert.']);
+            }
+            DB::table('portal_sent_items')->where('id',$id)->update(['status'=>'sent']);
+            return back()->with('success','Herstelinstructies verstuurd. Het wachtwoord is niet gewijzigd.');
+        } finally { $lock->release(); }
     }
 
     public static function extractAccounts(array $details): array
