@@ -1,6 +1,6 @@
 <section class="library-form-card ema-card" id="ema-numbering">
 <h2>EMA-nummering</h2>
-<p class="ema-help" style="margin:0 0 15px">Beheer de eerstvolgende nummers per EMA-categorie en schooljaar. Een nieuw schooljaar begint standaard bij 001. De drie categorieën worden gebruikt zoals in de schoolplanning; hun verdere betekenis wordt bepaald door het secretariaat.</p>
+<p class="ema-help" style="margin:0 0 15px">Beheer de eerstvolgende nummers per EMA-categorie en schooljaar. Een nieuw schooljaar begint standaard bij 001. De ligging van de activiteit bepaalt de reeks: EMA IN voor in Sint-Truiden, EMA UIT voor buiten Sint-Truiden, EMA OP SCHOOL voor activiteiten op school.</p>
 @foreach(\App\Services\EmaNumbering::CATEGORIES as $numberCategory=>$numberLabel)
 <form method="post" action="{{ route('ema.settings.numbering') }}" class="ema-form-grid" data-ema-number-form style="border-top:1px solid #dce5ed;padding:14px 0">
 @csrf

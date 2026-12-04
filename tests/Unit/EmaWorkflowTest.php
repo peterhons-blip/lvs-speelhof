@@ -4,6 +4,7 @@ namespace Tests\Unit;
 
 use App\Services\EmaWorkflow;
 use App\Services\EmaNumbering;
+use App\Services\EmaSchoolForm;
 use PHPUnit\Framework\TestCase;
 
 final class EmaWorkflowTest extends TestCase
@@ -23,6 +24,28 @@ final class EmaWorkflowTest extends TestCase
         self::assertTrue(EmaWorkflow::matches(['ema_category'=>'in'],['ema_category'=>'in']));
         self::assertFalse(EmaWorkflow::matches(['ema_category'=>'out'],['ema_category'=>'in']));
         self::assertSame(1,EmaWorkflow::specificity(['ema_category'=>'school']));
+    }
+
+    public function test_school_form_location_keys_match_number_sequences(): void
+    {
+        self::assertSame(array_keys(EmaNumbering::CATEGORIES),array_keys(EmaSchoolForm::LOCATION));
+        self::assertSame('In Sint-Truiden',EmaSchoolForm::LOCATION['in']);
+        self::assertSame('Buiten Sint-Truiden',EmaSchoolForm::LOCATION['out']);
+        self::assertSame('Op school',EmaSchoolForm::LOCATION['school']);
+    }
+
+    public function test_school_form_normalizes_only_filled_rows(): void
+    {
+        $result=EmaSchoolForm::normalize([
+            'starts_at'=>'2027-01-15T08:30','ends_at'=>'2027-01-15T16:00',
+            'lesson_rows'=>[['period'=>1],['period'=>3,'classes'=>'5 ET','fixed_replacement'=>'1','study_task'=>'Classroom']],
+            'supervision_rows'=>[['time'=>'10u10','place'=>'Hal','substitute'=>'Collega']],
+        ],true);
+        self::assertCount(1,$result['lesson_rows']);
+        self::assertSame('2027-01-15',$result['lesson_rows'][0]['date']);
+        self::assertTrue($result['lesson_rows'][0]['fixed_replacement']);
+        self::assertSame('Hal',$result['supervision_rows'][0]['place']);
+        self::assertCount(8,EmaSchoolForm::initialLessons($result['lesson_rows'],'2027-01-15'));
     }
 
     public function test_default_configuration_is_safe_and_two_steps_are_defined(): void

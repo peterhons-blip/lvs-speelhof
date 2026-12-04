@@ -22,19 +22,20 @@ $ownStaff=app(\App\Services\LibraryAccess::class)->staffId(request());
 <section class="library-form-card ema-card"><h2>1. Activiteit &amp; pedagogische bedoeling</h2>
 <div class="ema-form-grid">
 <div class="ema-field"><label>Aanvrager</label><input value="{{ $applicant }}" readonly><p class="ema-help">Automatisch op basis van je Smartschool-login.</p></div>
-<div class="ema-field"><label for="title">Titel van de activiteit *</label><input id="title" name="title" value="{{ old('title',$row->title??'') }}" required maxlength="180" placeholder="Bijv. bedrijfsbezoek"></div>
-<div class="ema-field ema-full"><label for="ema_category">EMA-categorie *</label>
+<div class="ema-field"><label>Datum aanvraag</label><input value="{{ $applicationDate?\Illuminate\Support\Carbon::parse($applicationDate)->format('d/m/Y'):'Automatisch bij indiening' }}" readonly><p class="ema-help">De datum van de eerste indiening wordt geregistreerd.</p></div>
+<div class="ema-field ema-full"><label for="title">Titel van de activiteit *</label><input id="title" name="title" value="{{ old('title',$row->title??'') }}" required maxlength="180" placeholder="Bijv. bedrijfsbezoek"></div>
+<div class="ema-field ema-full"><label for="ema_category">Ligging van de activiteit *</label>
 @if($row && isset($row->ema_number))
-<input value="{{ \App\Services\EmaNumbering::reference($row) }}" readonly>
+<input id="ema_category" value="{{ \App\Services\EmaSchoolForm::LOCATION[$row->ema_category]??$row->ema_category }} · {{ \App\Services\EmaNumbering::reference($row) }}" readonly>
 <input type="hidden" name="ema_category" value="{{ $row->ema_category }}">
-<p class="ema-help">De categorie en het officiële nummer blijven behouden bij herindiening.</p>
+<p class="ema-help">De ligging en het officiële nummer blijven behouden bij herindiening.</p>
 @else
-<select id="ema_category" name="ema_category"><option value="">Kies de EMA-categorie...</option>
-@foreach(\App\Services\EmaNumbering::CATEGORIES as $key=>$label)
+<select id="ema_category" name="ema_category"><option value="">Kies waar de activiteit plaatsvindt...</option>
+@foreach(\App\Services\EmaSchoolForm::LOCATION as $key=>$label)
 <option value="{{ $key }}" @selected(old('ema_category',$row->ema_category??'')===$key)>{{ $label }}</option>
 @endforeach
 </select>
-<p class="ema-help">Kies de categorie volgens de afspraken van het secretariaat. Het volgnummer wordt automatisch toegekend bij indiening.</p>
+<p class="ema-help">De ligging bepaalt automatisch de nummerreeks (EMA IN, EMA UIT of EMA OP SCHOOL). Het nummer wordt toegekend bij indiening.</p>
 @endif
 </div>
 <div class="ema-field"><label for="type">Soort activiteit *</label><select id="type" name="type"><option value="">Kies...</option>@foreach(\App\Services\EmaWorkflow::TYPES as $type)<option @selected(old('type',$details['type']??'')===$type)>{{ $type }}</option>@endforeach</select></div>
@@ -55,25 +56,37 @@ $ownStaff=app(\App\Services\LibraryAccess::class)->staffId(request());
 <div class="ema-checklist" id="ema-team">@foreach($staff as $person)
 <label><input type="checkbox" name="team_ids[]" value="{{ $person->id }}" @checked((int)$person->id===$ownStaff || in_array((int)$person->id,$chosenTeam,true)) @disabled((int)$person->id===$ownStaff)><span>{{ \App\Services\EmaWorkflow::name($person) }}</span><small>{{ (int)$person->id===$ownStaff?'Aanvrager':$person->groupname }}</small></label>
 @endforeach</div><p class="ema-help">De aanvrager wordt automatisch opgenomen in het team.</p></div>
+<div class="ema-field"><label for="leader_id">Leiding / verantwoordelijke begeleider</label><select id="leader_id" name="leader_id">
+@foreach($staff as $person)
+<option value="{{ $person->id }}" @selected((int)old('leader_id',$details['leader_id']??$ownStaff)===(int)$person->id)>{{ \App\Services\EmaWorkflow::name($person) }}</option>
+@endforeach
+</select><p class="ema-help">Standaard de aanvrager. Duid een andere verantwoordelijke ook aan als begeleider.</p></div>
+<div class="ema-field"><label for="external_guides">Andere begeleiders (indien van toepassing)</label><textarea id="external_guides" name="external_guides" rows="2" maxlength="1000" placeholder="Bijv. externe gids">{{ old('external_guides',$details['external_guides']??'') }}</textarea><p class="ema-help">Deze vrije namen worden niet als Smartschool-ontvanger gebruikt.</p></div>
 </div></section>
 <section class="library-form-card ema-card"><h2>3. Datum, tijd &amp; bestemming</h2><div class="ema-form-grid">
 <div class="ema-field"><label for="starts_at">Vertrek / aanvang *</label><input type="datetime-local" id="starts_at" name="starts_at" value="{{ old('starts_at',$row&&$row->starts_at?\Illuminate\Support\Carbon::parse($row->starts_at)->format('Y-m-d\TH:i'):'') }}"></div>
 <div class="ema-field"><label for="ends_at">Terugkomst / einde *</label><input type="datetime-local" id="ends_at" name="ends_at" value="{{ old('ends_at',$row&&$row->ends_at?\Illuminate\Support\Carbon::parse($row->ends_at)->format('Y-m-d\TH:i'):'') }}"></div>
-@foreach(['departure'=>'Vertrekplaats / verzamelpunt','destination'=>'Bestemming *','address'=>'Adres bestemming','contact'=>'Contactpersoon / contactgegevens'] as $key=>$label)
-<div class="ema-field"><label for="{{ $key }}">{{ $label }}</label><input id="{{ $key }}" name="{{ $key }}" maxlength="{{ in_array($key,['address','contact'])?300:200 }}" value="{{ old($key,$details[$key]??'') }}"></div>
+<div class="ema-field ema-full"><label for="lesson_timing">Tijdens de les? *</label><select id="lesson_timing" name="lesson_timing"><option value="">Kies...</option>
+@foreach(\App\Services\EmaSchoolForm::LESSON_TIMING as $key=>$label)<option value="{{ $key }}" @selected(old('lesson_timing',$details['lesson_timing']??'')===$key)>{{ $label }}</option>@endforeach
+</select></div>
+@foreach(['departure'=>'Vertrekplaats / verzamelpunt','destination'=>'Bestemming *','address'=>'Adres bestemming','contact'=>'Contactpersoon / contactgegevens','room'=>'Lokaal (indien op school)'] as $key=>$label)
+<div class="ema-field"><label for="{{ $key }}">{{ $label }}</label><input id="{{ $key }}" name="{{ $key }}" maxlength="{{ $key==='room'?100:(in_array($key,['address','contact'])?300:200) }}" value="{{ old($key,$details[$key]??'') }}"></div>
 @endforeach
 </div></section>
 <section class="library-form-card ema-card"><h2>4. Vervoer</h2><div class="ema-form-grid"><div class="ema-field ema-full"><label>Vervoerswijze *</label><div class="ema-checks">@foreach(\App\Services\EmaWorkflow::TRANSPORT as $key=>$label)<label><input type="checkbox" name="transport[]" value="{{ $key }}" @checked(in_array($key,$chosenTransport,true))>{{ $label }}</label>@endforeach</div></div>
+<div class="ema-field"><label for="transport_provider">Vervoer besteld bij</label><input id="transport_provider" name="transport_provider" maxlength="200" value="{{ old('transport_provider',$details['transport_provider']??'') }}" placeholder="Naam vervoersmaatschappij"></div>
+<div class="ema-field"><label for="bus_cost">Totaalprijs bus (€)</label><input type="number" step=".01" min="0" max="1000000" id="bus_cost" name="bus_cost" value="{{ old('bus_cost',$details['bus_cost']??'') }}"><p class="ema-help">Indien van toepassing. Deze prijs maakt deel uit van de totale onkosten.</p></div>
 <div class="ema-field ema-full" id="ema-driver-panel"><label>Chauffeurs bij eigen vervoer</label><input type="search" data-ema-search="ema-drivers" placeholder="Zoek chauffeur..." aria-label="Chauffeurs zoeken"><div class="ema-checklist" id="ema-drivers">@foreach($staff as $person)<label><input type="checkbox" name="driver_ids[]" value="{{ $person->id }}" @checked(in_array((int)$person->id,$chosenDrivers,true))><span>{{ \App\Services\EmaWorkflow::name($person) }}</span></label>@endforeach</div><p class="ema-help">Duid chauffeurs ook aan als begeleider. Na goedkeuring krijgen zij volgens de ontvangersregels het ondertekenbare vervoersformulier.</p></div>
 </div></section>
 <section class="library-form-card ema-card"><h2>5. Kosten &amp; praktische organisatie</h2><div class="ema-form-grid">
-<div class="ema-field"><label for="cost_total">Geschatte totale kost (€)</label><input type="number" step=".01" min="0" max="1000000" id="cost_total" name="cost_total" value="{{ old('cost_total',$details['cost_total']??'') }}"></div>
+<div class="ema-field"><label for="cost_total">Onkosten – geschatte totale kost (€)</label><input type="number" step=".01" min="0" max="1000000" id="cost_total" name="cost_total" value="{{ old('cost_total',$details['cost_total']??'') }}"></div>
 <div class="ema-field"><label for="cost_student">Bijdrage per leerling (€)</label><input type="number" step=".01" min="0" max="100000" id="cost_student" name="cost_student" value="{{ old('cost_student',$details['cost_student']??'') }}"></div>
-@foreach(['funding'=>'Financiering / budget / betalingswijze','organisation'=>'Reservaties, tickets, materiaal en maaltijden','safety'=>'Risicoanalyse, toezicht, EHBO en toegankelijkheid','school_impact'=>'Gevolgen schoolwerking (lessen, vervangingen, lokalen)','remarks'=>'Aanvullende opmerkingen'] as $key=>$label)
+@foreach(['funding'=>'Financiering / budget / betalingswijze','organisation'=>'Reservaties, tickets, materiaal en maaltijden','safety'=>'Risicoanalyse, toezicht, EHBO en toegankelijkheid','school_impact'=>'Aanvullende gevolgen voor de schoolwerking','remarks'=>'Aanvullende opmerkingen'] as $key=>$label)
 <div class="ema-field ema-full"><label for="{{ $key }}">{{ $label }}</label><textarea id="{{ $key }}" name="{{ $key }}" maxlength="{{ $key==='funding'?2000:4000 }}" rows="3">{{ old($key,$details[$key]??'') }}</textarea></div>
 @endforeach
 <p class="ema-help ema-full">Vermeld geen medische gegevens of vertrouwelijke dossiers van individuele leerlingen in dit formulier.</p>
 </div></section>
+@include('ema.partials.school-form')
 <div class="ema-form-footer"><a class="library-button library-button-secondary" href="{{ $row?route('ema.show',$row->id):route('ema.index') }}">Terug</a><button type="submit" class="library-button library-button-secondary" name="action" value="draft">Concept bewaren</button><button type="submit" class="library-button library-button-primary" name="action" value="submit">Aanvraag indienen</button></div>
 </form>
 <section class="library-form-card ema-card" style="margin-top:16px!important"><h2>Bijlagen</h2>
@@ -85,6 +98,7 @@ $ownStaff=app(\App\Services\LibraryAccess::class)->staffId(request());
 @endif
 </section>
 </main>
+<script src="{{ asset('js/ema-school-form.js') }}?v=1" defer></script>
 <script>
 // Open the native date/time picker from the whole input, not only its calendar icon.
 // Keep the browser's normal keyboard/manual entry and native fallback.

@@ -27,3 +27,19 @@
 .ema-settings-tab.is-current{background:#fff;border-color:#a2dde0;box-shadow:inset 0 -3px 0 #138b98;color:#173b60}
 .ema-settings-tab:focus-visible{outline:2px solid #138b98;outline-offset:2px}
 @media(max-width:680px){.ema-settings-tabs{gap:4px}.ema-settings-tab{padding:9px 10px;font-size:.8rem}}
+
+
+/* Practical school planning fields from the official EMA request. */
+.ema-school-table-wrap{overflow-x:auto}
+.ema-school-table{min-width:860px}
+.ema-school-table input:not([type=checkbox]),.ema-school-table select{width:100%;min-width:0;box-sizing:border-box;font-size:.82rem;padding:8px 9px}
+.ema-school-table td{vertical-align:top;padding:7px}
+.ema-school-table td:first-child{width:145px}
+.ema-school-table td:nth-child(2){width:105px}
+.ema-school-table td:last-child{width:46px}
+.ema-school-table .ema-inline-check{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:.78rem;margin-bottom:6px}
+.ema-school-table [hidden]{display:none!important}
+.ema-school-table [data-ema-other-place]{margin-top:5px}
+.ema-school-details{margin-top:20px}
+.ema-school-details h2{margin-top:18px}
+.ema-school-summary td{overflow-wrap:anywhere;white-space:pre-wrap}

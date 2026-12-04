@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\EmaWorkflow;
 use App\Services\EmaNumbering;
+use App\Services\EmaSchoolForm;
 use App\Services\LibraryAccess;
 use App\Services\ClassStaffLinks;
 use Illuminate\Http\Request;
@@ -120,6 +121,11 @@ class EmaController extends Controller
         return $this->page('calendar',compact('month','rows'));
     }
 
+    private function applicationDate(object $row): ?string
+    {
+        return DB::table('ema_events')->where('request_id',$row->id)->where('event','submitted')->min('created_at');
+    }
+
     private function form(Request $request,?object $row,int $actor)
     {
         $choices=$this->ema->choices($actor);
@@ -128,7 +134,8 @@ class EmaController extends Controller
         abort_unless($person,403);
         $applicant=EmaWorkflow::name($person);
         $attachments=$row?DB::table('ema_attachments')->where('request_id',$row->id)->whereNull('removed_at')->get():collect();
-        return $this->page('form',array_merge($choices,compact('row','details','applicant','attachments')));
+        $applicationDate=$row?$this->applicationDate($row):null;
+        return $this->page('form',array_merge($choices,compact('row','details','applicant','attachments','applicationDate')));
     }
 
     public function create(Request $request)
@@ -163,19 +170,23 @@ class EmaController extends Controller
             'cost_total'=>'nullable|numeric|min:0|max:1000000','cost_student'=>'nullable|numeric|min:0|max:100000',
             'funding'=>'nullable|string|max:2000','organisation'=>'nullable|string|max:4000','safety'=>'nullable|string|max:4000',
             'school_impact'=>'nullable|string|max:4000','remarks'=>'nullable|string|max:4000',
-        ]);
+        ]+EmaSchoolForm::rules($submit));
         if (!empty($data['starts_at']) && !empty($data['ends_at']) && $data['ends_at']<=$data['starts_at']) throw ValidationException::withMessages(['ends_at'=>'Het eindtijdstip moet na het begintijdstip liggen.']);
         if ($submit && Carbon::parse($data['starts_at'],'Europe/Brussels')->lt(now('Europe/Brussels'))) throw ValidationException::withMessages(['starts_at'=>'Kies een activiteit in de toekomst.']);
         $classes=$this->ema->classes()->keyBy('id');$staff=$this->ema->staff();
         $classIds=array_map('intval',$data['class_ids']??[]);
         $teamIds=array_values(array_unique(array_merge([$actor],array_map('intval',$data['team_ids']??[]))));
         $driverIds=array_map('intval',$data['driver_ids']??[]);
+        $leader=(int)($data['leader_id']??$actor);
+        if (!in_array($leader,$teamIds,true)) throw ValidationException::withMessages(['leader_id'=>'De leidinggevende moet ook als begeleider aangeduid zijn.']);
         foreach ($classIds as $id) if (!$classes->has($id)) throw ValidationException::withMessages(['class_ids'=>'Een klas is niet meer actief of behoort niet tot deze school.']);
         foreach (array_merge($teamIds,$driverIds) as $id) if (!$staff->has($id)) throw ValidationException::withMessages(['team_ids'=>'Een personeelsaccount is niet actief of behoort niet tot deze school.']);
         if (in_array('none',$data['transport']??[],true) && count($data['transport'])>1) throw ValidationException::withMessages(['transport'=>'Geen vervoer kan niet worden gecombineerd met andere vervoerswijzen.']);
         if ($submit && in_array('own',$data['transport']??[],true) && !$driverIds) throw ValidationException::withMessages(['driver_ids'=>'Duid minstens één chauffeur aan bij eigen vervoer.']);
         if (array_diff($driverIds,$teamIds)) throw ValidationException::withMessages(['driver_ids'=>'Chauffeurs moeten ook deel uitmaken van het begeleidersteam.']);
-        $details=$data;unset($details['action'],$details['revision'],$details['updated_at']);
+        $details=array_replace($data,EmaSchoolForm::normalize($data,$submit));unset($details['action'],$details['revision'],$details['updated_at']);
+        $details['leader_id']=$leader;
+        $details['leader_name']=EmaWorkflow::name($staff->get($leader));
         $details['class_ids']=$classIds;$details['team_ids']=$teamIds;$details['driver_ids']=$driverIds;
         $details['class_names']=array_map(fn($id)=>$classes->get($id)->klasnaam,$classIds);
         $details['team_names']=array_map(fn($id)=>EmaWorkflow::name($staff->get($id)),$teamIds);
@@ -223,6 +234,7 @@ class EmaController extends Controller
         $details=EmaWorkflow::decode($row->details);$workflow=EmaWorkflow::decode($row->workflow);
         $reviews=DB::table('ema_reviewers')->where('request_id',$id)->where('revision',$row->revision)->orderBy('step')->orderBy('name')->get()->groupBy('step');
         $events=DB::table('ema_events')->where('request_id',$id)->orderByDesc('id')->get();
+        $applicationDate=$events->where('event','submitted')->min('created_at');
         $attachments=DB::table('ema_attachments')->where('request_id',$id)->whereNull('removed_at')->get();
         $canReview=$this->access->has($request,'ema.approve') && $row->status==='review' && (int)$row->applicant_id!==$actor && $reviews->get($row->current_step,collect())->contains(fn($r)=>(int)$r->user_id===$actor && $r->status==='pending');
         $canEdit=$this->access->has($request,'ema.create') && (int)$row->applicant_id===$actor && in_array($row->status,['draft','rejected'],true);
@@ -234,7 +246,7 @@ class EmaController extends Controller
             $conflicts=$this->visible($request,$actor)->where('ema_requests.id','!=',$id)->whereIn('ema_requests.status',['approved','planned'])->where('ema_requests.starts_at','<',$row->ends_at)->where('ema_requests.ends_at','>',$row->starts_at)->get()->filter(fn($r)=>array_intersect(EmaWorkflow::decode($r->details)['class_ids']??[],$details['class_ids']));
         }
         $canAssignNumber=$this->access->has($request,'ema.settings.manage') && (int)$row->revision>0 && !isset($row->ema_number);
-        return $this->page('show',compact('row','details','workflow','reviews','events','attachments','canReview','canEdit','canPlan','canCancel','notifications','conflicts','canAssignNumber'));
+        return $this->page('show',compact('row','details','workflow','reviews','events','attachments','canReview','canEdit','canPlan','canCancel','notifications','conflicts','canAssignNumber','applicationDate'));
     }
 
     /** Existing submitted requests have no reliable category; do not infer it from their title. */
@@ -383,6 +395,7 @@ class EmaController extends Controller
         $attachments=DB::table('ema_attachments')->where('request_id',$id)->whereNull('removed_at')->get(['name']);
         $transport=$request->boolean('vervoer');
         abort_if($transport && !in_array('own',$details['transport']??[],true),404);
-        return $this->page('document',compact('row','details','workflow','reviews','attachments','transport'));
+        $applicationDate=$this->applicationDate($row);
+        return $this->page('document',compact('row','details','workflow','reviews','attachments','transport','applicationDate'));
     }
 }
