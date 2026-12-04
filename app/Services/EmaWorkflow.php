@@ -17,7 +17,7 @@ final class EmaWorkflow
 
     public static function ready(): bool
     {
-        foreach (['ema_settings','ema_requests','ema_reviewers','ema_events','ema_notifications','ema_attachments'] as $table) if (!Schema::hasTable($table)) return false;
+        foreach (['ema_settings','ema_requests','ema_reviewers','ema_events','ema_notifications','ema_attachments','ema_number_sequences'] as $table) if (!Schema::hasTable($table)) return false;
         return true;
     }
 
@@ -35,7 +35,7 @@ final class EmaWorkflow
     {
         $templates=[];
         foreach (self::EVENTS as $event=>$label) {
-            $templates[$event]=['subject'=>'EMA: '.$label.' – {titel}','body'=>$label.": {titel}\nAanvrager: {aanvrager}\nDatum: {datum}\nKlassen: {klassen}\nVervoer: {vervoer}\n{reden}\n\nBekijk de aanvraag: {link}"];
+            $templates[$event]=['subject'=>'{ema_code}: '.$label.' – {titel}','body'=>$label.": {titel}\nAanvrager: {aanvrager}\nDatum: {datum}\nKlassen: {klassen}\nVervoer: {vervoer}\n{reden}\n\nBekijk de aanvraag: {link}"];
         }
         $templates['review']['body']="Beste collega,\n\nEen EMA wacht op jouw beoordeling: {titel}.\nAanvrager: {aanvrager}\nDatum: {datum}\nKlassen: {klassen}\nStap: {stap}\n\nBeoordelen na aanmelden: {link}";
         $templates['transport']['body']="De EMA {titel} is goedgekeurd. Je bent aangeduid als chauffeur.\n\nBekijk en onderteken het vervoersformulier: {vervoerlink}\nAanvraag: {link}";
@@ -117,6 +117,7 @@ final class EmaWorkflow
 
     public static function matches(array $rule,array $details,?int $class=null): bool
     {
+        if (!empty($rule['ema_category']) && $rule['ema_category']!==($details['ema_category']??'')) return false;
         if (!empty($rule['subject']) && self::norm($rule['subject'])!==self::norm($details['subject']??'')) return false;
         if (!empty($rule['group']) && self::norm($rule['group'])!==self::norm($details['group']??'')) return false;
         if (!empty($rule['transport']) && !in_array($rule['transport'],$details['transport']??[],true)) return false;
@@ -126,7 +127,7 @@ final class EmaWorkflow
 
     public static function specificity(array $rule): int
     {
-        return count(array_filter([$rule['subject']??'',$rule['group']??'',$rule['class_id']??0,$rule['transport']??'']));
+        return count(array_filter([$rule['subject']??'',$rule['group']??'',$rule['class_id']??0,$rule['transport']??'',$rule['ema_category']??'']));
     }
 
     private function resolve(array $rule,object $row,array $details,$staff): array
@@ -193,9 +194,10 @@ final class EmaWorkflow
         $ids=array_values(array_unique(array_map('intval',$ids)));
         $template=$settings['templates'][$event]??self::defaults()['templates'][$event];
         $url=route('ema.show',$row->id);
-        $vars=['{titel}'=>$row->title,'{aanvrager}'=>$details['applicant_name']??'','{datum}'=>\Illuminate\Support\Carbon::parse($row->starts_at)->format('d/m/Y H:i'),'{klassen}'=>implode(', ',$details['class_names']??[]),'{vervoer}'=>implode(', ',array_map(fn($t)=>self::TRANSPORT[$t]??$t,$details['transport']??[])),'{reden}'=>$note??'','{stap}'=>$step?($settings['steps'][$step-1]['name']??''):'','{link}'=>$url,'{vervoerlink}'=>route('ema.document',['id'=>$row->id,'vervoer'=>1])];
+        $vars=['{ema_code}'=>EmaNumbering::reference($row),'{ema_nummer}'=>isset($row->ema_number)?EmaNumbering::format((int)$row->ema_number):'—','{ema_categorie}'=>EmaNumbering::category($row),'{schooljaar}'=>$row->school_year,'{titel}'=>$row->title,'{aanvrager}'=>$details['applicant_name']??'','{datum}'=>\Illuminate\Support\Carbon::parse($row->starts_at)->format('d/m/Y H:i'),'{klassen}'=>implode(', ',$details['class_names']??[]),'{vervoer}'=>implode(', ',array_map(fn($t)=>self::TRANSPORT[$t]??$t,$details['transport']??[])),'{reden}'=>$note??'','{stap}'=>$step?($settings['steps'][$step-1]['name']??''):'','{link}'=>$url,'{vervoerlink}'=>route('ema.document',['id'=>$row->id,'vervoer'=>1])];
         $subject=mb_substr(strtr($template['subject'],$vars),0,180);
         $body=strtr($template['body'],$vars);
+        if (isset($row->ema_number) && !str_contains($template['subject'].$template['body'],'{ema_code}')) $body.="\n\n".EmaNumbering::reference($row)." (".$row->school_year.")";
         if (!str_contains($body,$url)) $body.="\n\n".$url;
         foreach ($ids as $id) {
             $person=$staff->get($id);
@@ -209,13 +211,14 @@ final class EmaWorkflow
         $details=self::decode($row->details);
         $details['group']=self::groupFor($details['subject']??'',$settings['groups']);
         $reviewers=$this->buildReviewers($row,$details,$settings);
+        $row->ema_number=EmaNumbering::reserve($row);
         $row->revision++;
         $row->status='review';$row->current_step=1;$row->details=self::encode($details);
         // Keep the entire versioned routing/notification policy, not the live settings.
         $snapshot=$settings;unset($snapshot['enabled']);
-        DB::table('ema_requests')->where('id',$row->id)->where('school_id',self::SCHOOL)->update(['revision'=>$row->revision,'status'=>'review','current_step'=>1,'details'=>$row->details,'workflow'=>self::encode($snapshot),'updated_at'=>now()]);
+        DB::table('ema_requests')->where('id',$row->id)->where('school_id',self::SCHOOL)->update(['ema_number'=>$row->ema_number,'revision'=>$row->revision,'status'=>'review','current_step'=>1,'details'=>$row->details,'workflow'=>self::encode($snapshot),'updated_at'=>now()]);
         foreach ($reviewers as $step=>$people) foreach ($people as $person) DB::table('ema_reviewers')->insert(['request_id'=>$row->id,'revision'=>$row->revision,'step'=>$step,'user_id'=>$person['id'],'name'=>$person['name'],'status'=>'pending']);
-        $this->event($row,$actor,'submitted',null,['details'=>$details,'workflow'=>$snapshot,'reviewers'=>$reviewers]);
+        $this->event($row,$actor,'submitted',null,['ema_category'=>$row->ema_category,'ema_number'=>$row->ema_number,'details'=>$details,'workflow'=>$snapshot,'reviewers'=>$reviewers]);
         $this->enqueue($row,'submitted',$snapshot);
         $this->enqueue($row,'review',$snapshot,null,1,array_column($reviewers[1],'id'));
     }

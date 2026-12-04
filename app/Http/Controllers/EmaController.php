@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\EmaWorkflow;
+use App\Services\EmaNumbering;
 use App\Services\LibraryAccess;
 use App\Services\ClassStaffLinks;
 use Illuminate\Http\Request;
@@ -82,19 +83,31 @@ class EmaController extends Controller
         $actor=$this->actor($request);
         if (!EmaWorkflow::ready()) return $this->page('setup');
         $query=$this->visible($request,$actor);
-        $data=$request->validate(['filter'=>'nullable|in:all,mine,review,approved,planned,rejected,draft,cancelled','q'=>'nullable|string|max:100','year'=>'nullable|string|max:9']);
+        $data=$request->validate(['filter'=>'nullable|in:all,mine,review,approved,planned,rejected,draft,cancelled','q'=>'nullable|string|max:100','year'=>'nullable|string|max:9','category'=>'nullable|in:in,out,school,legacy']);
         $filter=$data['filter']??'all';$search=trim($data['q']??'');$year=$data['year']??ClassStaffLinks::year();
         $query->where('ema_requests.school_year',$year);
+        $category=$data['category']??'';
+        if ($category==='legacy') $query->whereNull('ema_requests.ema_category');
+        elseif ($category!=='') $query->where('ema_requests.ema_category',$category);
         $counts=(clone $query)->selectRaw('status,count(*) as total')->groupBy('status')->pluck('total','status');
         $mine=(clone $query)->where('ema_requests.applicant_id',$actor)->count();
         $inbox=(clone $query)->where('ema_requests.status','review')->whereExists(fn($x)=>$x->selectRaw('1')->from('ema_reviewers as er')->whereColumn('er.request_id','ema_requests.id')->whereColumn('er.revision','ema_requests.revision')->whereColumn('er.step','ema_requests.current_step')->where('er.user_id',$actor)->where('er.status','pending'))->count();
         if ($filter==='mine') $query->where('ema_requests.applicant_id',$actor);
         elseif ($filter==='review') $query->where('ema_requests.status','review')->whereExists(fn($x)=>$x->selectRaw('1')->from('ema_reviewers as er')->whereColumn('er.request_id','ema_requests.id')->whereColumn('er.revision','ema_requests.revision')->whereColumn('er.step','ema_requests.current_step')->where('er.user_id',$actor)->where('er.status','pending'));
         elseif ($filter!=='all') $query->where('ema_requests.status',$filter);
-        if ($search!=='') $query->where('ema_requests.title','like','%'.addcslashes($search,'%_\\').'%');
+        if ($search!=='') $query->where(function($q)use($search){
+            $q->where('ema_requests.title','like','%'.addcslashes($search,'%_\\').'%');
+            if (preg_match('/^(?:(EMA IN|EMA UIT|EMA OP SCHOOL|EMA)[- ]+)?0*([0-9]{1,9})$/i',$search,$match)) {
+                $q->orWhere(function($n)use($match){
+                    $n->where('ema_requests.ema_number',(int)$match[2]);
+                    $type=array_search(mb_strtoupper($match[1]??''),EmaNumbering::CATEGORIES,true);
+                    if ($type!==false) $n->where('ema_requests.ema_category',$type);
+                });
+            }
+        });
         $rows=$query->orderByDesc('ema_requests.updated_at')->paginate(25)->withQueryString();
         $years=$this->visible($request,$actor)->distinct()->orderByDesc('school_year')->pluck('school_year')->push(ClassStaffLinks::year())->unique();
-        return $this->page('index',compact('rows','counts','mine','inbox','filter','search','year','years','actor'));
+        return $this->page('index',compact('rows','counts','mine','inbox','filter','search','year','years','actor','category'));
     }
 
     public function calendar(Request $request)
@@ -137,6 +150,7 @@ class EmaController extends Controller
         $required=$submit?'required':'nullable';
         $data=$request->validate([
             'action'=>'required|in:draft,submit','revision'=>'nullable|integer|min:0','updated_at'=>'nullable|string|max:30',
+            'ema_category'=>$required.'|in:'.implode(',',array_keys(EmaNumbering::CATEGORIES)),
             'title'=>'required|string|max:180','type'=>$required.'|in:'.implode(',',EmaWorkflow::TYPES),
             'subject'=>$required.'|string|max:150','description'=>$required.'|string|max:5000','goals'=>$required.'|string|max:5000',
             'class_ids'=>$required.'|array|max:40','class_ids.*'=>'integer|distinct|min:1',
@@ -167,7 +181,7 @@ class EmaController extends Controller
         $details['driver_names']=array_map(fn($id)=>EmaWorkflow::name($staff->get($id)),$driverIds);
         $details['applicant_name']=EmaWorkflow::name($staff->get($actor));
         $details['group']=EmaWorkflow::groupFor($data['subject']??'',$this->ema->settings()['groups']);
-        $values=['title'=>$data['title'],'starts_at'=>empty($data['starts_at'])?null:Carbon::parse($data['starts_at'],'Europe/Brussels')->format('Y-m-d H:i:s'),'ends_at'=>empty($data['ends_at'])?null:Carbon::parse($data['ends_at'],'Europe/Brussels')->format('Y-m-d H:i:s'),'details'=>EmaWorkflow::encode($details),'updated_at'=>now()];
+        $values=['ema_category'=>$data['ema_category']??null,'title'=>$data['title'],'starts_at'=>empty($data['starts_at'])?null:Carbon::parse($data['starts_at'],'Europe/Brussels')->format('Y-m-d H:i:s'),'ends_at'=>empty($data['ends_at'])?null:Carbon::parse($data['ends_at'],'Europe/Brussels')->format('Y-m-d H:i:s'),'details'=>EmaWorkflow::encode($details),'updated_at'=>now()];
         return [$data,$values];
     }
 
@@ -193,6 +207,7 @@ class EmaController extends Controller
         DB::transaction(function()use($data,$values,$id,$actor){
             $row=$this->locked($id);$this->ownEditable($row,$actor);
             if ((int)$row->revision!==(int)($data['revision']??-1) || (string)$row->updated_at!==($data['updated_at']??'')) throw ValidationException::withMessages(['revision'=>'De aanvraag is intussen gewijzigd. Vernieuw de pagina.']);
+            if (isset($row->ema_number) && $row->ema_category!==$values['ema_category']) throw ValidationException::withMessages(['ema_category'=>'De categorie van een genummerde EMA kan niet meer veranderen.']);
             $this->base()->where('id',$id)->update($values);
             $row=$this->locked($id);
             $this->ema->event($row,$actor,'edited');
@@ -217,7 +232,27 @@ class EmaController extends Controller
         if ($row->starts_at && $row->ends_at && !empty($details['class_ids'])) {
             $conflicts=$this->visible($request,$actor)->where('ema_requests.id','!=',$id)->whereIn('ema_requests.status',['approved','planned'])->where('ema_requests.starts_at','<',$row->ends_at)->where('ema_requests.ends_at','>',$row->starts_at)->get()->filter(fn($r)=>array_intersect(EmaWorkflow::decode($r->details)['class_ids']??[],$details['class_ids']));
         }
-        return $this->page('show',compact('row','details','workflow','reviews','events','attachments','canReview','canEdit','canPlan','canCancel','notifications','conflicts'));
+        $canAssignNumber=$this->access->has($request,'ema.settings.manage') && (int)$row->revision>0 && !isset($row->ema_number);
+        return $this->page('show',compact('row','details','workflow','reviews','events','attachments','canReview','canEdit','canPlan','canCancel','notifications','conflicts','canAssignNumber'));
+    }
+
+    /** Existing submitted requests have no reliable category; do not infer it from their title. */
+    public function assignNumber(Request $request,int $id)
+    {
+        $actor=$this->actor($request,'ema.settings.manage');$this->ready();
+        $this->row($request,$id,$actor);
+        $data=$request->validate(['ema_category'=>'required|in:'.implode(',',array_keys(EmaNumbering::CATEGORIES))]);
+        DB::transaction(function()use($actor,$id,$data){
+            $row=$this->locked($id);
+            abort_unless((int)$row->revision>0 && !isset($row->ema_number),409);
+            $row->ema_category=$data['ema_category'];
+            $row->ema_number=EmaNumbering::reserve($row);
+            $details=EmaWorkflow::decode($row->details);
+            $details['ema_category']=$row->ema_category;
+            $this->base()->where('id',$id)->update(['ema_category'=>$row->ema_category,'ema_number'=>$row->ema_number,'details'=>EmaWorkflow::encode($details),'updated_at'=>now()]);
+            $this->ema->event($row,$actor,'number_assigned',EmaNumbering::reference($row).' (vorige referentie EMA-'.$id.')');
+        },3);
+        return redirect()->route('ema.show',$id)->with('success','Officieel EMA-nummer toegekend.');
     }
 
     public function decide(Request $request,int $id)

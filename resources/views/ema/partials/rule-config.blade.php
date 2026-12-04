@@ -5,6 +5,7 @@
 @else
 <div class="ema-field"><label>Gebeurtenis</label><select name="{{ $prefix }}[event]">@foreach(\App\Services\EmaWorkflow::EVENTS as $event=>$label)<option value="{{ $event }}" @selected(($rule['event']??'approved')===$event)>{{ $label }}</option>@endforeach</select></div>
 @endif
+<div class="ema-field"><label>EMA-categorie (optioneel)</label><select name="{{ $prefix }}[ema_category]"><option value="">Alle categorieën</option>@foreach(\App\Services\EmaNumbering::CATEGORIES as $key=>$label)<option value="{{ $key }}" @selected(($rule['ema_category']??'')===$key)>{{ $label }}</option>@endforeach</select></div>
 <div class="ema-field"><label>Vak (optioneel)</label><input name="{{ $prefix }}[subject]" list="ema-rule-subjects" value="{{ $rule['subject']??'' }}" maxlength="150" placeholder="Alle vakken"></div>
 <div class="ema-field"><label>Vakgroep (optioneel)</label><input name="{{ $prefix }}[group]" list="ema-rule-groups" value="{{ $rule['group']??'' }}" maxlength="100" placeholder="Alle vakgroepen"></div>
 <div class="ema-field"><label>Klas (optioneel)</label><select name="{{ $prefix }}[class_id]"><option value="0">Alle klassen</option>@foreach($classes as $class)<option value="{{ $class->id }}" @selected((int)($rule['class_id']??0)===(int)$class->id)>{{ $class->klasnaam }}</option>@endforeach</select></div>

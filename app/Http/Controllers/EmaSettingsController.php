@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Services\EmaWorkflow;
+use App\Services\EmaNumbering;
+use App\Services\ClassStaffLinks;
 use App\Services\LibraryAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -36,8 +38,17 @@ class EmaSettingsController extends Controller
     {
         $actor=$this->actor($request,'ema.settings.manage');
         $settings=$this->ema->settings();$choices=$this->ema->choices($actor);
+        $numbering=EmaNumbering::overview();$currentYear=ClassStaffLinks::year();
         $groupsText=collect($settings['groups'])->map(fn($subjects,$group)=>$group.'|'.implode(';',$subjects))->implode("\n");
-        return response()->view('ema.settings',array_merge($choices,compact('settings','groupsText')))->header('Cache-Control','private, no-store');
+        return response()->view('ema.settings',array_merge($choices,compact('settings','groupsText','numbering','currentYear')))->header('Cache-Control','private, no-store');
+    }
+
+    public function saveNumbering(Request $request)
+    {
+        $actor=$this->actor($request,'ema.settings.manage');
+        $data=$request->validate(['number_year'=>'required|string|max:9','number_category'=>'required|in:'.implode(',',array_keys(EmaNumbering::CATEGORIES)),'next_number'=>'required|integer|min:1|max:'.EmaNumbering::MAX]);
+        EmaNumbering::setNext($data['number_year'],$data['number_category'],(int)$data['next_number'],$actor);
+        return redirect()->route('ema.settings')->with('success','Volgende nummer voor '.EmaNumbering::CATEGORIES[$data['number_category']].' ('.$data['number_year'].'): '.EmaNumbering::format((int)$data['next_number']).'. Bestaande nummers blijven behouden.');
     }
 
     private function rules(array $rows,string $kind,array $steps,array $groups): array
@@ -52,7 +63,7 @@ class EmaSettingsController extends Controller
             if ($kind==='approval_rules' && ((int)$row['step']<1 || (int)$row['step']>count($steps))) throw ValidationException::withMessages([$kind=>'Goedkeuringsregel verwijst naar een niet-bestaande stap.']);
             $group=trim((string)($row['group']??''));
             if ($group!=='' && !array_key_exists($group,$groups)) throw ValidationException::withMessages([$kind=>'Vakgroep in een regel is niet aanwezig in de vakgroepindeling: '.$group]);
-            $result[]=['subject'=>trim((string)($row['subject']??'')),'group'=>$group,'class_id'=>$class,'transport'=>$row['transport']??'','target'=>$target,'value'=>in_array($target,['user','role'],true)?$value:'']+($kind==='approval_rules'?['step'=>(int)$row['step']]:['event'=>$row['event']]);
+            $result[]=['ema_category'=>$row['ema_category']??'','subject'=>trim((string)($row['subject']??'')),'group'=>$group,'class_id'=>$class,'transport'=>$row['transport']??'','target'=>$target,'value'=>in_array($target,['user','role'],true)?$value:'']+($kind==='approval_rules'?['step'=>(int)$row['step']]:['event'=>$row['event']]);
         }
         return $result;
     }
@@ -61,7 +72,7 @@ class EmaSettingsController extends Controller
     {
         $actor=$this->actor($request,'ema.settings.manage');
         $validation=['enabled'=>'nullable|in:1','steps'=>'required|array|min:1|max:8','steps.*.name'=>'required|string|max:100','steps.*.mode'=>'required|in:any,all','groups'=>'nullable|string|max:12000','approval_rules'=>'nullable|array|max:50','recipient_rules'=>'nullable|array|max:50','approval_rules.*.step'=>'required|integer|min:1|max:8','recipient_rules.*.event'=>'required|in:'.implode(',',array_keys(EmaWorkflow::EVENTS))];
-        foreach (['approval_rules','recipient_rules'] as $key) $validation+=[$key.'.*.subject'=>'nullable|string|max:150',$key.'.*.group'=>'nullable|string|max:100',$key.'.*.class_id'=>'nullable|integer|min:0',$key.'.*.transport'=>'nullable|in:'.implode(',',array_keys(EmaWorkflow::TRANSPORT)),$key.'.*.target'=>'required|in:'.($key==='approval_rules'?'user,role':implode(',',array_keys(EmaWorkflow::TARGETS))),$key.'.*.value'=>'nullable|string|max:100'];
+        foreach (['approval_rules','recipient_rules'] as $key) $validation+=[$key.'.*.ema_category'=>'nullable|in:in,out,school',$key.'.*.subject'=>'nullable|string|max:150',$key.'.*.group'=>'nullable|string|max:100',$key.'.*.class_id'=>'nullable|integer|min:0',$key.'.*.transport'=>'nullable|in:'.implode(',',array_keys(EmaWorkflow::TRANSPORT)),$key.'.*.target'=>'required|in:'.($key==='approval_rules'?'user,role':implode(',',array_keys(EmaWorkflow::TARGETS))),$key.'.*.value'=>'nullable|string|max:100'];
         $data=$request->validate($validation);$steps=array_values($data['steps']);$groups=[];$seen=[];
         foreach (preg_split('/\R/u',$data['groups']??'') as $line) {
             if (trim($line)==='') continue;
@@ -104,7 +115,7 @@ class EmaSettingsController extends Controller
     {
         $this->actor($request,'ema.notifications.manage');
         $status=$request->validate(['status'=>'nullable|in:pending,sending,sent,uncertain,skipped'])['status']??'';
-        $rows=DB::table('ema_notifications as n')->join('ema_requests as r','r.id','=','n.request_id')->where('n.school_id',EmaWorkflow::SCHOOL)->where('r.school_id',EmaWorkflow::SCHOOL)->when($status,fn($q)=>$q->where('n.status',$status))->orderByDesc('n.id')->select('n.id','n.request_id','n.event','n.username','n.subject','n.status','n.created_at','n.attempted_at','n.sent_at','r.title')->paginate(50)->withQueryString();
+        $rows=DB::table('ema_notifications as n')->join('ema_requests as r','r.id','=','n.request_id')->where('n.school_id',EmaWorkflow::SCHOOL)->where('r.school_id',EmaWorkflow::SCHOOL)->when($status,fn($q)=>$q->where('n.status',$status))->orderByDesc('n.id')->select('n.id','n.request_id','n.event','n.username','n.subject','n.status','n.created_at','n.attempted_at','n.sent_at','r.title','r.ema_category','r.ema_number','r.school_year','r.revision','r.id as id_request')->paginate(50)->withQueryString();
         $enabled=$this->ema->settings()['enabled'];
         return response()->view('ema.notifications',compact('rows','enabled','status'))->header('Cache-Control','private, no-store');
     }

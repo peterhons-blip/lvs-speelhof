@@ -26,6 +26,8 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
         Route::post('/nieuw', [\App\Http\Controllers\EmaController::class,'store'])->middleware('throttle:20,1')->name('store');
         Route::get('/instellingen', [\App\Http\Controllers\EmaSettingsController::class,'index'])->name('settings');
         Route::post('/instellingen', [\App\Http\Controllers\EmaSettingsController::class,'update'])->name('settings.save');
+        Route::post('/instellingen/nummering', [\App\Http\Controllers\EmaSettingsController::class,'saveNumbering'])->middleware('throttle:10,1')->name('settings.numbering');
+        Route::post('/{id}/nummer', [\App\Http\Controllers\EmaController::class,'assignNumber'])->whereNumber('id')->middleware('throttle:10,1')->name('number.assign');
         Route::get('/berichtsjablonen', [\App\Http\Controllers\EmaSettingsController::class,'templates'])->name('templates');
         Route::post('/berichtsjablonen', [\App\Http\Controllers\EmaSettingsController::class,'saveTemplate'])->name('templates.save');
         Route::get('/berichten', [\App\Http\Controllers\EmaSettingsController::class,'notifications'])->name('notifications');
