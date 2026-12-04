@@ -126,7 +126,12 @@
                         <td>{{ $student->klasnaam ?: '—' }}</td>
                         <td>{{ $student->gebruikersnaam ?: '—' }}</td>
                         <td>{{ (int) $student->active === 1 ? 'Actief' : 'Inactief' }}</td>
-                        <td>{{ $student->stamnummer ?: "—" }}</td><td>{{ $student->InformatInternNr ?: "—" }}</td><td><a class="library-button library-button-secondary" href="{{ route('beheer.students.show', $student->id) }}">Bekijken / bewerken</a></td>
+                        <td>{{ $student->stamnummer ?: "—" }}</td><td>{{ $student->InformatInternNr ?: "—" }}</td><td><div style="display:flex;gap:6px;flex-wrap:wrap">
+                            <a class="library-button library-button-secondary" href="{{ route('beheer.students.show', $student->id) }}">Bekijken / bewerken</a>
+                            @if(Route::has('beheer.coaccounts.show') && (int)$student->active===1 && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.view'))
+                                <a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.show',$student->id) }}">Co-accounts</a>
+                            @endif
+                        </div></td>
                     </tr>
                     @empty
                     <tr><td colspan="8">Geen leerlingen gevonden.</td></tr>
