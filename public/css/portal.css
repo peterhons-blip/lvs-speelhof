@@ -1118,3 +1118,18 @@ a.portal-page-link:hover,a.portal-page-link:focus-visible{border-color:#81b7c5;b
  .portal-content .portal-page-breadcrumb .portal-breadcrumbs li+li::before{padding:0 6px}
 }
 @media(max-width:360px){.portal-topbar .portal-brand-divider,.portal-topbar .portal-brand-mark{display:none}.portal-topbar .portal-brand-logo{max-width:92px}.portal-topbar .portal-brand-title{font-size:.8rem}}
+
+
+/* Dashboard: active applications first, compact upcoming applications below. */
+.portal-dashboard .portal-module-grid-active{grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));align-items:stretch}
+.portal-dashboard .portal-module-grid-active>.portal-module{min-width:0}
+.portal-dashboard .portal-module-ema{min-height:225px}
+.portal-dashboard .portal-future-title{margin:28px 0 12px;color:#65798b;font-size:.95rem}
+.portal-dashboard .portal-module-grid-future{gap:12px}
+.portal-dashboard .portal-module-grid-future .portal-module-disabled{min-height:132px;padding:14px;gap:7px;border-radius:11px}
+.portal-dashboard .portal-module-grid-future .portal-module-icon{width:30px;height:30px;border-radius:8px;font-size:1.28rem}
+.portal-dashboard .portal-module-grid-future .portal-module-status{top:12px;right:12px;font-size:.62rem;padding:3px 7px}
+.portal-dashboard .portal-module-grid-future .portal-module-disabled>strong{font-size:.92rem}
+.portal-dashboard .portal-module-grid-future .portal-module-disabled>span:not(.portal-module-icon):not(.portal-module-status){font-size:.76rem;line-height:1.45}
+@media(max-width:530px){.portal-dashboard .portal-module-ema{min-height:175px}.portal-dashboard .portal-module-grid-future{grid-template-columns:repeat(2,minmax(0,1fr))}.portal-dashboard .portal-module-grid-future .portal-module-status{position:static;align-self:flex-start}}
+@media(max-width:350px){.portal-dashboard .portal-module-grid-future{grid-template-columns:1fr}}

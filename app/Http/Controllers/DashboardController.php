@@ -87,6 +87,24 @@ class DashboardController extends Controller
             $bibliotheek['te_laat'] = (int) $counts->overdue;
         }
 
-        return view('home', compact('lvs', 'bibliotheek'));
+        // Only personal or role-authorized counts on the EMA dashboard tile.
+        $ema=[];
+        if (!session('portal_preview') && $access->has(request(),'ema.view') && ($actor=$access->staffId(request()))
+            && Schema::hasTable('ema_requests') && Schema::hasTable('ema_reviewers')) {
+            $scope=DB::table('ema_requests')->where('school_id',\App\Services\EmaWorkflow::SCHOOL)->where('school_year',\App\Services\ClassStaffLinks::year());
+            if ($access->has(request(),'ema.create')) {
+                $own=(clone $scope)->where('applicant_id',$actor)->selectRaw('status,count(*) as total')->groupBy('status')->pluck('total','status');
+                $ema['Mijn aanvragen']=(int)$own->sum();
+                $ema['Concept / aan te passen']=(int)($own['draft']??0)+(int)($own['rejected']??0);
+            }
+            if ($access->has(request(),'ema.approve')) {
+                $ema['Te beoordelen']=(clone $scope)->where('status','review')->where('applicant_id','!=',$actor)
+                    ->whereExists(fn($q)=>$q->selectRaw('1')->from('ema_reviewers as er')->whereColumn('er.request_id','ema_requests.id')
+                        ->whereColumn('er.revision','ema_requests.revision')->whereColumn('er.step','ema_requests.current_step')
+                        ->where('er.user_id',$actor)->where('er.status','pending'))->count();
+            }
+            if ($access->has(request(),'ema.plan')) $ema['In te plannen']=(clone $scope)->where('status','approved')->count();
+        }
+        return view('home', compact('lvs', 'bibliotheek', 'ema'));
     }
 }

@@ -50,7 +50,7 @@
             </div>
 
             <h2 class="portal-section-title">Toepassingen</h2>
-            <div class="portal-module-grid">
+            <div class="portal-module-grid portal-module-grid-active">
                 @if(app(\App\Services\LibraryAccess::class)->has(request(), 'lvs.dashboard.view'))
                 <a class="portal-module portal-module-active" href="{{ route('lvs.dashboard') }}">
                     <span class="portal-module-icon" aria-hidden="true">◎</span>
@@ -100,6 +100,25 @@
                     <span class="portal-module-footer">Bekijk de module <span aria-hidden="true">→</span></span>
                 </div>
 @endif
+                @if(Route::has('ema.index') && !session('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request()) && app(\App\Services\LibraryAccess::class)->has(request(),'ema.view'))
+                <a class="portal-module portal-module-active portal-module-ema" href="{{ route('ema.index') }}">
+                    <span class="portal-module-icon" aria-hidden="true">▦</span>
+                    <strong>EMA's</strong>
+                    <span>Extra-murosactiviteiten aanvragen, goedkeuren, inplannen en opvolgen.</span>
+                    @if(!empty($ema))
+                    <div class="portal-module-stats" aria-label="EMA-statistieken">
+                        @foreach($ema as $label=>$number)
+                        <div class="portal-module-stat"><span>{{ $label }}</span><strong>{{ number_format($number,0,',','.') }}</strong></div>
+                        @endforeach
+                    </div>
+                    @endif
+                    <span class="portal-module-footer">Open de toepassing <span aria-hidden="true">→</span></span>
+                </a>
+                @endif
+            </div>
+
+            <h2 class="portal-section-title portal-future-title">Binnenkort beschikbaar</h2>
+            <div class="portal-module-grid portal-module-grid-future">
                 <div class="portal-module portal-module-disabled" aria-disabled="true">
                     <span class="portal-module-icon" aria-hidden="true">▣</span><span class="portal-module-status">Binnenkort</span>
                     <strong>Aanvraag bestelling</strong>
@@ -110,14 +129,7 @@
                     <strong>EDBI-instrument</strong>
                     <span>Toekomstige module voor het EDBI-instrument.</span>
                 </div>
-                @if(Route::has('ema.index') && !session('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request()) && app(\App\Services\LibraryAccess::class)->has(request(),'ema.view'))
-                <a class="portal-module portal-module-active" href="{{ route('ema.index') }}">
-                    <span class="portal-module-icon" aria-hidden="true">▦</span>
-                    <strong>EMA's</strong>
-                    <span>Extra-murosactiviteiten aanvragen, goedkeuren, inplannen en opvolgen.</span>
-                    <span class="portal-module-footer">Open de toepassing <span aria-hidden="true">→</span></span>
-                </a>
-                @endif
+
                 <div class="portal-module portal-module-disabled" aria-disabled="true">
                     <span class="portal-module-icon" aria-hidden="true">⊕</span><span class="portal-module-status">Binnenkort</span>
                     <strong>Onboarding personeel</strong>
@@ -130,10 +142,6 @@
                 </div>
             </div>
 
-            <div class="portal-information">
-                <strong>Binnenkort beschikbaar</strong>
-                <span>Aanvraag bestelling, EDBI-instrument, Onboarding personeel en Nascholingen worden later toegevoegd.</span>
-            </div>
         </main>
     @endif
 @endsection

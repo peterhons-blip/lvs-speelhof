@@ -8,7 +8,7 @@
     <link rel="shortcut icon" type="image/svg+xml" href="{{ asset('atheneum-portaal-favicon.svg') }}?v=1">
     <link rel="apple-touch-icon" href="{{ asset('images/atheneum-portaal-icon.png') }}">
     <link rel="stylesheet" href="{{ asset('css/lvs.css') }}">
-    <link rel="stylesheet" href="{{ asset('css/portal.css') }}?v=54">
+    <link rel="stylesheet" href="{{ asset('css/portal.css') }}?v=55">
     <link rel="stylesheet" href="{{ asset('css/lvs-modern.css') }}?v=6">
 </head>
 <body class="portal-body">
@@ -57,6 +57,38 @@ $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccoun
                     <a href="{{ route('home') }}" class="portal-nav-link {{ (request()->routeIs('home') || (request()->routeIs('external.dashboard') && request('section','dashboard')==='dashboard')) ? 'is-current' : '' }}" @if(request()->routeIs('home')) aria-current="page" @endif>
                         <span class="portal-nav-icon" aria-hidden="true">⌂</span> Dashboard
                     </a>
+                    @if(Route::has('ema.index') && !$isExternal && !session('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request()) && app(\App\Services\LibraryAccess::class)->has(request(),'ema.view'))
+                    <div class="portal-nav-module">
+                        <a href="{{ route('ema.index') }}" class="portal-nav-link {{ request()->routeIs('ema.*')?'is-current':'' }}" @if(request()->routeIs('ema.*')) aria-expanded="true" @endif>
+                            <span class="portal-nav-icon" aria-hidden="true">▦</span> EMA's
+                        </a>
+                        @if(request()->routeIs('ema.*'))
+                        <nav class="portal-nav-submenu" aria-label="EMA-subnavigatie">
+                            <a class="portal-nav-subitem {{ request()->routeIs('ema.index','ema.show','ema.edit')?'is-active':'' }}" href="{{ route('ema.index') }}">Overzicht</a>
+                            @if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.create'))
+                            <a class="portal-nav-subitem {{ request()->routeIs('ema.create')?'is-active':'' }}" href="{{ route('ema.create') }}">Nieuwe EMA</a>
+                            <a class="portal-nav-subitem" href="{{ route('ema.index',['filter'=>'mine']) }}">Mijn aanvragen</a>
+                            @endif
+                            @if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.approve'))
+                            <a class="portal-nav-subitem" href="{{ route('ema.index',['filter'=>'review']) }}">Te beoordelen</a>
+                            @endif
+                            <a class="portal-nav-subitem {{ request()->routeIs('ema.calendar')?'is-active':'' }}" href="{{ route('ema.calendar') }}">Kalender</a>
+                            @if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.plan'))
+                            <a class="portal-nav-subitem" href="{{ route('ema.index',['filter'=>'approved']) }}">In te plannen</a>
+                            @endif
+                            @if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.settings.manage'))
+                            <a class="portal-nav-subitem {{ request()->routeIs('ema.settings*')?'is-active':'' }}" href="{{ route('ema.settings') }}">Workflow &amp; ontvangers</a>
+                            @endif
+                            @if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.templates.manage'))
+                            <a class="portal-nav-subitem {{ request()->routeIs('ema.templates*')?'is-active':'' }}" href="{{ route('ema.templates') }}">Berichtsjablonen</a>
+                            @endif
+                            @if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.notifications.manage'))
+                            <a class="portal-nav-subitem {{ request()->routeIs('ema.notifications*')?'is-active':'' }}" href="{{ route('ema.notifications') }}">Verzendhistoriek</a>
+                            @endif
+                        </nav>
+                        @endif
+                    </div>
+                    @endif
                     @if($isExternal)
                         @include('external.partials.navigation')
                     @elseif(app(\App\Services\LibraryAccess::class)->has(request(),'persoonlijke_bibliotheek.view'))
@@ -252,38 +284,6 @@ $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccoun
                             @foreach(\App\Http\Controllers\PortalLogsController::visibleSections(request(), app(\App\Services\LibraryAccess::class)) as $key=>$label)
                             <a href="{{ route('logs.show',['section'=>$key]) }}" class="portal-nav-subitem {{ request()->route('section') === $key ? 'is-active' : '' }}">{{ $label }}</a>
                             @endforeach
-                        </nav>
-                        @endif
-                    </div>
-                    @endif
-                    @if(Route::has('ema.index') && !$isExternal && !session('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request()) && app(\App\Services\LibraryAccess::class)->has(request(),'ema.view'))
-                    <div class="portal-nav-module">
-                        <a href="{{ route('ema.index') }}" class="portal-nav-link {{ request()->routeIs('ema.*')?'is-current':'' }}">
-                            <span class="portal-nav-icon" aria-hidden="true">▦</span> EMA's
-                        </a>
-                        @if(request()->routeIs('ema.*'))
-                        <nav class="portal-nav-submenu" aria-label="EMA-subnavigatie">
-                            <a class="portal-nav-subitem {{ request()->routeIs('ema.index','ema.show','ema.edit')?'is-active':'' }}" href="{{ route('ema.index') }}">Overzicht</a>
-                            @if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.create'))
-                            <a class="portal-nav-subitem {{ request()->routeIs('ema.create')?'is-active':'' }}" href="{{ route('ema.create') }}">Nieuwe EMA</a>
-                            <a class="portal-nav-subitem" href="{{ route('ema.index',['filter'=>'mine']) }}">Mijn aanvragen</a>
-                            @endif
-                            @if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.approve'))
-                            <a class="portal-nav-subitem" href="{{ route('ema.index',['filter'=>'review']) }}">Te beoordelen</a>
-                            @endif
-                            <a class="portal-nav-subitem {{ request()->routeIs('ema.calendar')?'is-active':'' }}" href="{{ route('ema.calendar') }}">Kalender</a>
-                            @if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.plan'))
-                            <a class="portal-nav-subitem" href="{{ route('ema.index',['filter'=>'approved']) }}">In te plannen</a>
-                            @endif
-                            @if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.settings.manage'))
-                            <a class="portal-nav-subitem {{ request()->routeIs('ema.settings*')?'is-active':'' }}" href="{{ route('ema.settings') }}">Workflow &amp; ontvangers</a>
-                            @endif
-                            @if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.templates.manage'))
-                            <a class="portal-nav-subitem {{ request()->routeIs('ema.templates*')?'is-active':'' }}" href="{{ route('ema.templates') }}">Berichtsjablonen</a>
-                            @endif
-                            @if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.notifications.manage'))
-                            <a class="portal-nav-subitem {{ request()->routeIs('ema.notifications*')?'is-active':'' }}" href="{{ route('ema.notifications') }}">Verzendhistoriek</a>
-                            @endif
                         </nav>
                         @endif
                     </div>

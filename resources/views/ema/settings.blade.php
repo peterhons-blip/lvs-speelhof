@@ -15,8 +15,12 @@ $recipients=is_array(old('recipient_rules'))?array_values(old('recipient_rules')
 @csrf
 <section class="library-form-card ema-card">
 <h2>Smartschool-verzending</h2>
-<label class="ema-checks"><input type="checkbox" name="enabled" value="1" @checked(old('enabled',$settings['enabled']?1:0))> Automatische Smartschool-berichten inschakelen</label>
-<p class="ema-help">Standaard uitgeschakeld. Aanvragen en beslissingen worden wel geregistreerd en berichten worden klaargezet. Na inschakeling worden nog actuele berichten door de scheduler verzonden.</p>
+<label class="ema-send-toggle" for="ema-enabled">
+<input type="checkbox" id="ema-enabled" name="enabled" value="1" @checked(old('enabled',$settings['enabled']?1:0))>
+<span class="ema-send-copy"><strong>Automatische Smartschool-berichten</strong><span>Verstuur actuele berichten automatisch zodra de instellingen zijn opgeslagen. Wanneer uitgeschakeld worden berichten alleen klaargezet.</span></span>
+<span class="ema-send-state" aria-hidden="true"><span class="ema-send-on">Ingeschakeld</span><span class="ema-send-off">Uitgeschakeld</span></span>
+</label>
+<p class="ema-send-hint">Opgeslagen status: <strong>{{ $settings['enabled']?'Ingeschakeld':'Uitgeschakeld' }}</strong>. Klik onderaan op Instellingen opslaan om de wijziging toe te passen.</p>
 </section>
 <section class="library-form-card ema-card ema-settings-section" id="ema-steps"><h2>1. Goedkeuringsstappen</h2><p class="ema-help">Voeg stappen toe, verwijder ze of verander hun volgorde. Maximaal acht. Pas na wijziging ook de stapnummers van de verantwoordelijkenregels aan.</p>
 <div id="ema-step-list" data-ema-list>
