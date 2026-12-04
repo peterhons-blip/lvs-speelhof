@@ -8,16 +8,22 @@
 @endif
 <section class="library-form-card">
 <h2>Nieuwe accountgegevens</h2>
-<p>Deze accountplaats is gecontroleerd en vrij. De registratie via de webservice is nog niet vrijgegeven. Maak het account voorlopig aan via Smartschool zelf; er wordt vanuit dit scherm niets opgeslagen of verstuurd.</p>
-<fieldset disabled style="border:0;padding:0;margin:0">
+@php
+$testEnabled=\App\Http\Controllers\CoAccountController::testSlotAllowed($student,$account) && app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator';
+@endphp
+<p>{{ $testEnabled?'Testregistratie: de velden worden afzonderlijk opgeslagen en gecontroleerd. Bij een fout kunnen deelwijzigingen achterblijven.':'Registratie is uitsluitend beschikbaar voor de ingestelde testaccountplaats.' }}</p>
+<form method="post" action="{{ route('beheer.coaccounts.store',[$student->id,$account]) }}">
+@csrf
+<fieldset @disabled(!$testEnabled) style="border:0;padding:0;margin:0">
 <div class="library-form-grid">
-<div class="library-field"><label for="firstname">Voornaam</label><input id="firstname" maxlength="100"></div>
-<div class="library-field"><label for="lastname">Achternaam</label><input id="lastname" maxlength="100"></div>
-<div class="library-field"><label for="relation">Relatie</label><select id="relation"><option>Ouder / voogd</option><option>Vader</option><option>Moeder</option><option>Andere</option></select></div>
-<div class="library-field"><label for="email">E-mailadres</label><input id="email" type="email" maxlength="254"></div>
+<div class="library-field"><label for="firstname">Voornaam</label><input id="firstname" name="firstname" required maxlength="100"></div>
+<div class="library-field"><label for="lastname">Achternaam</label><input id="lastname" name="lastname" required maxlength="100"></div>
+<p>Relatie voorlopig instellen in Smartschool (schrijfwaarde nog niet bevestigd).</p>
+<div class="library-field"><label for="email">E-mailadres</label><input id="email" name="email" type="email" maxlength="254"></div>
 </div>
-<button type="button" class="library-button library-button-primary" disabled>Co-account aanmaken (nog niet vrijgegeven)</button>
-</fieldset>
+<p><label><input type="checkbox" name="confirm" value="1" required> Ik bevestig de vrije testaccountplaats en de contactafspraken.</label></p>
+<button type="submit" class="library-button library-button-primary">Test-co-account aanmaken</button>
+</fieldset></form>
 </section>
 </main>
 @endsection

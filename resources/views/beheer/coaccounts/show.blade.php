@@ -36,7 +36,7 @@ $empty=array_filter($accounts,fn($a)=>\App\Http\Controllers\CoAccountController:
 $visible=array_filter($accounts,fn($a)=>!\App\Http\Controllers\CoAccountController::isEmptySlot($a));
 @endphp
 <div class="ca-summary"><div><strong>{{ count($active) }}/6</strong><small>Actieve co-accounts</small></div><div><strong>{{ count(array_filter($active,fn($a)=>$a['verified'])) }}</strong><small>Geverifieerde e-mails</small></div><div><strong>{{ count(array_filter($active,fn($a)=>!$a['email'])) }}</strong><small>Ontbrekende e-mails</small></div></div>
-<p class="ca-note">Actuele gegevens uit Smartschool · Wachtwoordreset en e-mailwijziging nog niet vrijgegeven.
+<p class="ca-note">Actuele gegevens uit Smartschool · Schrijfacties uitsluitend beschikbaar in ingestelde ICT-testmodus.
 @if(app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.templates.manage'))
 <a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.template') }}">E-mailsjabloon beheren</a>
 @endif
@@ -51,11 +51,36 @@ $visible=array_filter($accounts,fn($a)=>!\App\Http\Controllers\CoAccountControll
 <div class="ca-group"><h3>Beveiliging</h3><dl><dt>Authenticator-app</dt><dd>{{ $account['authenticator']?'Ingesteld':'Niet gemeld' }}</dd><dt>YubiKey</dt><dd>{{ $account['yubikey']?'Ingesteld':'Niet gemeld' }}</dd></dl></div>
 </div>
 <div class="ca-actions">
-@if($canSend && !$adult && $account['status']==='actief' && $account['verified'] && filter_var($account['email'],FILTER_VALIDATE_EMAIL))
+@if(!$adult && $account['status']==='actief' && !$account['last_login'] && \App\Http\Controllers\CoAccountController::testSlotAllowed($student,$account['number']) && app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
+<details><summary>E-mailadres wijzigen (test)</summary>
+<form method="post" action="{{ route('beheer.coaccounts.email',[$student->id,$account['number']]) }}">
+@csrf
+<div class="library-field"><label>E-mailadres <input type="email" name="email" value="{{ $account['email'] }}" required maxlength="254"></label></div>
+<label><input type="checkbox" name="confirm" value="1" required> Ik bevestig het juiste testaccount en adres.</label>
+<button class="library-button library-button-primary">Opslaan in Smartschool</button>
+</form>
+</details>
+<details><summary>Wachtwoord resetten (test)</summary>
+<form method="post" action="{{ route('beheer.coaccounts.reset',[$student->id,$account['number']]) }}">
+@csrf
+<p>Het oude wachtwoord wordt ongeldig. Gebruik de officiële wachtwoordherstelfunctie voor toegang.</p>
+<label><input type="checkbox" name="confirm" value="1" required> Ik bevestig dit testaccount.</label>
+<p><label><input type="checkbox" name="notify" value="1"> Herstelinstructies mailen na reset</label></p>
+@if(app(\App\Services\LibraryAccess::class)->username(request())==='peter.hons')
+<p><label><input type="checkbox" name="cc_ict" value="1"> CC naar ICT (enkel herstelinstructies)</label></p>
+@endif
+<button class="library-button library-button-primary">Wachtwoord resetten</button>
+</form>
+</details>
+@endif
+@if($canSend && !$adult && $account['status']==='actief' && filter_var($account['email'],FILTER_VALIDATE_EMAIL))
 <details><summary>Herstelinstructies mailen</summary>
 <form method="post" action="{{ route('beheer.coaccounts.recovery',[$student->id,$account['number']]) }}" style="margin-top:12px">
 @csrf
 <p>Verstuur instructies naar <strong>{{ $account['email'] }}</strong>. Er wordt geen wachtwoord gewijzigd of meegestuurd.</p>
+@if(!$account['verified'])
+<p class="ca-warn">E-mailadres niet geverifieerd. Controleer het adres voor verzending.</p>
+@endif
 <label><input type="checkbox" name="confirm" value="1" required> Ik heb de ontvanger en de contactafspraken gecontroleerd en mag deze persoon contacteren.</label>
 @if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && app(\App\Services\LibraryAccess::class)->username(request())==='peter.hons')
 <p><label><input type="checkbox" name="cc_ict" value="1"> CC naar peter.hons@atheneumsinttruiden.be (testkopie zonder wachtwoord)</label></p>
@@ -64,7 +89,7 @@ $visible=array_filter($accounts,fn($a)=>!\App\Http\Controllers\CoAccountControll
 </form>
 </details>
 @elseif($canSend)
-<span class="library-help"><span class="ca-blocked">Herstelmail geblokkeerd:</span> {{ $adult?'meerderjarig of leeftijd onbekend':($account['status']!=='actief'?'account niet actief':'e-mailadres ontbreekt of is niet geverifieerd') }}.</span>
+<span class="library-help"><span class="ca-blocked">Herstelmail geblokkeerd:</span> {{ $adult?'meerderjarig of leeftijd onbekend':($account['status']!=='actief'?'account niet actief':'geen geldig e-mailadres ingevuld') }}.</span>
 @endif
 </div>
 </section>
@@ -88,11 +113,11 @@ $visible=array_filter($accounts,fn($a)=>!\App\Http\Controllers\CoAccountControll
 </div>
 @endif
 @if($canHistory)
-<section class="library-form-card ca-history"><h2>Historiek herstelinstructies</h2><p class="library-help">Laatste 30 verzendpogingen. Dit is geen bewijs van aflevering of een wachtwoordreset.</p><div class="library-table-wrap"><table class="library-table"><thead><tr><th>Datum</th><th>Co-account</th><th>Uitgevoerd door</th><th>Status</th></tr></thead><tbody>
+<section class="library-form-card ca-history"><h2>Historiek co-accountbeheer</h2><p class="library-help">Laatste 30 acties. Een bevestigde verzending is geen bewijs van aflevering.</p><div class="library-table-wrap"><table class="library-table"><thead><tr><th>Datum</th><th>Co-account</th><th>Uitgevoerd door</th><th>Actie</th><th>Status</th></tr></thead><tbody>
 @forelse($history as $item)
-<tr><td>{{ $item->created_at }}</td><td>{{ $item->coaccount }}</td><td>{{ $item->sender }}</td><td>{{ ['sent'=>'Verstuurd','failed'=>'Niet bevestigd','pending'=>'In behandeling / onbekend'][$item->status]??$item->status }}</td></tr>
+<tr><td>{{ $item->created_at }}</td><td>{{ $item->coaccount }}</td><td>{{ $item->sender }}</td><td>{{ $item->channel==='email'?'Herstelinstructies':(['create'=>'Aanmaken','email'=>'E-mail wijzigen','reset'=>'Wachtwoordreset'][$item->subject]??'Beheer') }}</td><td>{{ ['sent'=>$item->channel==='email'?'Verstuurd':'Bevestigd','failed'=>'Niet bevestigd','pending'=>'In behandeling / onbekend'][$item->status]??$item->status }}</td></tr>
 @empty
-<tr><td colspan="4">Nog geen herstelmails geregistreerd.</td></tr>
+<tr><td colspan="5">Nog geen acties geregistreerd.</td></tr>
 @endforelse
 </tbody></table></div></section>
 @endif

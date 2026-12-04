@@ -95,6 +95,24 @@ class SmartschoolSoap
      * Zet co-accounts 1..6 op 'niet actief'
      * (logt fouten maar stopt de flow niet)
      */
+    /** Experimental co-account writes. Only explicit slot numbers, never the main account. */
+    public function writeCoAccountField(string $username,int $slot,string $field,string $value): void
+    {
+        if($slot<1 || $slot>6 || !in_array($field,['voornaam','naam','email','status'],true)) throw new \InvalidArgumentException('Invalid co-account field');
+        $this->assertCoAccountWriteResult($this->client->saveUserParameter($this->accesscode,$username,$field.'_coaccount'.$slot,$value));
+    }
+
+    public function resetCoAccountPassword(string $username,int $slot,string $password): void
+    {
+        if($slot<1 || $slot>6) throw new \InvalidArgumentException('Invalid co-account slot');
+        $this->assertCoAccountWriteResult($this->client->savePassword($this->accesscode,$username,$password,$slot,1));
+    }
+
+    private function assertCoAccountWriteResult(mixed $result): void
+    {
+        if($result!==0 && $result!=='0') throw new \RuntimeException('Smartschool write not confirmed');
+    }
+
     public function disableCoAccounts(string $userIdentifier): void
     {
         $failures = [];

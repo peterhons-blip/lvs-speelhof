@@ -54,7 +54,7 @@ class CoAccountController extends Controller
         $canHistory=$access->has($request,'beheer.coaccounts.history.view');
         $history=[];
         if($canHistory && \Illuminate\Support\Facades\Schema::hasTable('portal_sent_items')){
-            $history=DB::table('portal_sent_items')->where('source','Co-account herstel '.$student->id)->orderByDesc('id')->limit(30)->get(['created_at','coaccount','status','sender']);
+            $history=DB::table('portal_sent_items')->whereIn('source',['Co-account herstel '.$student->id,'Co-account beheer '.$student->id])->orderByDesc('id')->limit(30)->get(['created_at','coaccount','status','sender','subject','channel']);
         }
         return response()->view('beheer.coaccounts.show',compact('student','accounts','error','adult','contactWarning','canSend','canHistory','history'))->header('Cache-Control','private, no-store');
     }
@@ -102,6 +102,86 @@ class CoAccountController extends Controller
         return [self::extractAccounts($details),$adult,$contactWarning];
     }
 
+    private function withPlatform(string $body): string
+    {
+        $url='https://atheneumsinttruiden.smartschool.be/';
+        if(!str_contains($body,$url)) $body.="\n\nSmartschool via de browser: ".$url;
+        if(!str_contains($body,'Platform: atheneumsinttruiden.smartschool.be')) $body.="\nSmartschool-app — Platform: atheneumsinttruiden.smartschool.be";
+        return $body;
+    }
+
+    public static function testSlotAllowed(object $student,int $slot): bool
+    {
+        $configured=trim((string)config('services.smartschool.coaccount_test_student',''));
+        return $configured!=='' && $configured===$student->gebruikersnaam && $slot>=1 && $slot<=6 && $slot===(int)config('services.smartschool.coaccount_test_slot',3);
+    }
+
+    private function writeAction(Request $request,LibraryAccess $access,int $student,int $account,string $action)
+    {
+        $this->authorizeStaff($request,$access);
+        $access->requirePermission($request,match($action){'create'=>'beheer.coaccounts.create','email'=>'beheer.coaccounts.email.edit','reset'=>'beheer.coaccounts.password.reset'});
+        abort_unless($access->role($request)==='ict_coordinator',403);
+        $student=$this->students()->where('leerlingen.id',$student)->first();
+        abort_unless($student && self::testSlotAllowed($student,$account),403);
+        $rules=['confirm'=>'accepted'];
+        if($action==='create') $rules+=['firstname'=>'required|string|max:100','lastname'=>'required|string|max:100','email'=>'nullable|email:rfc|max:254'];
+        if($action==='email') $rules+=['email'=>'required|email:rfc|max:254'];
+        if($action==='reset') $rules+=['notify'=>'nullable|in:1','cc_ict'=>'nullable|in:1'];
+        $data=$request->validate($rules);
+        abort_if($request->boolean('cc_ict') && $access->username($request)!=='peter.hons',403);
+        $redirect=fn()=>redirect()->route('beheer.coaccounts.show',$student->id);
+        if(!\Illuminate\Support\Facades\Schema::hasTable('portal_sent_items')) return $redirect()->withErrors(['action'=>'Historiek ontbreekt; geen actie uitgevoerd.']);
+        $lock=\Illuminate\Support\Facades\Cache::lock('coaccount-write:'.$student->id.':'.$account,180);
+        if(!$lock->get()) return $redirect()->withErrors(['action'=>'Er loopt al een wijziging.']);
+        $id=null;
+        try {
+            [$accounts,$adult,$warning]=$this->readAccounts($student);
+            $target=$accounts[$account-1];
+            if($adult || ($action==='create'?!self::isEmptySlot($target):($target['status']!=='actief' || $target['last_login']!==''))) return $redirect()->withErrors(['action'=>'Test beperkt tot een vrije of actieve, nog nooit gebruikte accountplaats van een minderjarige.']);
+            $source='Co-account beheer '.$student->id;
+            $id=DB::table('portal_sent_items')->insertGetId(['channel'=>'smartschool','source'=>$source,'sender'=>$access->username($request),'recipient'=>$student->gebruikersnaam,'recipient_type'=>'coaccount','subject'=>$action,'coaccount'=>$account,'status'=>'pending','created_at'=>now()]);
+            $soap=app(SmartschoolSoap::class);
+            $username=$student->gebruikersnaam;
+            if($action==='create'){
+                $soap->writeCoAccountField($username,$account,'voornaam',$data['firstname']);
+                $soap->writeCoAccountField($username,$account,'naam',$data['lastname']);
+                if(!empty($data['email'])) $soap->writeCoAccountField($username,$account,'email',$data['email']);
+                [$check]=$this->readAccounts($student);
+                $row=$check[$account-1];
+                if($row['name']!==trim($data['firstname'].' '.$data['lastname']) || $row['email']!==($data['email']??'') || $row['status']!=='niet actief') throw new \RuntimeException('Readback mismatch');
+                // Activate only after a strong password is installed. No password is persisted or emailed.
+                $password=\Illuminate\Support\Str::password(24);
+                $soap->resetCoAccountPassword($username,$account,$password);
+                unset($password);
+                $soap->writeCoAccountField($username,$account,'status','actief');
+                [$check]=$this->readAccounts($student);
+                if($check[$account-1]['status']!=='actief') throw new \RuntimeException('Activation not confirmed');
+            } elseif($action==='email'){
+                $soap->writeCoAccountField($username,$account,'email',$data['email']);
+                [$check]=$this->readAccounts($student);
+                if($check[$account-1]['email']!==$data['email']) throw new \RuntimeException('Readback mismatch');
+            } else {
+                if($request->boolean('notify') && (!filter_var($target['email'],FILTER_VALIDATE_EMAIL) || !$access->has($request,'beheer.coaccounts.recovery.send'))) return $redirect()->withErrors(['action'=>'Geen geldig adres of verzendrecht. Reset niet uitgevoerd.']);
+                $password=\Illuminate\Support\Str::password(24);
+                $soap->resetCoAccountPassword($username,$account,$password);
+                unset($password);
+            }
+            DB::table('portal_sent_items')->where('id',$id)->update(['status'=>'sent']);
+        } catch(\Throwable){
+            if($id!==null) DB::table('portal_sent_items')->where('id',$id)->update(['status'=>'failed']);
+            return $redirect()->withErrors(['action'=>'Smartschool-wijziging niet volledig bevestigd. Er kunnen deelwijzigingen zijn uitgevoerd. Controleer Smartschool; niet blind opnieuw proberen.']);
+        } finally { $lock->release(); }
+        if($action==='reset' && $request->boolean('notify')){
+            // Reuse the independently authorized instruction flow; never include temporary credentials.
+            return $this->sendRecovery($request,$access,$student->id,$account);
+        }
+        return $redirect()->with('success',match($action){'create'=>'Test-co-account aangemaakt. Gebruik de officiële wachtwoordherstelfunctie voor toegang.','email'=>'E-mailadres bijgewerkt en gecontroleerd in Smartschool.','reset'=>'Wachtwoordreset door Smartschool bevestigd. Gebruik de officiële wachtwoordherstelfunctie voor toegang.'});
+    }
+
+    public function store(Request $request,LibraryAccess $access,int $student,int $account){return $this->writeAction($request,$access,$student,$account,'create');}
+    public function updateEmail(Request $request,LibraryAccess $access,int $student,int $account){return $this->writeAction($request,$access,$student,$account,'email');}
+    public function resetPassword(Request $request,LibraryAccess $access,int $student,int $account){return $this->writeAction($request,$access,$student,$account,'reset');}
+
     private function recoveryTemplate(): array
     {
         $default=['subject'=>'Smartschool – wachtwoord herstellen','body'=>"Beste ouder of voogd,\n\nJe kan je Smartschool-wachtwoord herstellen via de aanmeldpagina van onze school. Kies daar ‘Wachtwoord vergeten?’, volg de instructies voor jouw co-account en gebruik je geregistreerde e-mailadres.\n\nLukt dit niet, neem dan contact op met het schoolsecretariaat. Deel je wachtwoord nooit via e-mail.\n\nMet vriendelijke groeten\nGO! Atheneum Sint-Truiden"];
@@ -116,6 +196,7 @@ class CoAccountController extends Controller
         $this->authorizeStaff($request,$access);
         $access->requirePermission($request,'beheer.coaccounts.templates.manage');
         $template=$this->recoveryTemplate();
+        $template['body']=$this->withPlatform($template['body']);
         return response()->view('beheer.coaccounts.template',compact('template'))->header('Cache-Control','private, no-store');
     }
 
@@ -146,13 +227,13 @@ class CoAccountController extends Controller
             return back()->withErrors(['recovery'=>'Smartschoolgegevens konden niet gecontroleerd worden. Geen e-mail verstuurd.']);
         }
         $target=$accounts[$account-1];
-        if($adult || $target['status']!=='actief' || !$target['verified'] || !filter_var($target['email'],FILTER_VALIDATE_EMAIL)){
-            return back()->withErrors(['recovery'=>'Verzending geblokkeerd: controleer leeftijd, contactafspraken, accountstatus en e-mailverificatie in Smartschool.']);
+        if($adult || $target['status']!=='actief' || !filter_var($target['email'],FILTER_VALIDATE_EMAIL)){
+            return back()->withErrors(['recovery'=>'Verzending geblokkeerd: controleer leeftijd, accountstatus en geldig e-mailadres in Smartschool.']);
         }
         $source='Co-account herstel '.$student->id;
         $template=$this->recoveryTemplate();
         $subject=$template['subject'];
-        $body=$template['body'];
+        $body=$this->withPlatform($template['body']);
         // Never send a password, token, or sensitive dossier information.
         if(!\Illuminate\Support\Facades\Schema::hasTable('portal_sent_items')) return back()->withErrors(['recovery'=>'Verzendhistoriek niet beschikbaar. Geen e-mail verstuurd.']);
         $lock=\Illuminate\Support\Facades\Cache::lock('coaccount-recovery:'.$student->id.':'.$account,60);
