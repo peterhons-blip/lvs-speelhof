@@ -151,7 +151,7 @@ class CoAccountController extends Controller
                 $row=$check[$account-1];
                 if($row['name']!==trim($data['firstname'].' '.$data['lastname']) || $row['email']!==($data['email']??'') || $row['status']!=='niet actief') throw new \RuntimeException('Readback mismatch');
                 // Activate only after a strong password is installed. No password is persisted or emailed.
-                $password=\Illuminate\Support\Str::password(24);
+                $password=\Illuminate\Support\Str::password(12, true, true, false, false);
                 $soap->resetCoAccountPassword($username,$account,$password);
                 unset($password);
                 $soap->writeCoAccountField($username,$account,'status','actief');
@@ -162,7 +162,7 @@ class CoAccountController extends Controller
                 [$check]=$this->readAccounts($student);
                 if($check[$account-1]['email']!==$data['email']) throw new \RuntimeException('Readback mismatch');
             } else {
-                $password=\Illuminate\Support\Str::password(24);
+                $password=\Illuminate\Support\Str::password(12, true, true, false, false);
                 $soap->resetCoAccountPassword($username,$account,$password);
                 $resetConfirmed=true;
             }
@@ -237,7 +237,7 @@ class CoAccountController extends Controller
 
     public static function validResetTemplate(string $body): bool
     {
-        return str_contains($body,'{gebruikersnaam}') && str_contains($body,'{coaccount}') && str_contains($body,'{wachtwoord}');
+        return str_contains($body,'{gebruikersnaam}') && str_contains($body,'{wachtwoord}');
     }
 
     public function template(Request $request, LibraryAccess $access)
@@ -258,7 +258,7 @@ class CoAccountController extends Controller
         $access->requirePermission($request,'beheer.coaccounts.templates.manage');
         $data=$request->validate(['subject'=>'required|string|max:150|not_regex:/[\r\n]/','body'=>'required|string|max:5000']);
         $kind=$request->validate(['kind'=>'required|in:recovery,reset'])['kind'];
-        if($kind==='reset' && !self::validResetTemplate($data['body'])) return back()->withInput()->withErrors(['body'=>'Het resetsjabloon moet {gebruikersnaam}, {coaccount} en {wachtwoord} bevatten.']);
+        if($kind==='reset' && !self::validResetTemplate($data['body'])) return back()->withInput()->withErrors(['body'=>'Het resetsjabloon moet {gebruikersnaam} en {wachtwoord} bevatten.']);
         $path=storage_path('app/private/coaccount-'.$kind.'-template.json');
         \Illuminate\Support\Facades\File::ensureDirectoryExists(dirname($path));
         \Illuminate\Support\Facades\File::replace($path,json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));

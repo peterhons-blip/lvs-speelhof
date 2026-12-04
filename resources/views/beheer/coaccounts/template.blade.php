@@ -23,7 +23,7 @@
 <div class="library-field"><label for="{{ $kind }}-subject">Onderwerp</label><input id="{{ $kind }}-subject" name="subject" required maxlength="150" value="{{ old('kind')===$kind?old('subject',$templates[$kind]['subject']):$templates[$kind]['subject'] }}"></div>
 <div class="library-field"><label for="{{ $kind }}-body">Berichttekst</label><textarea id="{{ $kind }}-body" name="body" rows="14" maxlength="5000" required>{{ old('kind')===$kind?old('body',$templates[$kind]['body']):$templates[$kind]['body'] }}</textarea></div>
 @if($kind==='reset')
-<p class="library-help">Verplicht: <code>{gebruikersnaam}</code>, <code>{coaccount}</code>, <code>{wachtwoord}</code>. Optioneel: <code>{voornaam}</code>, <code>{leerling}</code>. Gebruik geen wachtwoord in het onderwerp.</p>
+<p class="library-help">Verplicht: <code>{gebruikersnaam}</code>, <code>{wachtwoord}</code>. Optioneel: <code>{voornaam}</code>, <code>{leerling}</code>, <code>{coaccount}</code>. Gebruik geen wachtwoord in het onderwerp.</p>
 @endif
 <button class="library-button library-button-primary" type="submit">Sjabloon opslaan</button>
 </form>
