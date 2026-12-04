@@ -1,0 +1,4 @@
+<section class="library-form-card ema-card ema-settings-section" id="ema-groups"><h2>Vakken &amp; vakgroepen</h2>
+<div class="ema-field"><label for="ema-groups-text">Vakgroepindeling</label><textarea id="ema-groups-text" name="groups" rows="6" maxlength="12000" placeholder="Techniek|Elektriciteit;Mechanica&#10;Talen|Nederlands;Frans;Engels">{{ old('groups',$groupsText) }}</textarea><p class="ema-help">Eén vakgroep per regel. Noteer de naam, een verticaal streepje en de vaknamen gescheiden door puntkomma’s. Gebruik de benamingen uit Smartschool. De voorbeelden zijn geen vooraf ingestelde vakgroepen.</p></div>
+@if(count($allSubjects))<details style="margin-top:12px"><summary>Beschikbare vaknamen uit de huidige klaskoppelingen ({{ count($allSubjects) }})</summary><p class="ema-help">{{ implode(' · ',$allSubjects) }}</p></details>@endif
+</section>

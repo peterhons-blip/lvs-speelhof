@@ -1,7 +1,11 @@
 <div class="ema-rule" data-ema-row>
 @php $prefix=$kind.'['.$index.']'; @endphp
 @if($kind==='approval_rules')
-<div class="ema-field"><label>Stapnummer</label><input type="number" min="1" max="8" name="{{ $prefix }}[step]" required value="{{ $rule['step']??1 }}"></div>
+<div class="ema-field"><label>Goedkeuringsstap</label><select name="{{ $prefix }}[step]" required>
+@foreach($settings['steps'] as $stepIndex=>$approvalStep)
+<option value="{{ $stepIndex+1 }}" @selected((int)($rule['step']??1)===$stepIndex+1)>{{ $stepIndex+1 }}. {{ $approvalStep['name'] }}</option>
+@endforeach
+</select></div>
 @else
 <div class="ema-field"><label>Gebeurtenis</label><select name="{{ $prefix }}[event]">@foreach(\App\Services\EmaWorkflow::EVENTS as $event=>$label)<option value="{{ $event }}" @selected(($rule['event']??'approved')===$event)>{{ $label }}</option>@endforeach</select></div>
 @endif

@@ -12,6 +12,15 @@ use Illuminate\Validation\ValidationException;
 
 class EmaSettingsController extends Controller
 {
+    private const TABS = [
+        'numbering'=>'EMA-nummering',
+        'steps'=>'Goedkeuringsstappen',
+        'groups'=>'Vakgroepen',
+        'approvals'=>'Verantwoordelijken',
+        'recipients'=>'Ontvangers',
+        'smartschool'=>'Smartschool-verzending',
+    ];
+
     public function __construct(private EmaWorkflow $ema,private LibraryAccess $access) {}
 
     private function actor(Request $request,string $permission): int
@@ -34,13 +43,28 @@ class EmaSettingsController extends Controller
         });
     }
 
+    private function fingerprint(array $config): string
+    {
+        return hash('sha256',EmaWorkflow::encode(array_intersect_key($config,array_flip(['steps','groups','approval_rules','recipient_rules','enabled']))));
+    }
+
     public function index(Request $request)
     {
         $actor=$this->actor($request,'ema.settings.manage');
-        $settings=$this->ema->settings();$choices=$this->ema->choices($actor);
-        $numbering=EmaNumbering::overview();$currentYear=ClassStaffLinks::year();
-        $groupsText=collect($settings['groups'])->map(fn($subjects,$group)=>$group.'|'.implode(';',$subjects))->implode("\n");
-        return response()->view('ema.settings',array_merge($choices,compact('settings','groupsText','numbering','currentYear')))->header('Cache-Control','private, no-store');
+        $tab=$request->query('tab','numbering');
+        abort_unless(is_string($tab) && isset(self::TABS[$tab]),404);
+        $settings=$this->ema->settings();
+        $tabs=self::TABS;
+        $version=$this->fingerprint($settings);
+        $data=compact('tab','tabs','settings','version');
+        if ($tab==='numbering') {
+            $data['numbering']=EmaNumbering::overview();
+            $data['currentYear']=ClassStaffLinks::year();
+        } elseif (in_array($tab,['groups','approvals','recipients'],true)) {
+            $data=array_merge($data,$this->ema->choices($actor));
+            if ($tab==='groups') $data['groupsText']=collect($settings['groups'])->map(fn($subjects,$group)=>$group.'|'.implode(';',$subjects))->implode("\n");
+        }
+        return response()->view('ema.settings',$data)->header('Cache-Control','private, no-store');
     }
 
     public function saveNumbering(Request $request)
@@ -48,7 +72,7 @@ class EmaSettingsController extends Controller
         $actor=$this->actor($request,'ema.settings.manage');
         $data=$request->validate(['number_year'=>'required|string|max:9','number_category'=>'required|in:'.implode(',',array_keys(EmaNumbering::CATEGORIES)),'next_number'=>'required|integer|min:1|max:'.EmaNumbering::MAX]);
         EmaNumbering::setNext($data['number_year'],$data['number_category'],(int)$data['next_number'],$actor);
-        return redirect()->route('ema.settings')->with('success','Volgende nummer voor '.EmaNumbering::CATEGORIES[$data['number_category']].' ('.$data['number_year'].'): '.EmaNumbering::format((int)$data['next_number']).'. Bestaande nummers blijven behouden.');
+        return redirect()->route('ema.settings',['tab'=>'numbering'])->with('success','Volgende nummer voor '.EmaNumbering::CATEGORIES[$data['number_category']].' ('.$data['number_year'].'): '.EmaNumbering::format((int)$data['next_number']).'. Bestaande nummers blijven behouden.');
     }
 
     private function rules(array $rows,string $kind,array $steps,array $groups): array
@@ -68,13 +92,10 @@ class EmaSettingsController extends Controller
         return $result;
     }
 
-    public function update(Request $request)
+    private function parseGroups(?string $text): array
     {
-        $actor=$this->actor($request,'ema.settings.manage');
-        $validation=['enabled'=>'nullable|in:1','steps'=>'required|array|min:1|max:8','steps.*.name'=>'required|string|max:100','steps.*.mode'=>'required|in:any,all','groups'=>'nullable|string|max:12000','approval_rules'=>'nullable|array|max:50','recipient_rules'=>'nullable|array|max:50','approval_rules.*.step'=>'required|integer|min:1|max:8','recipient_rules.*.event'=>'required|in:'.implode(',',array_keys(EmaWorkflow::EVENTS))];
-        foreach (['approval_rules','recipient_rules'] as $key) $validation+=[$key.'.*.ema_category'=>'nullable|in:in,out,school',$key.'.*.subject'=>'nullable|string|max:150',$key.'.*.group'=>'nullable|string|max:100',$key.'.*.class_id'=>'nullable|integer|min:0',$key.'.*.transport'=>'nullable|in:'.implode(',',array_keys(EmaWorkflow::TRANSPORT)),$key.'.*.target'=>'required|in:'.($key==='approval_rules'?'user,role':implode(',',array_keys(EmaWorkflow::TARGETS))),$key.'.*.value'=>'nullable|string|max:100'];
-        $data=$request->validate($validation);$steps=array_values($data['steps']);$groups=[];$seen=[];
-        foreach (preg_split('/\R/u',$data['groups']??'') as $line) {
+        $groups=[];$seen=[];
+        foreach (preg_split('/\R/u',$text??'') as $line) {
             if (trim($line)==='') continue;
             $parts=explode('|',$line,2);
             $group=trim($parts[0]);$subjects=array_values(array_filter(array_map('trim',explode(';',$parts[1]??''))));
@@ -86,12 +107,91 @@ class EmaSettingsController extends Controller
             }
             $groups[$group]=$subjects;
         }
-        $approvals=$this->rules($data['approval_rules']??[],'approval_rules',$steps,$groups);
-        $recipients=$this->rules($data['recipient_rules']??[],'recipient_rules',$steps,$groups);
-        $enabled=$request->boolean('enabled');
-        if ($enabled) foreach ($steps as $i=>$step) if (!collect($approvals)->contains(fn($rule)=>$rule['step']===$i+1)) throw ValidationException::withMessages(['approval_rules'=>'Stel voor iedere goedkeuringsstap minstens één regel in voordat je verzending activeert.']);
-        $this->save($actor,fn($config)=>array_replace($config,['enabled'=>$enabled,'steps'=>$steps,'approval_rules'=>$approvals,'recipient_rules'=>$recipients,'groups'=>$groups]));
-        return back()->with('success','EMA-instellingen opgeslagen. Lopende goedkeuringsketens blijven ongewijzigd.');
+        return $groups;
+    }
+
+    private function ruleValidation(string $key): array
+    {
+        return [
+            $key=>'nullable|array|max:50',
+            $key.'.*.ema_category'=>'nullable|in:in,out,school',
+            $key.'.*.subject'=>'nullable|string|max:150',
+            $key.'.*.group'=>'nullable|string|max:100',
+            $key.'.*.class_id'=>'nullable|integer|min:0',
+            $key.'.*.transport'=>'nullable|in:'.implode(',',array_keys(EmaWorkflow::TRANSPORT)),
+            $key.'.*.target'=>'required|in:'.($key==='approval_rules'?'user,role':implode(',',array_keys(EmaWorkflow::TARGETS))),
+            $key.'.*.value'=>'nullable|string|max:100',
+        ]+($key==='approval_rules'
+            ?[$key.'.*.step'=>'required|integer|min:1|max:8']
+            :[$key.'.*.event'=>'required|in:'.implode(',',array_keys(EmaWorkflow::EVENTS))]);
+    }
+
+    private function updateSteps(array $config,array $rows): array
+    {
+        $steps=[];$mapping=[];
+        foreach (array_values($rows) as $index=>$row) {
+            $old=(int)($row['original_step']??0);
+            if ($old!==0) {
+                if ($old>count($config['steps']) || isset($mapping[$old])) throw ValidationException::withMessages(['steps'=>'De stapnummers zijn gewijzigd. Open de pagina opnieuw.']);
+                $mapping[$old]=$index+1;
+            }
+            $steps[]=['name'=>$row['name'],'mode'=>$row['mode']];
+        }
+        // The stored step numbers are the identity in the settings currently being edited.
+        // Remap only future routing rules; requests already submitted keep their snapshot.
+        $approvals=$config['approval_rules'];
+        foreach ($approvals as &$rule) {
+            $old=(int)$rule['step'];
+            if (!isset($mapping[$old])) throw ValidationException::withMessages(['steps'=>'Verwijder eerst de gekoppelde regels onder Verantwoordelijken voordat je stap '.$old.' verwijdert.']);
+            $rule['step']=$mapping[$old];
+        }
+        unset($rule);
+        return array_replace($config,['steps'=>$steps,'approval_rules'=>$approvals]);
+    }
+
+    public function update(Request $request)
+    {
+        $actor=$this->actor($request,'ema.settings.manage');
+        $head=$request->validate(['section'=>'required|in:steps,groups,approvals,recipients,smartschool','version'=>'required|string|size:64']);
+        $tab=$head['section'];
+        $validation=match($tab) {
+            'steps'=>['steps'=>'required|array|min:1|max:8','steps.*.name'=>'required|string|max:100','steps.*.mode'=>'required|in:any,all','steps.*.original_step'=>'required|integer|min:0|max:8'],
+            'groups'=>['groups'=>'nullable|string|max:12000'],
+            'approvals'=>$this->ruleValidation('approval_rules'),
+            'recipients'=>$this->ruleValidation('recipient_rules'),
+            'smartschool'=>['enabled'=>'nullable|in:1'],
+        };
+        $data=$request->validate($validation);
+        $this->save($actor,function($config)use($data,$tab,$head,$request){
+            if (!hash_equals($this->fingerprint($config),$head['version'])) throw ValidationException::withMessages(['version'=>'De EMA-instellingen zijn intussen gewijzigd. Vernieuw de pagina en controleer je wijzigingen voordat je opnieuw opslaat.']);
+            switch ($tab) {
+                case 'steps':
+                    $config=$this->updateSteps($config,$data['steps']);
+                    break;
+                case 'groups':
+                    $groups=$this->parseGroups($data['groups']??null);
+                    foreach (array_merge($config['approval_rules'],$config['recipient_rules']) as $rule) {
+                        $group=$rule['group']??'';
+                        if ($group!=='' && !array_key_exists($group,$groups)) throw ValidationException::withMessages(['groups'=>'Vakgroep "'.$group.'" wordt nog gebruikt in een verantwoordelijken- of ontvangersregel. Pas eerst die regels aan.']);
+                    }
+                    $config['groups']=$groups;
+                    break;
+                case 'approvals':
+                    $config['approval_rules']=$this->rules($data['approval_rules']??[],'approval_rules',$config['steps'],$config['groups']);
+                    break;
+                case 'recipients':
+                    $config['recipient_rules']=$this->rules($data['recipient_rules']??[],'recipient_rules',$config['steps'],$config['groups']);
+                    break;
+                case 'smartschool':
+                    $config['enabled']=$request->boolean('enabled');
+                    break;
+            }
+            if ($config['enabled'] && in_array($tab,['steps','approvals','smartschool'],true)) {
+                foreach ($config['steps'] as $i=>$step) if (!collect($config['approval_rules'])->contains(fn($rule)=>(int)$rule['step']===$i+1)) throw ValidationException::withMessages(['approval_rules'=>'Stel voor iedere goedkeuringsstap minstens één regel in. Schakel Smartschool-verzending tijdelijk uit om de workflow in meerdere stappen aan te passen.']);
+            }
+            return $config;
+        });
+        return redirect()->route('ema.settings',['tab'=>$tab])->with('success',self::TABS[$tab].' opgeslagen. Lopende goedkeuringsketens blijven ongewijzigd.');
     }
 
     public function templates(Request $request)
