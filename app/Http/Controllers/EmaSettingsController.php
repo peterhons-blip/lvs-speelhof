@@ -13,12 +13,12 @@ use Illuminate\Validation\ValidationException;
 class EmaSettingsController extends Controller
 {
     private const TABS = [
-        'numbering'=>'EMA-nummering',
         'steps'=>'Goedkeuringsstappen',
         'groups'=>'Vakgroepen',
         'approvals'=>'Verantwoordelijken',
         'recipients'=>'Ontvangers',
         'smartschool'=>'Smartschool-verzending',
+        'numbering'=>'EMA-nummering',
     ];
 
     public function __construct(private EmaWorkflow $ema,private LibraryAccess $access) {}
@@ -51,7 +51,7 @@ class EmaSettingsController extends Controller
     public function index(Request $request)
     {
         $actor=$this->actor($request,'ema.settings.manage');
-        $tab=$request->query('tab','numbering');
+        $tab=$request->query('tab','steps');
         abort_unless(is_string($tab) && isset(self::TABS[$tab]),404);
         $settings=$this->ema->settings();
         $tabs=self::TABS;
