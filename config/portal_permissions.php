@@ -162,6 +162,7 @@ return [
             'beheer.coaccounts.view' => 'Co-accountbeheer en actuele contactgegevens raadplegen',
             'beheer.coaccounts.recovery.send' => 'Wachtwoordherstelinstructies mailen naar geverifieerde co-accounts',
             'beheer.coaccounts.history.view' => 'Historiek van co-accountacties raadplegen',
+            'beheer.coaccounts.templates.manage' => 'Sjabloon voor herstelinstructies beheren',
             'beheer.students.edit' => 'Leerlinggegevens wijzigen',
             'beheer.students.status' => 'Leerlingstatus wijzigen',
             'beheer.smartschool_test.send' => 'Smartschool-testberichten versturen',

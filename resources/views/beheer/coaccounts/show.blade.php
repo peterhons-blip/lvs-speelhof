@@ -5,7 +5,7 @@
 @endsection
 @section('content')
 <style>
-.ca-list{display:flex;flex-direction:column;gap:14px}.ca-card{padding:18px 22px;margin:0}.ca-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;border-bottom:1px solid #e3eaf0;padding-bottom:12px;margin-bottom:12px}.ca-header h2{margin:0 0 4px;font-size:1.15rem}.ca-meta{color:#60748a;font-size:.86rem}.ca-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px 24px;margin:0}.ca-grid dt{font-size:.77rem;font-weight:600;color:#60748a}.ca-grid dd{margin:4px 0 0;overflow-wrap:anywhere}.ca-status{border-radius:5px;padding:4px 9px;font-size:.8rem;font-weight:700;background:#edf2f6;color:#41566b}.ca-active{background:#e5f4eb;color:#17633d}.ca-warn{color:#985b11}.ca-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:16px;padding-top:12px;border-top:1px solid #e3eaf0}.ca-actions details{width:100%}.ca-actions summary{cursor:pointer;font-weight:600}.ca-empty{padding:12px 18px}.ca-empty summary{cursor:pointer;font-weight:600}.ca-summary{display:flex;gap:20px;flex-wrap:wrap}.ca-summary strong{font-size:1.25rem;color:#173b60}
+.ca-list{display:flex;flex-direction:column;gap:12px}.library-form-card.ca-card{padding:0;margin:0;overflow:hidden}.ca-header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:#f4f8fa;border-bottom:1px solid #dfe7ed;padding:12px 18px}.ca-header h2{margin:0;font-size:1.05rem}.ca-meta{color:#60748a;font-size:.78rem}.ca-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 24px;margin:0;padding:14px 18px}.ca-grid dt{font-size:.77rem;font-weight:600;color:#60748a}.ca-grid dd{margin:2px 0 0;overflow-wrap:anywhere}.ca-status{border-radius:5px;padding:4px 9px;font-size:.8rem;font-weight:700;background:#edf2f6;color:#41566b}.ca-active{background:#e5f4eb;color:#17633d}.ca-warn{color:#985b11}.ca-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 18px;border-top:1px solid #e3eaf0}.ca-actions details{width:100%}.ca-actions summary{cursor:pointer;font-weight:600}.ca-empty{padding:10px 18px}.ca-empty summary{cursor:pointer;font-weight:600}.ca-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:12px}.ca-summary>div{background:white;border:1px solid #dce5ed;border-radius:8px;padding:12px 16px}.ca-summary strong{display:block;font-size:1.5rem;color:#173b60}.ca-summary small{color:#60748a}.ca-identity{display:flex;gap:12px;align-items:center}.ca-avatar{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#e1eeee;color:#006c76;font-weight:700}.ca-security{font-size:.82rem;color:#60748a;padding:0 18px 12px}.ca-actions .library-help{margin:0}.ca-note{font-size:.85rem;color:#60748a;margin:0 0 12px}@media(max-width:600px){.ca-grid{grid-template-columns:1fr}.ca-summary{grid-template-columns:1fr}}
 </style>
 <main class="library-page">
 <div class="library-page-head"><div><p class="portal-eyebrow">BEHEER / SMARTSCHOOL</p><h1>Co-accounts · {{ $student->voornaam }} {{ $student->naam }}</h1><p>{{ $student->klasnaam }} · {{ $student->gebruikersnaam }}</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.show',$student->id) }}">Vernieuwen</a><a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.index') }}">Terug naar zoeken</a></div></div>
@@ -33,18 +33,23 @@ $active=array_filter($accounts,fn($a)=>$a['status']==='actief');
 $visible=array_filter($accounts,fn($a)=>$a['status']==='actief'||$a['name']||$a['email']);
 $empty=array_filter($accounts,fn($a)=>!in_array($a,$visible,true));
 @endphp
-<section class="library-form-card"><div class="ca-summary"><span><strong>{{ count($active) }}/6</strong> actief</span><span><strong>{{ count(array_filter($active,fn($a)=>$a['verified'])) }}</strong> geverifieerde e-mailadressen</span><span><strong>{{ count(array_filter($active,fn($a)=>!$a['email'])) }}</strong> zonder e-mailadres</span></div><p class="library-help">Rechtstreeks opgehaald uit Smartschool. Wachtwoordreset en e-mailwijziging wachten nog op bevestiging van het API-contract.</p></section>
+<div class="ca-summary"><div><strong>{{ count($active) }}/6</strong><small>Actieve co-accounts</small></div><div><strong>{{ count(array_filter($active,fn($a)=>$a['verified'])) }}</strong><small>Geverifieerde e-mails</small></div><div><strong>{{ count(array_filter($active,fn($a)=>!$a['email'])) }}</strong><small>Ontbrekende e-mails</small></div></div>
+<p class="ca-note">Actuele gegevens uit Smartschool · Wachtwoordreset en e-mailwijziging nog niet vrijgegeven.
+@if(app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.templates.manage'))
+<a href="{{ route('beheer.coaccounts.template') }}">E-mailsjabloon beheren</a>
+@endif
+</p>
 <div class="ca-list">
 @foreach($visible as $account)
 <section class="library-form-card ca-card">
-<div class="ca-header"><div><div class="ca-meta">CO-ACCOUNT {{ $account['number'] }} @if($account['relation']) · {{ $account['relation'] }} @endif</div><h2>{{ $account['name'] ?: 'Geen naam ingevuld' }}</h2></div><span class="ca-status {{ $account['status']==='actief'?'ca-active':'' }}">{{ ucfirst($account['status'] ?: 'Onbekend') }}</span></div>
+<div class="ca-header"><div class="ca-identity"><span class="ca-avatar" aria-hidden="true">{{ $account['number'] }}</span><div><div class="ca-meta">CO-ACCOUNT {{ $account['number'] }} @if($account['relation']) · {{ $account['relation'] }} @endif</div><h2>{{ $account['name'] ?: 'Geen naam ingevuld' }}</h2></div></div><span class="ca-status {{ $account['status']==='actief'?'ca-active':'' }}">{{ ucfirst($account['status'] ?: 'Onbekend') }}</span></div>
 <dl class="ca-grid">
 <div><dt>E-mailadres</dt><dd>{{ $account['email'] ?: 'Niet ingevuld' }}</dd><dd class="{{ $account['verified']?'':'ca-warn' }}">{{ $account['verified']?'✓ Geverifieerd':'Niet geverifieerd' }}</dd></div>
 <div><dt>Telefoon / gsm</dt><dd>{{ $account['phone'] ?: '—' }} @if($account['mobile']) / {{ $account['mobile'] }} @endif</dd></div>
 <div><dt>Laatste aanmelding</dt><dd>{{ $account['last_login'] ?: 'Niet beschikbaar' }}</dd></div>
-<div><dt>Beveiliging</dt><dd>Authenticator: {{ $account['authenticator']?'Ja':'Nee / niet gemeld' }}</dd><dd>YubiKey: {{ $account['yubikey']?'Ja':'Nee / niet gemeld' }}</dd></div>
 <div><dt>Wettelijk verantwoordelijke</dt><dd>{{ $account['legal']?'Ja':'Nee / niet gemeld' }}</dd></div>
 </dl>
+<div class="ca-security">Authenticator: {{ $account['authenticator']?'Ja':'Nee / niet gemeld' }} · YubiKey: {{ $account['yubikey']?'Ja':'Nee / niet gemeld' }}</div>
 <div class="ca-actions">
 @if($canSend && !$adult && !$contactWarning && $account['status']==='actief' && $account['verified'] && filter_var($account['email'],FILTER_VALIDATE_EMAIL))
 <details><summary>Herstelinstructies mailen</summary>

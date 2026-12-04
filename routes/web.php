@@ -160,6 +160,8 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
         Route::delete('/{closure}', [\App\Http\Controllers\SchoolCalendarController::class, 'destroy'])->whereNumber('closure')->name('destroy');
     });
     Route::get('/beheer/co-accounts', [\App\Http\Controllers\CoAccountController::class, 'index'])->name('beheer.coaccounts.index');
+    Route::get('/beheer/co-accounts/sjabloon', [\App\Http\Controllers\CoAccountController::class, 'template'])->name('beheer.coaccounts.template');
+    Route::post('/beheer/co-accounts/sjabloon', [\App\Http\Controllers\CoAccountController::class, 'saveTemplate'])->name('beheer.coaccounts.template.save');
     Route::post('/beheer/co-accounts/{student}/herstelmail/{account}', [\App\Http\Controllers\CoAccountController::class, 'sendRecovery'])->whereNumber('student')->where('account','[1-6]')->middleware('throttle:5,1')->name('beheer.coaccounts.recovery');
     Route::get('/beheer/co-accounts/{student}', [\App\Http\Controllers\CoAccountController::class, 'show'])->whereNumber('student')->middleware('throttle:30,1')->name('beheer.coaccounts.show');
     Route::get('/beheer', [\App\Http\Controllers\ManagementDashboardController::class, 'index'])->name('beheer.dashboard');

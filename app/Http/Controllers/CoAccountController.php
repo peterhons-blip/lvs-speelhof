@@ -75,6 +75,34 @@ class CoAccountController extends Controller
         return [self::extractAccounts($details),$adult,$contactWarning];
     }
 
+    private function recoveryTemplate(): array
+    {
+        $default=['subject'=>'Smartschool – wachtwoord herstellen','body'=>"Beste ouder of voogd,\n\nJe kan je Smartschool-wachtwoord herstellen via de aanmeldpagina van onze school. Kies daar ‘Wachtwoord vergeten?’, volg de instructies voor jouw co-account en gebruik je geregistreerde e-mailadres.\n\nLukt dit niet, neem dan contact op met het schoolsecretariaat. Deel je wachtwoord nooit via e-mail.\n\nMet vriendelijke groeten\nGO! Atheneum Sint-Truiden"];
+        $path=storage_path('app/private/coaccount-recovery-template.json');
+        if(!is_file($path)) return $default;
+        $data=json_decode(file_get_contents($path),true);
+        return is_array($data)&&is_string($data['subject']??null)&&is_string($data['body']??null)?$data:$default;
+    }
+
+    public function template(Request $request, LibraryAccess $access)
+    {
+        $this->authorizeStaff($request,$access);
+        $access->requirePermission($request,'beheer.coaccounts.templates.manage');
+        $template=$this->recoveryTemplate();
+        return response()->view('beheer.coaccounts.template',compact('template'))->header('Cache-Control','private, no-store');
+    }
+
+    public function saveTemplate(Request $request, LibraryAccess $access)
+    {
+        $this->authorizeStaff($request,$access);
+        $access->requirePermission($request,'beheer.coaccounts.templates.manage');
+        $data=$request->validate(['subject'=>'required|string|max:150|not_regex:/[\r\n]/','body'=>'required|string|max:5000']);
+        $path=storage_path('app/private/coaccount-recovery-template.json');
+        \Illuminate\Support\Facades\File::ensureDirectoryExists(dirname($path));
+        \Illuminate\Support\Facades\File::replace($path,json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
+        return back()->with('success','Sjabloon opgeslagen.');
+    }
+
     public function sendRecovery(Request $request, LibraryAccess $access, int $student, int $account)
     {
         $this->authorizeStaff($request,$access);
@@ -93,8 +121,9 @@ class CoAccountController extends Controller
             return back()->withErrors(['recovery'=>'Verzending geblokkeerd: controleer leeftijd, contactafspraken, accountstatus en e-mailverificatie in Smartschool.']);
         }
         $source='Co-account herstel '.$student->id;
-        $subject='Smartschool – wachtwoord herstellen';
-        $body="Beste ouder of voogd,\n\nJe kan je Smartschool-wachtwoord herstellen via de aanmeldpagina van onze school. Kies daar ‘Wachtwoord vergeten?’, volg de instructies voor jouw co-account en gebruik je geregistreerde e-mailadres.\n\nLukt dit niet, neem dan contact op met het schoolsecretariaat. Deel je wachtwoord nooit via e-mail.\n\nMet vriendelijke groeten\nGO! Atheneum Sint-Truiden";
+        $template=$this->recoveryTemplate();
+        $subject=$template['subject'];
+        $body=$template['body'];
         // Never send a password, token, or sensitive dossier information.
         if(!\Illuminate\Support\Facades\Schema::hasTable('portal_sent_items')) return back()->withErrors(['recovery'=>'Verzendhistoriek niet beschikbaar. Geen e-mail verstuurd.']);
         $lock=\Illuminate\Support\Facades\Cache::lock('coaccount-recovery:'.$student->id.':'.$account,60);
