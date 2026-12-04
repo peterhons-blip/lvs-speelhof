@@ -27,6 +27,9 @@ class ManagementDashboardController extends Controller
             ['permission' => 'beheer.sent_items.view', 'route' => 'beheer.sent-items.index', 'title' => 'Verzonden items', 'description' => 'Smartschool-berichten en e-mails: naar wie, wanneer, onderwerp en status.', 'icon' => 'send'],
             ['permission' => 'beheer.scheduled_tasks.view', 'route' => 'beheer.scheduled-tasks.index', 'title' => 'Geplande taken', 'description' => 'Nachtelijke taken, laatste uitvoeringen en logs bekijken.', 'icon' => 'clock'],
         ];
+        if (\Illuminate\Support\Facades\Route::has('beheer.coaccounts.index') && !$request->session()->has('portal_preview') && $access->staffId($request)!==null) {
+            $sections[]=['permission'=>'beheer.coaccounts.view','route'=>'beheer.coaccounts.index','title'=>'Co-accountbeheer','description'=>'Actuele ouderaccounts en contactgegevens in Smartschool raadplegen.','icon'=>'users'];
+        }
         $sections = array_values(array_filter($sections,
             fn ($section) => $access->has($request, $section['permission'])));
 

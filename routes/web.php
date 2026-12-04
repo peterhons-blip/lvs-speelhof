@@ -159,6 +159,8 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
         Route::post('/import', [\App\Http\Controllers\SchoolCalendarController::class, 'import'])->name('import');
         Route::delete('/{closure}', [\App\Http\Controllers\SchoolCalendarController::class, 'destroy'])->whereNumber('closure')->name('destroy');
     });
+    Route::get('/beheer/co-accounts', [\App\Http\Controllers\CoAccountController::class, 'index'])->name('beheer.coaccounts.index');
+    Route::get('/beheer/co-accounts/{student}', [\App\Http\Controllers\CoAccountController::class, 'show'])->whereNumber('student')->middleware('throttle:30,1')->name('beheer.coaccounts.show');
     Route::get('/beheer', [\App\Http\Controllers\ManagementDashboardController::class, 'index'])->name('beheer.dashboard');
     Route::get('/beheer/systeemprestaties', [\App\Http\Controllers\SystemPerformanceController::class, 'index'])->name('beheer.performance.index');
     Route::get('/beheer/back-ups', [\App\Http\Controllers\BackupDashboardController::class, 'index'])->name('beheer.backups.index');

@@ -215,6 +215,9 @@ $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccoun
                                 @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.students.manage'))
                                 <a href="{{ route('beheer.students.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.students.*') ? 'is-active' : '' }}">Leerlingenbeheer</a>
                                 @endif
+                                @if(Route::has('beheer.coaccounts.index') && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.view'))
+                                <a href="{{ route('beheer.coaccounts.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.coaccounts.*') ? 'is-active' : '' }}">Co-accountbeheer</a>
+                                @endif
                                 @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.student_sync.manage'))
                                 <a href="{{ route('beheer.smartschool-sync.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.smartschool-sync.*') ? 'is-active' : '' }}">Leerlingensynchronisatie</a>
                                 @endif

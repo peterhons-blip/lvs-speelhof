@@ -159,6 +159,7 @@ return [
             'beheer.staff.manage' => 'Personeelsbeheer: medewerkers en schoolrollen beheren',
             'beheer.classes.manage' => 'Klassen en personeelskoppelingen beheren',
             'beheer.students.manage' => 'Leerlingenbeheer bekijken',
+            'beheer.coaccounts.view' => 'Co-accountbeheer en actuele contactgegevens raadplegen',
             'beheer.students.edit' => 'Leerlinggegevens wijzigen',
             'beheer.students.status' => 'Leerlingstatus wijzigen',
             'beheer.smartschool_test.send' => 'Smartschool-testberichten versturen',

@@ -23,6 +23,9 @@
 
     <section class="library-form-card">
         <h2>Smartschoolgegevens</h2>
+        @if(Route::has('beheer.coaccounts.show') && $student->active && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.view'))
+            <p><a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.show',$student->id) }}">Co-accounts bekijken</a></p>
+        @endif
         @if(app(\App\Services\LibraryAccess::class)->has(request(),'lvs.view') && ($student->active || app(\App\Services\LibraryAccess::class)->has(request(),'lvs.history.view')))
         <p><a class="library-button library-button-secondary" href="{{ route('leerlingen.show',$student->id) }}">LVS-dossier openen</a></p>
         @endif
