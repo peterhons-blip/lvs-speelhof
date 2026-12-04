@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>EMA-{{ $row->id }} · {{ $transport?'Vervoersformulier':$row->title }}</title>
+<title>{{ \App\Services\EmaNumbering::reference($row) }} · {{ $transport?'Vervoersformulier':$row->title }}</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#edf2f5;color:#182b3d;font:14px/1.5 Arial,sans-serif}main{max-width:210mm;margin:20px auto;background:#fff;padding:15mm;box-shadow:0 2px 15px #172a3d18}header{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;border-bottom:3px solid #ce0050;padding-bottom:14px;margin-bottom:20px}header img{max-width:65mm;max-height:23mm;object-fit:contain;object-position:left top}header .ref{text-align:right;font-size:12px;color:#516477}h1{font-size:23px;line-height:1.2;color:#173b60;margin:0 0 8px}h2{font-size:15px;margin:20px 0 9px;padding-bottom:5px;border-bottom:1px solid #dfe7ed;color:#173b60}h3{font-size:13px;margin:13px 0 5px}p{margin:5px 0}.meta{color:#516477;font-size:12px}.approved{font-size:12px;font-weight:bold;color:#17633d;display:inline-block;background:#e4f2e9;border-radius:4px;padding:4px 8px;margin:8px 0 0}.ema-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 18px;margin:0}.ema-details>div{break-inside:avoid;padding:0 0 5px}.ema-details .ema-detail-full{grid-column:1/-1}.ema-details dt{font-size:11px;font-weight:bold;color:#516477;margin-bottom:3px}.ema-details dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.5}table{width:100%;border-collapse:collapse;font-size:12px;margin:8px 0}th,td{text-align:left;padding:7px;vertical-align:top;border-bottom:1px solid #dce5ed;overflow-wrap:anywhere}th{background:#edf3f7;color:#173b60}thead{display:table-header-group}tr{break-inside:avoid}footer{margin-top:20px;border-top:1px solid #dce5ed;padding-top:8px;font-size:10px;color:#637587}ul{padding-left:20px}.toolbar{max-width:210mm;margin:16px auto 0;display:flex;gap:10px;justify-content:flex-end}.toolbar button,.toolbar a{font:600 13px Arial,sans-serif;border:0;border-radius:5px;background:#173b60;color:#fff;padding:10px 14px;text-decoration:none;cursor:pointer}.toolbar a{background:#fff;color:#173b60;border:1px solid #ccd7e2}.signature{border:1px solid #dce5ed;padding:12px;margin:12px 0;break-inside:avoid}.line{display:block;min-height:28px;border-bottom:1px dotted #8294a5;margin:6px 0 12px}.note{font-size:11px;color:#516477}
 @page{size:A4;margin:13mm}
@@ -14,7 +14,7 @@
 <body>
 <div class="toolbar"><a href="{{ route('ema.show',$row->id) }}">Terug naar EMA</a><button type="button" onclick="window.print()">Afdrukken / opslaan als PDF</button></div>
 <main>
-<header><img src="{{ asset('images/logo.jpg') }}" alt="GO! Atheneum Sint-Truiden"><div class="ref"><strong>GO! Atheneum Sint-Truiden</strong><br>Campus Speelhof<br>EMA-{{ $row->id }} · versie {{ $row->revision }}<br>Schooljaar {{ $row->school_year }}</div></header>
+<header><img src="{{ asset('images/logo.jpg') }}" alt="GO! Atheneum Sint-Truiden"><div class="ref"><strong>GO! Atheneum Sint-Truiden</strong><br>Campus Speelhof<br>{{ \App\Services\EmaNumbering::reference($row) }} · versie {{ $row->revision }}<br>Schooljaar {{ $row->school_year }}</div></header>
 @if($transport)
 <div class="meta">EXTRA-MUROSACTIVITEIT / EIGEN VERVOER</div><h1>Vervoersformulier</h1>
 <p><strong>{{ $row->title }}</strong></p><p>{{ $details['destination']??'' }} · {{ implode(', ',$details['class_names']??[]) }}</p>
@@ -38,7 +38,7 @@
 @forelse($attachments as $item)<p>{{ $item->name }}</p>@empty<p>Geen bijlagen.</p>@endforelse
 <p class="note">Bijlagen zijn afzonderlijk beschikbaar in het beveiligde LVS. Dit document bevat de definitief goedgekeurde aanvraaggegevens.</p>
 @endif
-<footer>GO! Atheneum Sint-Truiden · Campus Speelhof · EMA-{{ $row->id }} · versie {{ $row->revision }}<br>Dit document werd gegenereerd vanuit het schoolportaal op {{ now('Europe/Brussels')->format('d/m/Y H:i') }}.</footer>
+<footer>GO! Atheneum Sint-Truiden · Campus Speelhof · {{ \App\Services\EmaNumbering::reference($row) }} · versie {{ $row->revision }}<br>Dit document werd gegenereerd vanuit het schoolportaal op {{ now('Europe/Brussels')->format('d/m/Y H:i') }}.</footer>
 </main>
 </body>
 </html>

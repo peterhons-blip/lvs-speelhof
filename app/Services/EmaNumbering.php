@@ -23,7 +23,7 @@ final class EmaNumbering
     public static function reference(object $row): string
     {
         if (isset($row->ema_number)) return self::category($row).' '.self::format((int)$row->ema_number);
-        if (!empty($row->revision)) return 'EMA-'.$row->id.' (oude referentie)';
+        if (!empty($row->revision)) return 'EMA-'.($row->id_request??$row->id).' (oude referentie)';
         return 'Nog geen EMA-nummer';
     }
 

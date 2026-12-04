@@ -3,10 +3,20 @@
 @section('content')
 <main class="library-page ema-page">
 @include('ema.partials.messages')
-<div class="library-page-head"><div><p class="portal-eyebrow">EMA / EMA-{{ $row->id }} · {{ $row->school_year }}</p><h1>{{ $row->title }}</h1><p><span class="ema-status {{ $row->status }}">{{ \App\Services\EmaWorkflow::STATUSES[$row->status]??$row->status }}</span> · Versie {{ $row->revision ?: 'concept' }} · {{ $details['applicant_name']??'' }}</p></div><div class="ema-actions">
+<div class="library-page-head"><div><p class="portal-eyebrow">EMA / {{ \App\Services\EmaNumbering::reference($row) }} · {{ $row->school_year }}</p><h1>{{ $row->title }}</h1><p><span class="ema-status {{ $row->status }}">{{ \App\Services\EmaWorkflow::STATUSES[$row->status]??$row->status }}</span> · Versie {{ $row->revision ?: 'concept' }} · {{ $details['applicant_name']??'' }}</p></div><div class="ema-actions">
 @if($canEdit)<a class="library-button library-button-primary" href="{{ route('ema.edit',$row->id) }}">Bewerken / indienen</a>@endif
 @if(in_array($row->status,['approved','planned'],true))<a class="library-button library-button-primary" target="_blank" rel="noopener" href="{{ route('ema.document',$row->id) }}">Goedgekeurd document / PDF</a>@if(in_array('own',$details['transport']??[],true))<a class="library-button library-button-secondary" target="_blank" rel="noopener" href="{{ route('ema.document',['id'=>$row->id,'vervoer'=>1]) }}">Vervoersformulier</a>@endif @endif
 <a class="library-button library-button-secondary" href="{{ route('ema.index') }}">Terug naar overzicht</a></div></div>
+@if($canAssignNumber)
+<section class="library-form-card ema-card"><h2>Officiële EMA-nummering</h2><p>Deze oudere aanvraag heeft nog geen officiële categorie of volgnummer. Kies een categorie om een nummer toe te kennen volgens de ingestelde reeks.</p>
+<form method="post" action="{{ route('ema.number.assign',$row->id) }}" class="ema-form-grid">
+@csrf
+<div class="ema-field"><label for="assign-category">EMA-categorie</label><select name="ema_category" id="assign-category" required><option value="">Kies...</option>
+@foreach(\App\Services\EmaNumbering::CATEGORIES as $key=>$label)<option value="{{ $key }}">{{ $label }}</option>@endforeach</select></div>
+<div class="ema-actions" style="align-self:end"><button class="library-button library-button-primary">Nummer toekennen</button></div>
+</form>
+</section>
+@endif
 @if($row->status==='rejected')
 @php $lastReject=$events->first(fn($e)=>$e->event==='rejected' && (int)$e->revision===(int)$row->revision); @endphp
 <div class="ema-notice"><strong>Aanpassingen gevraagd</strong><p class="ema-history-note">{{ $lastReject->note??'Bekijk de historiek.' }}</p></div>
@@ -40,7 +50,7 @@
 @if($canEdit)<a class="library-button library-button-secondary" href="{{ route('ema.edit',$row->id) }}">Bijlagen beheren</a>@endif
 </section>
 <section class="library-form-card ema-card"><h2>Historiek</h2><div class="library-table-wrap"><table class="library-table"><thead><tr><th>Datum</th><th>Versie</th><th>Actie</th><th>Uitgevoerd door</th><th>Opmerking</th></tr></thead><tbody>
-@foreach($events as $event)<tr><td>{{ $event->created_at }}</td><td>{{ $event->revision }}</td><td>{{ ['created'=>'Concept aangemaakt','edited'=>'Gewijzigd','submitted'=>'Ingediend','step_approved'=>'Stap goedgekeurd','rejected'=>'Afgekeurd','approved'=>'Definitief goedgekeurd','planned'=>'Ingepland','cancelled'=>'Geannuleerd','attachment_added'=>'Bijlage toegevoegd','attachment_removed'=>'Bijlage verwijderd'][$event->event]??$event->event }}</td><td>{{ $event->actor_name }}</td><td class="ema-history-note">{{ $event->note??'—' }}</td></tr>@endforeach
+@foreach($events as $event)<tr><td>{{ $event->created_at }}</td><td>{{ $event->revision }}</td><td>{{ ['created'=>'Concept aangemaakt','edited'=>'Gewijzigd','submitted'=>'Ingediend','step_approved'=>'Stap goedgekeurd','rejected'=>'Afgekeurd','approved'=>'Definitief goedgekeurd','planned'=>'Ingepland','cancelled'=>'Geannuleerd','attachment_added'=>'Bijlage toegevoegd','attachment_removed'=>'Bijlage verwijderd','number_assigned'=>'Officieel EMA-nummer toegekend'][$event->event]??$event->event }}</td><td>{{ $event->actor_name }}</td><td class="ema-history-note">{{ $event->note??'—' }}</td></tr>@endforeach
 </tbody></table></div></section>
 @if($notifications->isNotEmpty())
 <section class="library-form-card ema-card"><h2>Smartschool-verzending</h2><div class="ema-actions">@foreach($notifications as $state=>$number)<span class="ema-status {{ $state }}">{{ ['pending'=>'Klaargezet','sending'=>'Bezig','sent'=>'Verstuurd','uncertain'=>'Onzeker','skipped'=>'Overgeslagen'][$state]??$state }}: {{ $number }}</span>@endforeach<a href="{{ route('ema.notifications') }}">Verzendhistoriek</a></div></section>

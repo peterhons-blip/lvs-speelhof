@@ -11,7 +11,7 @@
 <section class="library-form-card ema-card"><h2>Berichten ({{ $rows->total() }})</h2>
 <div class="library-table-wrap"><table class="library-table ema-table"><thead><tr><th>Aanvraag</th><th>Gebeurtenis</th><th>Ontvanger</th><th>Status</th><th>Verzendpoging</th><th>Actie</th></tr></thead><tbody>
 @forelse($rows as $item)
-<tr><td>EMA-{{ $item->request_id }} · {{ $item->title }}</td><td>{{ \App\Services\EmaWorkflow::EVENTS[$item->event]??$item->event }}</td><td>{{ $item->username }}</td><td><span class="ema-status {{ $item->status }}">{{ ['pending'=>'Klaargezet','sending'=>'Bezig','sent'=>'Verstuurd','uncertain'=>'Onzeker','skipped'=>'Overgeslagen'][$item->status]??$item->status }}</span></td><td>{{ $item->sent_at??$item->attempted_at??'—' }}</td><td>
+<tr><td>{{ \App\Services\EmaNumbering::reference($item) }} · {{ $item->school_year }} · {{ $item->title }}</td><td>{{ \App\Services\EmaWorkflow::EVENTS[$item->event]??$item->event }}</td><td>{{ $item->username }}</td><td><span class="ema-status {{ $item->status }}">{{ ['pending'=>'Klaargezet','sending'=>'Bezig','sent'=>'Verstuurd','uncertain'=>'Onzeker','skipped'=>'Overgeslagen'][$item->status]??$item->status }}</span></td><td>{{ $item->sent_at??$item->attempted_at??'—' }}</td><td>
 @if($item->status==='uncertain')<form method="post" action="{{ route('ema.notifications.retry',$item->id) }}">@csrf<label class="ema-small"><input type="checkbox" name="confirm" value="1" required> Mogelijke dubbele verzending gecontroleerd</label><button class="library-button library-button-secondary" type="submit">Opnieuw klaarzetten</button></form>@else — @endif
 </td></tr>
 @empty<tr><td colspan="6">Nog geen berichten binnen deze selectie.</td></tr>@endforelse

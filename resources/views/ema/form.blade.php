@@ -23,6 +23,20 @@ $ownStaff=app(\App\Services\LibraryAccess::class)->staffId(request());
 <div class="ema-form-grid">
 <div class="ema-field"><label>Aanvrager</label><input value="{{ $applicant }}" readonly><p class="ema-help">Automatisch op basis van je Smartschool-login.</p></div>
 <div class="ema-field"><label for="title">Titel van de activiteit *</label><input id="title" name="title" value="{{ old('title',$row->title??'') }}" required maxlength="180" placeholder="Bijv. bedrijfsbezoek"></div>
+<div class="ema-field ema-full"><label for="ema_category">EMA-categorie *</label>
+@if($row && isset($row->ema_number))
+<input value="{{ \App\Services\EmaNumbering::reference($row) }}" readonly>
+<input type="hidden" name="ema_category" value="{{ $row->ema_category }}">
+<p class="ema-help">De categorie en het officiële nummer blijven behouden bij herindiening.</p>
+@else
+<select id="ema_category" name="ema_category"><option value="">Kies de EMA-categorie...</option>
+@foreach(\App\Services\EmaNumbering::CATEGORIES as $key=>$label)
+<option value="{{ $key }}" @selected(old('ema_category',$row->ema_category??'')===$key)>{{ $label }}</option>
+@endforeach
+</select>
+<p class="ema-help">Kies de categorie volgens de afspraken van het secretariaat. Het volgnummer wordt automatisch toegekend bij indiening.</p>
+@endif
+</div>
 <div class="ema-field"><label for="type">Soort activiteit *</label><select id="type" name="type"><option value="">Kies...</option>@foreach(\App\Services\EmaWorkflow::TYPES as $type)<option @selected(old('type',$details['type']??'')===$type)>{{ $type }}</option>@endforeach</select></div>
 <div class="ema-field"><label for="subject">Vak *</label><input id="subject" name="subject" list="ema-subjects" value="{{ old('subject',$details['subject']??(count($subjects)===1?$subjects[0]:'')) }}" maxlength="150" placeholder="Kies of typ een vak"><datalist id="ema-subjects">@foreach(array_unique(array_merge($subjects,$allSubjects)) as $subject)<option value="{{ $subject }}">@endforeach</datalist><p class="ema-help">Eigen vakken staan eerst. De vakgroep wordt automatisch bepaald volgens de instellingen.</p></div>
 <div class="ema-field ema-full"><label for="description">Omschrijving en programma *</label><textarea id="description" name="description" maxlength="5000" rows="4">{{ old('description',$details['description']??'') }}</textarea></div>

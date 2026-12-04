@@ -159,7 +159,7 @@ class EmaController extends Controller
             'student_count'=>$required.'|integer|min:1|max:2000',
             'starts_at'=>$required.'|date_format:Y-m-d\TH:i','ends_at'=>$required.'|date_format:Y-m-d\TH:i',
             'departure'=>'nullable|string|max:200','destination'=>$required.'|string|max:200','address'=>'nullable|string|max:300','contact'=>'nullable|string|max:300',
-            'transport'=>$required.'|array|max:6','transport.*'=>'in:'.implode(',',array_keys(EmaWorkflow::TRANSPORT)).'|distinct',
+            'transport'=>$required.'|array|max:7','transport.*'=>'in:'.implode(',',array_keys(EmaWorkflow::TRANSPORT)).'|distinct',
             'cost_total'=>'nullable|numeric|min:0|max:1000000','cost_student'=>'nullable|numeric|min:0|max:100000',
             'funding'=>'nullable|string|max:2000','organisation'=>'nullable|string|max:4000','safety'=>'nullable|string|max:4000',
             'school_impact'=>'nullable|string|max:4000','remarks'=>'nullable|string|max:4000',
@@ -172,6 +172,7 @@ class EmaController extends Controller
         $driverIds=array_map('intval',$data['driver_ids']??[]);
         foreach ($classIds as $id) if (!$classes->has($id)) throw ValidationException::withMessages(['class_ids'=>'Een klas is niet meer actief of behoort niet tot deze school.']);
         foreach (array_merge($teamIds,$driverIds) as $id) if (!$staff->has($id)) throw ValidationException::withMessages(['team_ids'=>'Een personeelsaccount is niet actief of behoort niet tot deze school.']);
+        if (in_array('none',$data['transport']??[],true) && count($data['transport'])>1) throw ValidationException::withMessages(['transport'=>'Geen vervoer kan niet worden gecombineerd met andere vervoerswijzen.']);
         if ($submit && in_array('own',$data['transport']??[],true) && !$driverIds) throw ValidationException::withMessages(['driver_ids'=>'Duid minstens één chauffeur aan bij eigen vervoer.']);
         if (array_diff($driverIds,$teamIds)) throw ValidationException::withMessages(['driver_ids'=>'Chauffeurs moeten ook deel uitmaken van het begeleidersteam.']);
         $details=$data;unset($details['action'],$details['revision'],$details['updated_at']);
@@ -195,7 +196,7 @@ class EmaController extends Controller
             $this->ema->event($row,$actor,'created');
             if ($data['action']==='submit') $this->ema->beginReview($row,$this->ema->settings(),$actor);
             return $id;
-        });
+        },3);
         return redirect()->route('ema.show',$id)->with('success',$data['action']==='submit'?'Aanvraag ingediend.':'Concept opgeslagen. Je kunt nu ook bijlagen toevoegen.');
     }
 
@@ -212,7 +213,7 @@ class EmaController extends Controller
             $row=$this->locked($id);
             $this->ema->event($row,$actor,'edited');
             if ($data['action']==='submit') $this->ema->beginReview($row,$this->ema->settings(),$actor);
-        });
+        },3);
         return redirect()->route('ema.show',$id)->with('success',$data['action']==='submit'?'Aanvraag ingediend.':'Aanvraag opgeslagen.');
     }
 

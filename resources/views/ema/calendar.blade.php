@@ -12,7 +12,7 @@
 @if($day->month===$month->month)
 @foreach($rows as $row)
 @if(substr($row->starts_at,0,10)<=$day->toDateString() && substr($row->ends_at,0,10)>=$day->toDateString())
-<a class="ema-calendar-event" href="{{ route('ema.show',$row->id) }}">{{ $row->title }}<br>{{ $row->status==='planned'?'Gepland':'Goedgekeurd' }}</a>
+<a class="ema-calendar-event" href="{{ route('ema.show',$row->id) }}">{{ \App\Services\EmaNumbering::reference($row) }}<br>{{ $row->title }}<br>{{ $row->status==='planned'?'Gepland':'Goedgekeurd' }}</a>
 @endif
 @endforeach
 @endif

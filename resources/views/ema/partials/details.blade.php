@@ -1,5 +1,7 @@
 <dl class="ema-details">
 @foreach([
+'EMA-categorie'=>\App\Services\EmaNumbering::category($row),
+'EMA-nummer'=>isset($row->ema_number)?\App\Services\EmaNumbering::format((int)$row->ema_number):'Nog niet toegekend',
 'Aanvrager'=>$details['applicant_name']??'',
 'Soort activiteit'=>$details['type']??'',
 'Vak'=>$details['subject']??'',

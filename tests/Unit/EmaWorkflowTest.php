@@ -3,10 +3,28 @@
 namespace Tests\Unit;
 
 use App\Services\EmaWorkflow;
+use App\Services\EmaNumbering;
 use PHPUnit\Framework\TestCase;
 
 final class EmaWorkflowTest extends TestCase
 {
+    public function test_numbering_and_categories(): void
+    {
+        self::assertSame('001',EmaNumbering::format(1));
+        self::assertSame('043',EmaNumbering::format(43));
+        self::assertSame('1000',EmaNumbering::format(1000));
+        self::assertSame(45,EmaNumbering::firstFree(43,[40,43,44,46]));
+        self::assertSame(1,EmaNumbering::firstFree(1,[2,3]));
+        self::assertSame('EMA IN 043',EmaNumbering::reference((object)['ema_category'=>'in','ema_number'=>43]));
+        self::assertSame('EMA UIT 043',EmaNumbering::reference((object)['ema_category'=>'out','ema_number'=>43]));
+        self::assertSame('EMA OP SCHOOL 026',EmaNumbering::reference((object)['ema_category'=>'school','ema_number'=>26]));
+        self::assertSame('EMA-8 (oude referentie)',EmaNumbering::reference((object)['id'=>8,'revision'=>1]));
+        self::assertSame('Nog geen EMA-nummer',EmaNumbering::reference((object)['ema_number'=>null]));
+        self::assertTrue(EmaWorkflow::matches(['ema_category'=>'in'],['ema_category'=>'in']));
+        self::assertFalse(EmaWorkflow::matches(['ema_category'=>'out'],['ema_category'=>'in']));
+        self::assertSame(1,EmaWorkflow::specificity(['ema_category'=>'school']));
+    }
+
     public function test_default_configuration_is_safe_and_two_steps_are_defined(): void
     {
         $config=EmaWorkflow::defaults();
