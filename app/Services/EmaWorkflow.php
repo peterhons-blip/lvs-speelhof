@@ -1,0 +1,211 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\ValidationException;
+
+final class EmaWorkflow
+{
+    public const SCHOOL = 1;
+    public const STATUSES = ['draft'=>'Concept','review'=>'Ter beoordeling','rejected'=>'Aan te passen','approved'=>'Goedgekeurd','planned'=>'Gepland','cancelled'=>'Geannuleerd'];
+    public const EVENTS = ['submitted'=>'Ingediend','review'=>'Goedkeuring gevraagd','rejected'=>'Aanpassing gevraagd','approved'=>'Definitief goedgekeurd','planned'=>'Ingepland','cancelled'=>'Geannuleerd','transport'=>'Eigen vervoer','tickets'=>'Bus / trein'];
+    public const TRANSPORT = ['walk'=>'Te voet','bike'=>'Fiets','bus'=>'Bus','train'=>'Trein','own'=>'Eigen vervoer','other'=>'Andere'];
+    public const TYPES = ['Excursie','Bedrijfsbezoek','Culturele activiteit','Sportactiviteit','Meerdaagse uitstap','Andere'];
+    public const TARGETS = ['user'=>'Personeelslid','role'=>'Schoolrol','applicant'=>'Aanvrager','team'=>'Begeleiders','teachers'=>'Vakleerkrachten betrokken klassen','mentors'=>'Titularissen betrokken klassen','drivers'=>'Chauffeurs'];
+
+    public static function ready(): bool
+    {
+        foreach (['ema_settings','ema_requests','ema_reviewers','ema_events','ema_notifications'] as $table) if (!Schema::hasTable($table)) return false;
+        return true;
+    }
+
+    public static function decode(?string $value): array
+    {
+        return $value ? json_decode($value,true,512,JSON_THROW_ON_ERROR) : [];
+    }
+
+    public static function encode(array $value): string
+    {
+        return json_encode($value,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
+    }
+
+    public static function defaults(): array
+    {
+        $templates=[];
+        foreach (self::EVENTS as $event=>$label) {
+            $templates[$event]=['subject'=>'EMA: '.$label.' – {titel}','body'=>$label.": {titel}\nAanvrager: {aanvrager}\nDatum: {datum}\nKlassen: {klassen}\nVervoer: {vervoer}\n{reden}\n\nBekijk de aanvraag: {link}"];
+        }
+        $templates['review']['body']="Beste collega,\n\nEen EMA wacht op jouw beoordeling: {titel}.\nAanvrager: {aanvrager}\nDatum: {datum}\nKlassen: {klassen}\nStap: {stap}\n\nBeoordelen na aanmelden: {link}";
+        $templates['transport']['body']="De EMA {titel} is goedgekeurd. Je bent aangeduid als chauffeur.\n\nBekijk en onderteken het vervoersformulier: {vervoerlink}\nAanvraag: {link}";
+        $templates['tickets']['body']="De EMA {titel} is goedgekeurd en vereist bus- of treinvervoer. Bekijk de aanvraag voor tickets en kosten: {link}";
+        return [
+            'enabled'=>false,
+            'steps'=>[['name'=>'Vakgroep / pedagogische goedkeuring','mode'=>'any'],['name'=>'Directie','mode'=>'any']],
+            'approval_rules'=>[['step'=>2,'subject'=>'','group'=>'','class_id'=>0,'transport'=>'','target'=>'role','value'=>'directie']],
+            'recipient_rules'=>[
+                ['event'=>'approved','subject'=>'','group'=>'','class_id'=>0,'transport'=>'','target'=>'role','value'=>'secretariaat'],
+                ['event'=>'approved','subject'=>'','group'=>'','class_id'=>0,'transport'=>'','target'=>'team','value'=>''],
+                ['event'=>'approved','subject'=>'','group'=>'','class_id'=>0,'transport'=>'','target'=>'teachers','value'=>''],
+                ['event'=>'approved','subject'=>'','group'=>'','class_id'=>0,'transport'=>'','target'=>'mentors','value'=>''],
+                ['event'=>'approved','subject'=>'','group'=>'','class_id'=>0,'transport'=>'','target'=>'role','value'=>'leerlingbegeleiding'],
+                ['event'=>'tickets','subject'=>'','group'=>'','class_id'=>0,'transport'=>'','target'=>'role','value'=>'boekhouding'],
+                ['event'=>'transport','subject'=>'','group'=>'','class_id'=>0,'transport'=>'own','target'=>'drivers','value'=>''],
+            ],
+            'groups'=>[],
+            'templates'=>$templates,
+        ];
+    }
+
+    public function settings(): array
+    {
+        $raw=DB::table('ema_settings')->where('school_id',self::SCHOOL)->value('configuration');
+        return $raw ? array_replace(self::defaults(),self::decode($raw)) : self::defaults();
+    }
+
+    public function staff()
+    {
+        return DB::table('users as u')->join('groups as g','g.id','=','u.groupId')
+            ->where('u.schoolid',self::SCHOOL)->where('u.allowed_login',1)
+            ->where(fn($q)=>$q->whereNull('u.smartschool_active')->orWhere('u.smartschool_active',1))
+            ->whereNotNull('u.smartschool_gebruikersnaam')
+            ->whereIn('g.groupname',array_values(LibraryAccess::ROLES))
+            ->get(['u.id','u.voornaam','u.name','u.smartschool_gebruikersnaam as username','g.groupname'])
+            ->groupBy(fn($u)=>mb_strtolower(trim((string)$u->username)))
+            ->filter(fn($rows,$name)=>$name!=='' && $rows->count()===1)
+            ->map(fn($rows)=>$rows->first())->sortBy(fn($u)=>mb_strtolower($u->name.' '.$u->voornaam))->keyBy('id');
+    }
+
+    public static function name(object $staff): string
+    {
+        return trim((string)$staff->voornaam.' '.(string)$staff->name) ?: $staff->username;
+    }
+
+    public function classes()
+    {
+        return DB::table('klassen')->where('schoolid',self::SCHOOL)->whereIn('id',DB::table('leerlingen')->where('schoolid',self::SCHOOL)->where('active',1)->select('klasid'))->orderBy('klasnaam')->get(['id','klasnaam']);
+    }
+
+    public function classLinks()
+    {
+        return DB::table('class_staff_links')->where('school_id',self::SCHOOL)->where('school_year',ClassStaffLinks::year());
+    }
+
+    public function choices(int $actor): array
+    {
+        $classes=$this->classes();
+        $staff=$this->staff();
+        $links=$this->classLinks()->where('user_id',$actor)->get(['class_id','courses']);
+        $subjects=[];
+        foreach ($links as $link) foreach (self::decode($link->courses) as $course) if (is_string($course) && $course!=='') $subjects[]=$course;
+        $all=[];
+        foreach ($this->classLinks()->whereNotNull('courses')->distinct()->pluck('courses') as $courses) foreach (self::decode($courses) as $course) if (is_string($course) && $course!=='') $all[]=$course;
+        $all=array_values(array_unique(array_merge($subjects,$all)));
+        natcasesort($all);
+        $counts=DB::table('leerlingen')->where('schoolid',self::SCHOOL)->where('active',1)->selectRaw('klasid,count(*) as total')->groupBy('klasid')->pluck('total','klasid');
+        return ['classes'=>$classes,'staff'=>$staff,'myClasses'=>$links->pluck('class_id')->map(fn($id)=>(int)$id)->unique()->all(),'subjects'=>array_values(array_unique($subjects)),'allSubjects'=>array_values($all),'counts'=>$counts];
+    }
+
+    private static function norm(string $s): string { return mb_strtolower(trim($s)); }
+
+    public static function groupFor(string $subject,array $groups): string
+    {
+        foreach ($groups as $group=>$subjects) foreach ($subjects as $item) if (self::norm($subject)===self::norm($item)) return $group;
+        return '';
+    }
+
+    public static function matches(array $rule,array $details,?int $class=null): bool
+    {
+        if (!empty($rule['subject']) && self::norm($rule['subject'])!==self::norm($details['subject']??'')) return false;
+        if (!empty($rule['group']) && self::norm($rule['group'])!==self::norm($details['group']??'')) return false;
+        if (!empty($rule['transport']) && !in_array($rule['transport'],$details['transport']??[],true)) return false;
+        if (!empty($rule['class_id'])) return $class!==null ? (int)$rule['class_id']===$class : in_array((int)$rule['class_id'],$details['class_ids']??[],true);
+        return true;
+    }
+
+    public static function specificity(array $rule): int
+    {
+        return count(array_filter([$rule['subject']??'',$rule['group']??'',$rule['class_id']??0,$rule['transport']??'']));
+    }
+
+    private function resolve(array $rule,object $row,array $details,$staff): array
+    {
+        $target=$rule['target'];
+        $ids=match($target){
+            'user'=>[(int)$rule['value']],
+            'role'=>$staff->filter(fn($u)=>$u->groupname===(LibraryAccess::ROLES[$rule['value']]??null))->keys()->all(),
+            'applicant'=>[(int)$row->applicant_id],
+            'team'=>$details['team_ids']??[],
+            'drivers'=>$details['driver_ids']??[],
+            'teachers','mentors'=>$this->classLinks()->whereIn('class_id',!empty($rule['class_id'])?[(int)$rule['class_id']]:($details['class_ids']??[]))->where('kind',$target==='teachers'?'teacher':'mentor')->distinct()->pluck('user_id')->all(),
+            default=>[],
+        };
+        return array_values(array_filter(array_unique(array_map('intval',$ids)),fn($id)=>$staff->has($id)));
+    }
+
+    public function buildReviewers(object $row,array $details,array $settings): array
+    {
+        $staff=$this->staff();
+        $result=[];
+        foreach ($settings['steps'] as $index=>$step) {
+            $number=$index+1;$ids=[];
+            foreach ($details['class_ids']?:[null] as $class) {
+                $rules=array_values(array_filter($settings['approval_rules'],fn($rule)=>(int)$rule['step']===$number && self::matches($rule,$details,$class)));
+                if (!$rules) throw ValidationException::withMessages(['workflow'=>'Geen verantwoordelijke ingesteld voor stap '.$number.' ('.$step['name'].').']);
+                $specificity=max(array_map([self::class,'specificity'],$rules));
+                $matched=[];
+                foreach ($rules as $rule) if (self::specificity($rule)===$specificity) $matched=array_merge($matched,$this->resolve($rule,$row,$details,$staff));
+                $matched=array_values(array_diff(array_unique($matched),[(int)$row->applicant_id]));
+                if (!$matched) throw ValidationException::withMessages(['workflow'=>'Geen actieve, onafhankelijke beoordelaar voor stap '.$number.' ('.$step['name'].').']);
+                $ids=array_merge($ids,$matched);
+            }
+            $result[$number]=array_map(fn($id)=>['id'=>$id,'name'=>self::name($staff->get($id))],array_values(array_unique($ids)));
+        }
+        if (!$result) throw ValidationException::withMessages(['workflow'=>'Stel minstens één goedkeuringsstap in.']);
+        return $result;
+    }
+
+    public function event(object $row,int $actor,string $event,?string $note=null,?array $snapshot=null): void
+    {
+        $person=$this->staff()->get($actor);
+        DB::table('ema_events')->insert(['request_id'=>$row->id,'revision'=>$row->revision,'actor_id'=>$actor,'actor_name'=>$person?self::name($person):'Personeelslid #'.$actor,'event'=>$event,'note'=>$note,'snapshot'=>$snapshot===null?null:self::encode($snapshot),'created_at'=>now()]);
+    }
+
+    public function enqueue(object $row,string $event,array $settings,?string $note=null,int $step=0,array $explicit=[]): void
+    {
+        $details=self::decode($row->details);
+        $staff=$this->staff();
+        $ids=$explicit;
+        if (in_array($event,['submitted','rejected','approved','planned','cancelled'],true)) $ids[]=(int)$row->applicant_id;
+        foreach ($settings['recipient_rules'] as $rule) if ($rule['event']===$event && self::matches($rule,$details)) $ids=array_merge($ids,$this->resolve($rule,$row,$details,$staff));
+        $ids=array_values(array_unique(array_map('intval',$ids)));
+        $template=$settings['templates'][$event]??self::defaults()['templates'][$event];
+        $url=route('ema.show',$row->id);
+        $vars=['{titel}'=>$row->title,'{aanvrager}'=>$details['applicant_name']??'','{datum}'=>\Illuminate\Support\Carbon::parse($row->starts_at)->format('d/m/Y H:i'),' {klassen}'=>'','{klassen}'=>implode(', ',$details['class_names']??[]),'{vervoer}'=>implode(', ',array_map(fn($t)=>self::TRANSPORT[$t]??$t,$details['transport']??[])),'{reden}'=>$note??'','{stap}'=>$step?($settings['steps'][$step-1]['name']??''):'','{link}'=>$url,'{vervoerlink}'=>route('ema.document',['id'=>$row->id,'vervoer'=>1])];
+        $subject=mb_substr(strtr($template['subject'],$vars),0,180);
+        $body=strtr($template['body'],$vars);
+        if (!str_contains($body,$url)) $body.="\n\n".$url;
+        foreach ($ids as $id) {
+            $person=$staff->get($id);
+            if (!$person) continue;
+            DB::table('ema_notifications')->insertOrIgnore(['school_id'=>self::SCHOOL,'request_id'=>$row->id,'revision'=>$row->revision,'event'=>$event,'step'=>$step,'user_id'=>$id,'username'=>$person->username,'subject'=>$subject,'body'=>$body,'status'=>'pending','created_at'=>now(),'updated_at'=>now()]);
+        }
+    }
+
+    public function beginReview(object $row,array $settings,int $actor): void
+    {
+        $details=self::decode($row->details);
+        $details['group']=self::groupFor($details['subject']??'',$settings['groups']);
+        $reviewers=$this->buildReviewers($row,$details,$settings);
+        $row->revision++;
+        $row->status='review';$row->current_step=1;$row->details=self::encode($details);
+        // Keep the entire versioned routing/notification policy, not the live settings.
+        $snapshot=$settings;unset($snapshot['enabled']);
+        DB::table('ema_requests')->where('id',$row->id)->where('school_id',self::SCHOOL)->update(['revision'=>$row->revision,'status'=>'review','current_step'=>1,'details'=>$row->details,'workflow'=>self::encode($snapshot),'updated_at'=>now()]);
+        foreach ($reviewers as $step=>$people) foreach ($people as $person) DB::table('ema_reviewers')->insert(['request_id'=>$row->id,'revision'=>$row->revision,'step'=>$step,'user_id'=>$person['id'],'name'=>$person['name'],'status'=>'pending']);
+        $this->event($row,$actor,'submitted',null,$details);
+        $this->enqueue($row,'submitted',$snapshot);
+        $this->enqueue($row,'review',$snapshot,null,1,array_column($reviewers[1],'id'));
+    }
+}
