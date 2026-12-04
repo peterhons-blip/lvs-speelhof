@@ -1,0 +1,26 @@
+# EMA – installatie en praktijktest
+
+## Installatie
+- Uitsluitend voor school 1 en bestaande Smartschool-personeelsaccounts.
+- Maak eerst een gecontroleerde databankback-up. Draai uitsluitend de nieuwe migratie:
+  php artisan migrate --path=database/migrations/2026_12_04_160000_create_ema_tables.php --force
+- Bouw config-, route- en viewcache opnieuw op. Geen nieuwe Composer-afhankelijkheden.
+- Rechten via Beheer → Rollen en rechten. Geef leerkrachten ema.view en ema.create; beoordelaars ema.view en ema.approve; secretariaat ema.view en ema.plan, eventueel ema.all.view; ICT heeft de geregistreerde rechten automatisch.
+- Ontvangers van automatische berichten hebben ema.view nodig. Gebruik bestaande rollen of selecteer afzonderlijke medewerkers. Geen nieuwe schoolrollen of standaardtoekenningen.
+- EMA → Workflow & ontvangers: vul vakgroepindeling en minstens één verantwoordelijke per stap in. Stel een algemene terugvalregel in voor vakken zonder specifieke toewijzing. De voorgestelde ontvangersregels zijn aanpasbaar en moeten worden gecontroleerd. De aanvrager mag nooit de eigen aanvraag goedkeuren.
+- De automatische Smartschool-verzending staat standaard uit. Activeer pas na controle van rechten, regels, afzender en sjablonen. De bestaande Laravel-scheduler moet elke minuut draaien. Controleer met php artisan schedule:list. De worker behandelt maximaal 25 berichten per uitvoering. Onzekere verzendingen worden niet automatisch herhaald.
+- Privébijlagen worden opgeslagen op de lokale private Laravel-disk. Het bestaande databaseback-upproces omvat geen bijlagebestanden. Controleer afzonderlijke bestandsback-up indien deze documenten bewaard moeten worden.
+- Geen gedeelde drive-koppeling. Het definitieve document en het vervoersformulier zijn afzonderlijke A4-afdrukweergaven via de browser; afdrukken of opslaan als PDF gebeurt via het printdialoogvenster.
+
+## Functionele test (afzonderlijke testomgeving, verzending UIT)
+1. Geef een fictieve medewerker de aanvraagrechten en twee andere fictieve medewerkers beoordelingsrechten.
+2. Stel twee stappen in, met een specifieke vakgroepregel en algemene fallback. Maak een concept, voeg een PDF-bijlage toe en dien in. Controleer automatisch ingevulde aanvrager, klasnamen, groepsindeling en deelnemers.
+3. Controleer dat niet-toegewezen medewerkers de aanvraag niet kunnen openen/beoordelen, en dat de aanvrager niet zelf kan goedkeuren.
+4. Keur af met een reden, pas aan en dien opnieuw in. Controleer nieuwe revisie en oude historiek. Keur beide stappen goed.
+5. Controleer outbox, één bericht per ontvanger per gebeurtenis, aanvullende ontvangers bij bus/trein en eigen vervoer. Test dat gewijzigde workflow-instellingen geen bestaande beoordelingsketen wijzigen.
+6. Plan via secretariaat, bekijk kalender, druk A4-aanvraag en vervoersformulier af. Controleer bijlagen en mogelijke overlappingen.
+7. Annuleer en controleer de auditgegevens. Controleer dat oude openstaande beoordelingsberichten bij verwerking worden overgeslagen.
+8. Test uitsluitend met uitdrukkelijke toestemming de daadwerkelijke Smartschool-verzending naar gecontroleerde ontvangers. Controleer ontvangst en deeplinks na opnieuw aanmelden. Test nooit met echte, onbedoelde ontvangers.
+
+## Afbakening
+De school heeft nog geen definitieve lijst met vakgroepen, beoordelaars en ontvangers opgegeven; die wordt in de instellingen ingevuld. Het vervoersformulier is een generiek intern ondertekenformulier, geen vastgesteld juridisch of verzekeringsformulier. Er is geen automatische integratie met Untis, gedeelde drive of externe ticketboekingen; planning en ticketopvolging gebeuren door de verantwoordelijke medewerkers.

@@ -1,0 +1,6 @@
+<div class="ema-step-config" data-ema-row>
+<div class="ema-field"><label>Stap</label><strong data-ema-step-number>{{ is_numeric($index)?$index+1:'—' }}</strong></div>
+<div class="ema-field"><label>Naam van de stap</label><input name="steps[{{ $index }}][name]" data-step-field="name" value="{{ $step['name']??'' }}" required maxlength="100" placeholder="Bijv. Directie"></div>
+<div class="ema-field"><label>Goedkeuringswijze</label><select name="steps[{{ $index }}][mode]" data-step-field="mode"><option value="any" @selected(($step['mode']??'any')==='any')>Eén beoordelaar volstaat</option><option value="all" @selected(($step['mode']??'')==='all')>Alle beoordelaars</option></select></div>
+<div class="ema-actions"><button type="button" class="library-button library-button-secondary" data-ema-move="-1" aria-label="Stap omhoog">↑</button><button type="button" class="library-button library-button-secondary" data-ema-move="1" aria-label="Stap omlaag">↓</button><button type="button" class="library-button library-button-secondary ema-danger" data-ema-remove>Verwijderen</button></div>
+</div>
