@@ -91,8 +91,17 @@ return [
         'permissions' => ['edbi.view' => 'EDBI-instrument bekijken (pas werkzaam na implementatie)'],
     ],
     'ema' => [
-        'label' => 'EMA (toekomstig)',
-        'permissions' => ['ema.view' => 'EMA-module bekijken (pas werkzaam na implementatie)'],
+        'label' => 'EMA · Extra-murosactiviteiten',
+        'permissions' => [
+            'ema.view' => 'EMA-module openen en eigen/toegewezen aanvragen bekijken',
+            'ema.create' => 'Eigen EMA-aanvragen aanmaken, bewerken, indienen en intrekken',
+            'ema.approve' => 'Toegewezen goedkeuringsstappen beoordelen',
+            'ema.all.view' => 'Alle EMA-aanvragen binnen de school raadplegen',
+            'ema.plan' => 'Goedgekeurde EMA’s inplannen en annuleren',
+            'ema.settings.manage' => 'Goedkeuringsstappen, vakgroepen, ontvangersregels en verzending beheren',
+            'ema.templates.manage' => 'Smartschool-berichtsjablonen beheren',
+            'ema.notifications.manage' => 'Verzendhistoriek bekijken en onzekere verzendingen opnieuw klaarzetten',
+        ],
     ],
     'onboarding' => [
         'label' => 'Onboarding personeel (toekomstig)',

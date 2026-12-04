@@ -134,7 +134,7 @@ final class EmaWorkflow
         $target=$rule['target'];
         $ids=match($target){
             'user'=>[(int)$rule['value']],
-            'role'=>$staff->filter(fn($u)=>$u->groupname===(LibraryAccess::ROLES[$rule['value']]??null))->keys()->all(),
+            'role'=>$staff->filter(fn($u)=>mb_strtolower($u->groupname)===mb_strtolower(LibraryAccess::ROLES[$rule['value']]??''))->keys()->all(),
             'applicant'=>[(int)$row->applicant_id],
             'team'=>$details['team_ids']??[],
             'drivers'=>$details['driver_ids']??[],
@@ -147,7 +147,7 @@ final class EmaWorkflow
     /** Match the portal's role/individual permission precedence for recipients. */
     public function staffCan(object $staff,string $permission): bool
     {
-        $role=array_search($staff->groupname,LibraryAccess::ROLES,true);
+        $role=array_search(mb_strtolower($staff->groupname),array_map('mb_strtolower',LibraryAccess::ROLES),true);
         if ($role===false) return false;
         if ($role==='ict_coordinator') return true;
         $override=DB::table('portal_user_permissions')->where('user_id',$staff->id)->where('permission',$permission)->value('allowed');

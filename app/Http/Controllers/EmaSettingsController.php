@@ -60,7 +60,7 @@ class EmaSettingsController extends Controller
     public function update(Request $request)
     {
         $actor=$this->actor($request,'ema.settings.manage');
-        $validation=['enabled'=>'nullable|in:1','steps'=>'required|array|min:1|max:8','steps.*.name'=>'required|string|max:100','steps.*.mode'=>'required|in:any,all','groups'=>'nullable|string|max:12000','approval_rules'=>'nullable|array|max:100','recipient_rules'=>'nullable|array|max:100','approval_rules.*.step'=>'required|integer|min:1|max:8','recipient_rules.*.event'=>'required|in:'.implode(',',array_keys(EmaWorkflow::EVENTS))];
+        $validation=['enabled'=>'nullable|in:1','steps'=>'required|array|min:1|max:8','steps.*.name'=>'required|string|max:100','steps.*.mode'=>'required|in:any,all','groups'=>'nullable|string|max:12000','approval_rules'=>'nullable|array|max:50','recipient_rules'=>'nullable|array|max:50','approval_rules.*.step'=>'required|integer|min:1|max:8','recipient_rules.*.event'=>'required|in:'.implode(',',array_keys(EmaWorkflow::EVENTS))];
         foreach (['approval_rules','recipient_rules'] as $key) $validation+=[$key.'.*.subject'=>'nullable|string|max:150',$key.'.*.group'=>'nullable|string|max:100',$key.'.*.class_id'=>'nullable|integer|min:0',$key.'.*.transport'=>'nullable|in:'.implode(',',array_keys(EmaWorkflow::TRANSPORT)),$key.'.*.target'=>'required|in:'.($key==='approval_rules'?'user,role':implode(',',array_keys(EmaWorkflow::TARGETS))),$key.'.*.value'=>'nullable|string|max:100'];
         $data=$request->validate($validation);$steps=array_values($data['steps']);$groups=[];$seen=[];
         foreach (preg_split('/\R/u',$data['groups']??'') as $line) {

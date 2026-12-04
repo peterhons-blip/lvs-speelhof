@@ -19,6 +19,28 @@ Route::get('/mijn-portaal', [\App\Http\Controllers\ExternalPortalController::cla
 Route::post('/mijn-portaal/aanvragen', [\App\Http\Controllers\ExternalLibraryWorkflowController::class,'submit'])->name('external.requests.submit')->middleware('throttle:20,1');
 // ===== Protected (na SSO) =====
 Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\RecordManagementActivity::class])->group(function () {
+    Route::prefix('ema')->name('ema.')->group(function () {
+        Route::get('/', [\App\Http\Controllers\EmaController::class,'index'])->name('index');
+        Route::get('/kalender', [\App\Http\Controllers\EmaController::class,'calendar'])->name('calendar');
+        Route::get('/nieuw', [\App\Http\Controllers\EmaController::class,'create'])->name('create');
+        Route::post('/nieuw', [\App\Http\Controllers\EmaController::class,'store'])->middleware('throttle:20,1')->name('store');
+        Route::get('/instellingen', [\App\Http\Controllers\EmaSettingsController::class,'index'])->name('settings');
+        Route::post('/instellingen', [\App\Http\Controllers\EmaSettingsController::class,'update'])->name('settings.save');
+        Route::get('/berichtsjablonen', [\App\Http\Controllers\EmaSettingsController::class,'templates'])->name('templates');
+        Route::post('/berichtsjablonen', [\App\Http\Controllers\EmaSettingsController::class,'saveTemplate'])->name('templates.save');
+        Route::get('/berichten', [\App\Http\Controllers\EmaSettingsController::class,'notifications'])->name('notifications');
+        Route::post('/berichten/{notification}/opnieuw', [\App\Http\Controllers\EmaSettingsController::class,'retry'])->whereNumber('notification')->middleware('throttle:10,1')->name('notifications.retry');
+        Route::get('/{id}', [\App\Http\Controllers\EmaController::class,'show'])->whereNumber('id')->name('show');
+        Route::get('/{id}/bewerken', [\App\Http\Controllers\EmaController::class,'edit'])->whereNumber('id')->name('edit');
+        Route::put('/{id}', [\App\Http\Controllers\EmaController::class,'update'])->whereNumber('id')->middleware('throttle:20,1')->name('update');
+        Route::post('/{id}/beslissing', [\App\Http\Controllers\EmaController::class,'decide'])->whereNumber('id')->middleware('throttle:20,1')->name('decide');
+        Route::post('/{id}/inplannen', [\App\Http\Controllers\EmaController::class,'plan'])->whereNumber('id')->name('plan');
+        Route::post('/{id}/annuleren', [\App\Http\Controllers\EmaController::class,'cancel'])->whereNumber('id')->name('cancel');
+        Route::get('/{id}/document', [\App\Http\Controllers\EmaController::class,'document'])->whereNumber('id')->name('document');
+        Route::post('/{id}/bijlagen', [\App\Http\Controllers\EmaController::class,'upload'])->whereNumber('id')->middleware('throttle:15,1')->name('attachments.upload');
+        Route::get('/{id}/bijlagen/{attachment}', [\App\Http\Controllers\EmaController::class,'download'])->whereNumber(['id','attachment'])->name('attachments.download');
+        Route::delete('/{id}/bijlagen/{attachment}', [\App\Http\Controllers\EmaController::class,'removeAttachment'])->whereNumber(['id','attachment'])->name('attachments.remove');
+    });
     Route::get('/logs', [\App\Http\Controllers\PortalLogsController::class,'index'])->name('logs.index');
     Route::get('/logs/{section}', [\App\Http\Controllers\PortalLogsController::class,'show'])->whereIn('section',['aanmeldingen','beheer','email','smartschool','synchronisaties','taken','systeemfouten','bibliotheek'])->name('logs.show');
     Route::get('/mijn-bibliotheek', [\App\Http\Controllers\ExternalPortalController::class,'staff'])->name('personal-library.index');

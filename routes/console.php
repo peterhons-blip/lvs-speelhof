@@ -49,3 +49,6 @@ Schedule::command('monitor:scheduled secretariat_reminders')->dailyAt('08:15')->
 
 // Klassen, vakleerkrachten en titularissen na leerlingen- en personeelssync.
 Schedule::command('monitor:scheduled class_staff_sync')->dailyAt('05:00')->timezone('Europe/Brussels')->withoutOverlapping()->appendOutputTo(storage_path('logs/smartschool_sync_klaskoppelingen.log'));
+
+// EMA-outbox: verwerkt alleen Smartschool-berichten nadat verzending is ingeschakeld.
+Schedule::command('ema:send-notifications')->everyMinute()->withoutOverlapping(10);

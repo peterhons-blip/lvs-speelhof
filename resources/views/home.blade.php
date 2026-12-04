@@ -110,11 +110,14 @@
                     <strong>EDBI-instrument</strong>
                     <span>Toekomstige module voor het EDBI-instrument.</span>
                 </div>
-                <div class="portal-module portal-module-disabled" aria-disabled="true">
-                    <span class="portal-module-icon" aria-hidden="true">▦</span><span class="portal-module-status">Binnenkort</span>
+                @if(Route::has('ema.index') && !session('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request()) && app(\App\Services\LibraryAccess::class)->has(request(),'ema.view'))
+                <a class="portal-module portal-module-active" href="{{ route('ema.index') }}">
+                    <span class="portal-module-icon" aria-hidden="true">▦</span>
                     <strong>EMA's</strong>
-                    <span>Extra-murosactiviteiten aanvragen, goedkeuren en opvolgen.</span>
-                </div>
+                    <span>Extra-murosactiviteiten aanvragen, goedkeuren, inplannen en opvolgen.</span>
+                    <span class="portal-module-footer">Open de toepassing <span aria-hidden="true">→</span></span>
+                </a>
+                @endif
                 <div class="portal-module portal-module-disabled" aria-disabled="true">
                     <span class="portal-module-icon" aria-hidden="true">⊕</span><span class="portal-module-status">Binnenkort</span>
                     <strong>Onboarding personeel</strong>
@@ -129,7 +132,7 @@
 
             <div class="portal-information">
                 <strong>Binnenkort beschikbaar</strong>
-                <span>Aanvraag bestelling, EDBI-instrument, EMA's, Onboarding personeel en Nascholingen worden later toegevoegd.</span>
+                <span>Aanvraag bestelling, EDBI-instrument, Onboarding personeel en Nascholingen worden later toegevoegd.</span>
             </div>
         </main>
     @endif

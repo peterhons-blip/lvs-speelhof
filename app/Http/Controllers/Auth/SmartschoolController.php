@@ -147,6 +147,8 @@ class SmartschoolController extends Controller
                 'groups.groupname as groupname',
             ]);
 
+        // Only reconstruct known internal EMA destinations. Never redirect to a supplied host.
+        $emaIntended = (string) $request->session()->get('intended_url','');
         $request->session()->invalidate();
         $request->session()->regenerateToken();
         // 4. Sla de info op in de sessie
@@ -162,6 +164,14 @@ class SmartschoolController extends Controller
         ]);
 
         \App\Services\PortalActivityLog::record('login','success',$username,'staff');
+        $emaPath=parse_url($emaIntended,PHP_URL_PATH);
+        if (is_string($emaPath) && preg_match('#^/ema/([1-9][0-9]*)(/document)?$#D',$emaPath,$matches)) {
+            if (!empty($matches[2])) {
+                parse_str((string)parse_url($emaIntended,PHP_URL_QUERY),$query);
+                return redirect()->route('ema.document',['id'=>$matches[1]]+(!empty($query['vervoer'])?['vervoer'=>1]:[]));
+            }
+            return redirect()->route('ema.show',$matches[1]);
+        }
         return redirect('/'); // redirect na login
     }
 

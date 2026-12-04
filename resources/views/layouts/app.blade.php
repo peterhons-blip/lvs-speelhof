@@ -256,11 +256,42 @@ $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccoun
                         @endif
                     </div>
                     @endif
+                    @if(Route::has('ema.index') && !$isExternal && !session('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request()) && app(\App\Services\LibraryAccess::class)->has(request(),'ema.view'))
+                    <div class="portal-nav-module">
+                        <a href="{{ route('ema.index') }}" class="portal-nav-link {{ request()->routeIs('ema.*')?'is-current':'' }}">
+                            <span class="portal-nav-icon" aria-hidden="true">▦</span> EMA's
+                        </a>
+                        @if(request()->routeIs('ema.*'))
+                        <nav class="portal-nav-submenu" aria-label="EMA-subnavigatie">
+                            <a class="portal-nav-subitem {{ request()->routeIs('ema.index','ema.show','ema.edit')?'is-active':'' }}" href="{{ route('ema.index') }}">Overzicht</a>
+                            @if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.create'))
+                            <a class="portal-nav-subitem {{ request()->routeIs('ema.create')?'is-active':'' }}" href="{{ route('ema.create') }}">Nieuwe EMA</a>
+                            <a class="portal-nav-subitem" href="{{ route('ema.index',['filter'=>'mine']) }}">Mijn aanvragen</a>
+                            @endif
+                            @if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.approve'))
+                            <a class="portal-nav-subitem" href="{{ route('ema.index',['filter'=>'review']) }}">Te beoordelen</a>
+                            @endif
+                            <a class="portal-nav-subitem {{ request()->routeIs('ema.calendar')?'is-active':'' }}" href="{{ route('ema.calendar') }}">Kalender</a>
+                            @if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.plan'))
+                            <a class="portal-nav-subitem" href="{{ route('ema.index',['filter'=>'approved']) }}">In te plannen</a>
+                            @endif
+                            @if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.settings.manage'))
+                            <a class="portal-nav-subitem {{ request()->routeIs('ema.settings*')?'is-active':'' }}" href="{{ route('ema.settings') }}">Workflow &amp; ontvangers</a>
+                            @endif
+                            @if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.templates.manage'))
+                            <a class="portal-nav-subitem {{ request()->routeIs('ema.templates*')?'is-active':'' }}" href="{{ route('ema.templates') }}">Berichtsjablonen</a>
+                            @endif
+                            @if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.notifications.manage'))
+                            <a class="portal-nav-subitem {{ request()->routeIs('ema.notifications*')?'is-active':'' }}" href="{{ route('ema.notifications') }}">Verzendhistoriek</a>
+                            @endif
+                        </nav>
+                        @endif
+                    </div>
+                    @endif
                     @unless($isExternal)
                     <span class="portal-sidebar-label portal-sidebar-label-secondary">BINNENKORT</span>
                     <span class="portal-nav-link is-disabled" aria-disabled="true"><span class="portal-nav-icon" aria-hidden="true">▣</span> Aanvraag bestelling <span class="portal-nav-lock" aria-hidden="true">⌁</span></span>
                     <span class="portal-nav-link is-disabled" aria-disabled="true"><span class="portal-nav-icon" aria-hidden="true">◈</span> EDBI-instrument <span class="portal-nav-lock" aria-hidden="true">⌁</span></span>
-                    <span class="portal-nav-link is-disabled" aria-disabled="true"><span class="portal-nav-icon" aria-hidden="true">▦</span> EMA's <span class="portal-nav-lock" aria-hidden="true">⌁</span></span>
                     <span class="portal-nav-link is-disabled" aria-disabled="true"><span class="portal-nav-icon" aria-hidden="true">⊕</span> Onboarding personeel <span class="portal-nav-lock" aria-hidden="true">⌁</span></span>
                     <span class="portal-nav-link is-disabled" aria-disabled="true"><span class="portal-nav-icon" aria-hidden="true">◇</span> Nascholingen <span class="portal-nav-lock" aria-hidden="true">⌁</span></span>
                     @endunless

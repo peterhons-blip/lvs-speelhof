@@ -1,0 +1,25 @@
+<dl class="ema-details">
+@foreach([
+'Aanvrager'=>$details['applicant_name']??'',
+'Soort activiteit'=>$details['type']??'',
+'Vak'=>$details['subject']??'',
+'Vakgroep'=>$details['group']??'',
+'Klassen'=>implode(', ',$details['class_names']??[]),
+'Aantal leerlingen'=>$details['student_count']??'',
+'Vertrek / aanvang'=>$row->starts_at?\Illuminate\Support\Carbon::parse($row->starts_at)->format('d/m/Y H:i'):'',
+'Terugkomst / einde'=>$row->ends_at?\Illuminate\Support\Carbon::parse($row->ends_at)->format('d/m/Y H:i'):'',
+'Vertrekplaats'=>$details['departure']??'',
+'Bestemming'=>$details['destination']??'',
+'Adres'=>$details['address']??'',
+'Contact'=>$details['contact']??'',
+'Vervoer'=>implode(', ',array_map(fn($t)=>\App\Services\EmaWorkflow::TRANSPORT[$t]??$t,$details['transport']??[])),
+'Chauffeurs'=>implode(', ',$details['driver_names']??[]),
+'Totale kost'=>isset($details['cost_total'])?'€ '.number_format((float)$details['cost_total'],2,',','.'):'',
+'Kost per leerling'=>isset($details['cost_student'])?'€ '.number_format((float)$details['cost_student'],2,',','.'):'',
+] as $label=>$value)
+<div><dt>{{ $label }}</dt><dd>{{ $value!==''?$value:'—' }}</dd></div>
+@endforeach
+@foreach(['Begeleidende personeelsleden'=>implode(', ',$details['team_names']??[]),'Omschrijving en programma'=>$details['description']??'','Leerdoelen en pedagogische meerwaarde'=>$details['goals']??'','Financiering'=>$details['funding']??'','Praktische organisatie'=>$details['organisation']??'','Veiligheid en toegankelijkheid'=>$details['safety']??'','Gevolgen schoolwerking'=>$details['school_impact']??'','Aanvullende opmerkingen'=>$details['remarks']??'','Opmerking inplanning'=>$row->planning_note??''] as $label=>$value)
+<div class="ema-detail-full"><dt>{{ $label }}</dt><dd>{{ $value!==''?$value:'—' }}</dd></div>
+@endforeach
+</dl>

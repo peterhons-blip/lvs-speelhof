@@ -30,7 +30,7 @@ class SendEmaNotifications extends Command
                 if (!$ema->settings()['enabled']) break;
                 $row=DB::table('ema_requests')->where('school_id',EmaWorkflow::SCHOOL)->where('id',$item->request_id)->first();
                 $person=$staff->get($item->user_id);
-                $valid=$row && (int)$row->revision===(int)$item->revision && $person && $person->username===$item->username;
+                $valid=$row && (int)$row->revision===(int)$item->revision && $person && $person->username===$item->username && $ema->staffCan($person,'ema.view');
                 if ($valid) $valid=match($item->event){
                     'review'=>$row->status==='review' && (int)$row->current_step===(int)$item->step,
                     'submitted'=>$row->status==='review',
@@ -47,7 +47,12 @@ class SendEmaNotifications extends Command
                 if (!DB::table('ema_notifications')->where('id',$item->id)->where('status','pending')->update(['status'=>'sending','attempted_at'=>now(),'updated_at'=>now()])) continue;
                 try {
                     // SmartschoolSoap handles the central send log. HTML escape user input.
-                    $reply=$soap->sendMessage($item->username,$item->subject,nl2br(e($item->body)),(string)($school->smartschool_verzender?:config('services.smartschool.sender')),false,0);
+                    $body=nl2br(e($item->body));
+                    $links=[route('ema.document',['id'=>$row->id,'vervoer'=>1]),route('ema.show',$row->id)];
+                    $safeLinks=[];
+                    foreach ($links as $url) $safeLinks[e($url)]='<a href="'.e($url).'">'.e($url).'</a>';
+                    $body=strtr($body,$safeLinks);
+                    $reply=$soap->sendMessage($item->username,$item->subject,$body,(string)($school->smartschool_verzender?:config('services.smartschool.sender')),false,0);
                     if (is_numeric($reply) && (int)$reply!==0) throw new \RuntimeException('Smartschool error code');
                     if ($reply===false) throw new \RuntimeException('Smartschool rejected');
                     DB::table('ema_notifications')->where('id',$item->id)->update(['status'=>'sent','sent_at'=>now(),'updated_at'=>now()]);
