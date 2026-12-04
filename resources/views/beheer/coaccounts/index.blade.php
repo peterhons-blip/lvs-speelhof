@@ -2,7 +2,11 @@
 @section('title','Co-accountbeheer')
 @section('content')
 <main class="library-page">
-<div class="library-page-head"><div><p class="portal-eyebrow">BEHEER / SMARTSCHOOL</p><h1>Co-accountbeheer</h1><p>Zoek een actieve leerling en raadpleeg de gekoppelde ouderaccounts rechtstreeks in Smartschool.</p></div></div>
+<div class="library-page-head"><div><p class="portal-eyebrow">BEHEER / SMARTSCHOOL</p><h1>Co-accountbeheer</h1><p>Zoek een actieve leerling en raadpleeg de gekoppelde ouderaccounts rechtstreeks in Smartschool.</p></div>
+@if(app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.templates.manage'))
+<a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.template') }}">E-mailsjablonen beheren</a>
+@endif
+</div>
 <section class="library-form-card">
 <form method="get" action="{{ route('beheer.coaccounts.index') }}" class="library-form-grid">
 <div class="library-field"><label for="zoek">Leerling zoeken</label><input id="zoek" name="zoek" value="{{ $search }}" placeholder="Naam of gebruikersnaam"></div>
