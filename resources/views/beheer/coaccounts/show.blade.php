@@ -6,6 +6,7 @@
 @section('content')
 <style>
 .ca-list{display:grid;gap:12px}.library-form-card.ca-card{padding:0;margin:0;overflow:hidden}.ca-header{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#eef5f7;border-bottom:1px solid #dfe7ed;padding:10px 16px}.ca-header h2{margin:0;font-size:1.05rem}.ca-meta{color:#60748a;font-size:.78rem}.ca-identity{display:flex;gap:10px;align-items:center}.ca-avatar{display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#dcebed;color:#006c76;font-weight:700}.ca-status{border-radius:5px;padding:4px 9px;font-size:.78rem;font-weight:700;background:#edf2f6;color:#41566b}.ca-active{background:#e5f4eb;color:#17633d}.ca-warn{color:#985b11}.ca-ok{color:#17633d}.ca-content{display:grid;grid-template-columns:1.35fr 1fr 1fr;gap:0;padding:14px 16px}.ca-group{min-width:0;padding:0 16px;border-left:1px solid #e3eaf0}.ca-group:first-child{padding-left:0;border-left:0}.ca-group h3{margin:0 0 8px;font-size:.73rem;letter-spacing:.04em;text-transform:uppercase;color:#173b60}.ca-group dl{margin:0}.ca-group dt{font-size:.77rem;color:#60748a;margin-top:8px}.ca-group dd{margin:2px 0;overflow-wrap:anywhere;font-size:.9rem}.ca-actions{background:#fafcfd;border-top:1px solid #e3eaf0;padding:10px 16px;display:flex;flex-wrap:wrap;align-items:center;gap:8px}.ca-actions details{flex-basis:100%}.ca-actions summary{cursor:pointer;font-weight:600}.ca-actions .library-help{margin:0}.ca-empty{padding:10px 16px}.ca-empty summary{cursor:pointer;font-weight:600}.ca-summary{display:flex;gap:0;flex-wrap:wrap;padding:12px 16px;border:1px solid #dce5ed;background:white;border-radius:8px;margin-bottom:12px}.ca-summary>div{flex:1;min-width:140px;padding:0 14px;border-left:1px solid #e3eaf0}.ca-summary>div:first-child{border:0;padding-left:0}.ca-summary strong{font-size:1.35rem;color:#173b60;margin-right:6px}.ca-summary small{color:#60748a}.ca-note{font-size:.82rem;color:#60748a;margin:0 0 12px}.ca-blocked{font-size:.83rem;color:#985b11;font-weight:600}.ca-history-empty{padding:8px 0;color:#60748a}.ca-toolbar{display:flex;gap:8px;flex-wrap:wrap}.ca-toolbar .library-button{font-size:.85rem}@media(max-width:850px){.ca-content{grid-template-columns:1fr 1fr}.ca-group:last-child{grid-column:1/-1;border-left:0;padding:12px 0 0;margin-top:10px;border-top:1px solid #e3eaf0}}@media(max-width:550px){.ca-content{grid-template-columns:1fr}.ca-group{border-left:0;padding:10px 0;border-bottom:1px solid #e3eaf0}.ca-group:last-child{border:0;margin:0}.ca-summary>div{border:0}}
+.ca-free{padding:0!important;overflow:hidden;margin:0!important}.ca-free-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid #e3eaf0}.ca-free-head h2{margin:0;font-size:1rem}.ca-free-head small{color:#60748a}.ca-free-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 16px;border-bottom:1px solid #edf2f5}.ca-free-row:last-child{border-bottom:0}.ca-free-row .library-button{font-size:.8rem;padding:6px 10px}.ca-free-id{font-weight:600;font-size:.88rem}.ca-free-status{color:#60748a;font-size:.8rem;margin-left:12px}.library-form-card.ca-history{margin-top:12px;padding:16px}.ca-history h2{font-size:1rem;margin:0 0 8px}.ca-history p{margin:4px 0}
 </style>
 <main class="library-page">
 <div class="library-page-head"><div><p class="portal-eyebrow">BEHEER / SMARTSCHOOL</p><h1>Co-accounts · {{ $student->voornaam }} {{ $student->naam }}</h1><p>{{ $student->klasnaam }} · {{ $student->gebruikersnaam }}</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.show',$student->id) }}">Vernieuwen</a><a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.index') }}">Terug naar zoeken</a></div></div>
@@ -31,8 +32,8 @@ Er zijn aanvullende dossier- of contactopmerkingen. Controleer de contactafsprak
 @endif
 @php
 $active=array_filter($accounts,fn($a)=>$a['status']==='actief');
-$visible=array_filter($accounts,fn($a)=>$a['status']==='actief'||$a['name']||$a['email']);
-$empty=array_filter($accounts,fn($a)=>!in_array($a,$visible,true));
+$empty=array_filter($accounts,fn($a)=>\App\Http\Controllers\CoAccountController::isEmptySlot($a));
+$visible=array_filter($accounts,fn($a)=>!\App\Http\Controllers\CoAccountController::isEmptySlot($a));
 @endphp
 <div class="ca-summary"><div><strong>{{ count($active) }}/6</strong><small>Actieve co-accounts</small></div><div><strong>{{ count(array_filter($active,fn($a)=>$a['verified'])) }}</strong><small>Geverifieerde e-mails</small></div><div><strong>{{ count(array_filter($active,fn($a)=>!$a['email'])) }}</strong><small>Ontbrekende e-mails</small></div></div>
 <p class="ca-note">Actuele gegevens uit Smartschool · Wachtwoordreset en e-mailwijziging nog niet vrijgegeven.
@@ -69,16 +70,25 @@ $empty=array_filter($accounts,fn($a)=>!in_array($a,$visible,true));
 </section>
 @endforeach
 @if(count($empty))
-<details class="library-form-card ca-empty"><summary>Niet-ingevulde / inactieve accountplaatsen ({{ count($empty) }})</summary>
+<section class="library-form-card ca-free">
+<div class="ca-free-head"><div><h2>Vrije co-accounts ({{ count($empty) }})</h2><small>Beschikbare accountplaatsen in Smartschool</small></div>
+@if(!$adult && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.create'))
+<a class="library-button library-button-primary" href="{{ route('beheer.coaccounts.create',[$student->id,reset($empty)['number']]) }}">+ Co-account toevoegen</a>
+@endif
+</div>
 @foreach($empty as $account)
-<p>Co-account {{ $account['number'] }} — {{ $account['status'] ?: 'Onbekende status' }}</p>
+<div class="ca-free-row"><div><span class="ca-free-id">Co-account {{ $account['number'] }}</span><span class="ca-free-status">Vrij</span></div>
+@if(!$adult && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.create'))
+<a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.create',[$student->id,$account['number']]) }}">Toevoegen</a>
+@endif
+</div>
 @endforeach
-</details>
+</section>
 @endif
 </div>
 @endif
 @if($canHistory)
-<section class="library-form-card" style="margin-top:16px"><h2>Historiek herstelinstructies</h2><p class="library-help">Laatste 30 verzendpogingen. Dit is geen bewijs van aflevering of een wachtwoordreset.</p><div class="library-table-wrap"><table class="library-table"><thead><tr><th>Datum</th><th>Co-account</th><th>Uitgevoerd door</th><th>Status</th></tr></thead><tbody>
+<section class="library-form-card ca-history"><h2>Historiek herstelinstructies</h2><p class="library-help">Laatste 30 verzendpogingen. Dit is geen bewijs van aflevering of een wachtwoordreset.</p><div class="library-table-wrap"><table class="library-table"><thead><tr><th>Datum</th><th>Co-account</th><th>Uitgevoerd door</th><th>Status</th></tr></thead><tbody>
 @forelse($history as $item)
 <tr><td>{{ $item->created_at }}</td><td>{{ $item->coaccount }}</td><td>{{ $item->sender }}</td><td>{{ ['sent'=>'Verstuurd','failed'=>'Niet bevestigd','pending'=>'In behandeling / onbekend'][$item->status]??$item->status }}</td></tr>
 @empty

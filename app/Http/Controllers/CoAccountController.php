@@ -59,6 +59,33 @@ class CoAccountController extends Controller
         return response()->view('beheer.coaccounts.show',compact('student','accounts','error','adult','contactWarning','canSend','canHistory','history'))->header('Cache-Control','private, no-store');
     }
 
+    public function create(Request $request, LibraryAccess $access, int $student, int $account)
+    {
+        $this->authorizeStaff($request,$access);
+        $access->requirePermission($request,'beheer.coaccounts.create');
+        abort_unless($account>=1 && $account<=6,404);
+        $student=$this->students()->where('leerlingen.id',$student)->first();
+        abort_unless($student,404);
+        try {
+            [$accounts,$adult,$contactWarning]=$this->readAccounts($student);
+        } catch(\Throwable) {
+            return redirect()->route('beheer.coaccounts.show',$student->id)->withErrors(['create'=>'De actuele accountplaatsen konden niet worden gecontroleerd.']);
+        }
+        $target=$accounts[$account-1];
+        abort_unless(!$adult && self::isEmptySlot($target),403);
+        return response()->view('beheer.coaccounts.create',compact('student','account','contactWarning'))->header('Cache-Control','private, no-store');
+    }
+
+    public static function isEmptySlot(array $account): bool
+    {
+        return ($account['status']??'')==='niet actief'
+            && !($account['name']??'') && !($account['relation']??'')
+            && !($account['email']??'') && !($account['phone']??'')
+            && !($account['mobile']??'') && !($account['last_login']??'')
+            && !($account['authenticator']??false) && !($account['yubikey']??false)
+            && !($account['legal']??false);
+    }
+
     private function readAccounts(object $student): array
     {
         $adult=!$student->geboortedatum || \Illuminate\Support\Carbon::parse($student->geboortedatum)->addYears(18)->startOfDay()->lte(now('Europe/Brussels'));

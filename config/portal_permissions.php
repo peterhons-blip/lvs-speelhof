@@ -160,6 +160,7 @@ return [
             'beheer.classes.manage' => 'Klassen en personeelskoppelingen beheren',
             'beheer.students.manage' => 'Leerlingenbeheer bekijken',
             'beheer.coaccounts.view' => 'Co-accountbeheer en actuele contactgegevens raadplegen',
+            'beheer.coaccounts.create' => 'Nieuwe co-account voorbereiden en registreren',
             'beheer.coaccounts.recovery.send' => 'Wachtwoordherstelinstructies mailen naar geverifieerde co-accounts',
             'beheer.coaccounts.history.view' => 'Historiek van co-accountacties raadplegen',
             'beheer.coaccounts.templates.manage' => 'Sjabloon voor herstelinstructies beheren',
