@@ -102,10 +102,15 @@ class SmartschoolSoap
         $this->assertCoAccountWriteResult($this->client->saveUserParameter($this->accesscode,$username,$field.'_coaccount'.$slot,$value));
     }
 
-    public function resetCoAccountPassword(string $username,int $slot,string $password): void
+    public function resetCoAccountPassword(string $username,int $slot,#[\SensitiveParameter] string $password): void
     {
         if($slot<1 || $slot>6) throw new \InvalidArgumentException('Invalid co-account slot');
-        $this->assertCoAccountWriteResult($this->client->savePassword($this->accesscode,$username,$password,$slot,1));
+        $client=new SoapClient(config('services.smartschool.wsdl'),['trace'=>false,'exceptions'=>true]);
+        try {
+            $this->assertCoAccountWriteResult($client->savePassword($this->accesscode,$username,$password,$slot,1));
+        } catch(\Throwable){
+            throw new \RuntimeException('Smartschool password write not confirmed');
+        }
     }
 
     private function assertCoAccountWriteResult(mixed $result): void

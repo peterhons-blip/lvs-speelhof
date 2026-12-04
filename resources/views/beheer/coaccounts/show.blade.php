@@ -87,17 +87,22 @@ $caId='ca-'.$account['number'];
 <form method="post" action="{{ route('beheer.coaccounts.reset',[$student->id,$account['number']]) }}">
 @csrf
 <p><strong>Wachtwoord opnieuw instellen</strong></p>
-<p class="library-help">Het vorige wachtwoord wordt ongeldig. Gebruik de officiële Smartschool-herstelfunctie voor toegang.</p>
+<p class="library-help">Het vorige wachtwoord wordt ongeldig. De ouder ontvangt de gedeelde gebruikersnaam, het co-accountnummer en een tijdelijk wachtwoord per mail.</p>
 <label class="ca-confirm"><input type="checkbox" name="confirm" value="1" required> Ik heb de identiteit, het informatierecht en de contactafspraken gecontroleerd en mag dit account resetten.</label>
 @if($caMail)
-<label><input type="checkbox" name="notify" value="1"> Bevestigingsmail na reset naar {{ $account['email'] }}</label>
+<input type="hidden" name="notify" value="1">
+<input type="hidden" name="recipient" value="{{ $account['email'] }}">
+<p>Nieuwe aanmeldgegevens worden verstuurd naar <strong>{{ $account['email'] }}</strong>.</p>
+@if(!$account['verified'])
+<p class="ca-warn">E-mailadres niet geverifieerd. Controleer de eigenaar van dit adres zorgvuldig.</p>
+@endif
 @if($caCc)
-<label><input type="checkbox" name="cc_ict" value="1"> CC naar peter.hons@atheneumsinttruiden.be</label>
+<label><input type="checkbox" name="cc_ict" value="1"> CC naar peter.hons@atheneumsinttruiden.be (inclusief tijdelijk wachtwoord)</label>
 @endif
+<button class="library-button library-button-primary">Wachtwoord resetten en mailen</button>
 @else
-<p class="library-help">Geen geldig e-mailadres of verzendrecht: reset zonder e-mail is mogelijk.</p>
+<p class="library-help">Vul eerst een geldig e-mailadres in. Een verzendrecht is vereist.</p>
 @endif
-<button class="library-button library-button-primary">Wachtwoord resetten</button>
 </form>
 </div>
 @endif
@@ -143,7 +148,7 @@ $caId='ca-'.$account['number'];
 @if($canHistory)
 <section class="library-form-card ca-history"><h2>Historiek co-accountbeheer</h2><p class="library-help">Laatste 30 acties. Een bevestigde verzending is geen bewijs van aflevering.</p><div class="library-table-wrap"><table class="library-table"><thead><tr><th>Datum</th><th>Co-account</th><th>Uitgevoerd door</th><th>Actie</th><th>Status</th></tr></thead><tbody>
 @forelse($history as $item)
-<tr><td>{{ $item->created_at }}</td><td>{{ $item->coaccount }}</td><td>{{ $item->sender }}</td><td>{{ $item->channel==='email'?'Herstelinstructies':(['create'=>'Aanmaken','email'=>'E-mail wijzigen','reset'=>'Wachtwoordreset'][$item->subject]??'Beheer') }}</td><td>{{ ['sent'=>$item->channel==='email'?'Verstuurd':'Bevestigd','failed'=>'Niet bevestigd','pending'=>'In behandeling / onbekend'][$item->status]??$item->status }}</td></tr>
+<tr><td>{{ $item->created_at }}</td><td>{{ $item->coaccount }}</td><td>{{ $item->sender }}</td><td>{{ $item->channel==='email'?($item->subject==='Smartschool – nieuwe aanmeldgegevens'?'Resetmail':'Herstelinstructies'):(['create'=>'Aanmaken','email'=>'E-mail wijzigen','reset'=>'Wachtwoordreset'][$item->subject]??'Beheer') }}</td><td>{{ ['sent'=>$item->channel==='email'?'Verstuurd':'Bevestigd','failed'=>'Niet bevestigd','pending'=>'In behandeling / onbekend'][$item->status]??$item->status }}</td></tr>
 @empty
 <tr><td colspan="5">Nog geen acties geregistreerd.</td></tr>
 @endforelse
