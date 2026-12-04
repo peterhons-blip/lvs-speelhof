@@ -3,8 +3,8 @@
 @section('content')
 <main class="library-page">
 <div class="library-page-head"><div><p class="portal-eyebrow">BEHEER / CO-ACCOUNTS</p><h1>Co-account {{ $account }} toevoegen</h1><p>{{ $student->voornaam }} {{ $student->naam }} · {{ $student->klasnaam }}</p></div><a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.show',$student->id) }}">Terug naar co-accounts</a></div>
-@if($contactWarning)
-<div class="library-errors">Aandacht: controleer de contactafspraken in Smartschool.</div>
+@if($contactWarning || $adult)
+<div class="library-errors">Aandacht: controleer het informatierecht, zo nodig de toestemming van de leerling, en de contactafspraken in Smartschool.</div>
 @endif
 <section class="library-form-card">
 <h2>Nieuwe accountgegevens</h2>
