@@ -19,7 +19,8 @@
 <div class="library-errors" role="alert">{{ $error }}</div>
 @else
 @if($adult || $contactWarning)
-<div class="library-errors" role="alert">Automatische verzending geblokkeerd.
+<div class="library-errors" role="alert">
+<strong>{{ $adult?'Automatische verzending geblokkeerd.':'Aandacht: contactafspraken controleren.' }}</strong>
 @if($adult)
 Leerling is meerderjarig of leeftijd is onbekend.
 @endif
@@ -49,17 +50,20 @@ $empty=array_filter($accounts,fn($a)=>!in_array($a,$visible,true));
 <div class="ca-group"><h3>Beveiliging</h3><dl><dt>Authenticator-app</dt><dd>{{ $account['authenticator']?'Ingesteld':'Niet gemeld' }}</dd><dt>YubiKey</dt><dd>{{ $account['yubikey']?'Ingesteld':'Niet gemeld' }}</dd></dl></div>
 </div>
 <div class="ca-actions">
-@if($canSend && !$adult && !$contactWarning && $account['status']==='actief' && $account['verified'] && filter_var($account['email'],FILTER_VALIDATE_EMAIL))
+@if($canSend && !$adult && $account['status']==='actief' && $account['verified'] && filter_var($account['email'],FILTER_VALIDATE_EMAIL))
 <details><summary>Herstelinstructies mailen</summary>
 <form method="post" action="{{ route('beheer.coaccounts.recovery',[$student->id,$account['number']]) }}" style="margin-top:12px">
 @csrf
 <p>Verstuur instructies naar <strong>{{ $account['email'] }}</strong>. Er wordt geen wachtwoord gewijzigd of meegestuurd.</p>
-<label><input type="checkbox" name="confirm" value="1" required> Ik heb de ontvanger en de contactafspraken gecontroleerd.</label>
+<label><input type="checkbox" name="confirm" value="1" required> Ik heb de ontvanger en de contactafspraken gecontroleerd en mag deze persoon contacteren.</label>
+@if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && app(\App\Services\LibraryAccess::class)->username(request())==='peter.hons')
+<p><label><input type="checkbox" name="cc_ict" value="1"> CC naar peter.hons@atheneumsinttruiden.be (testkopie zonder wachtwoord)</label></p>
+@endif
 <p><button class="library-button library-button-primary" type="submit">Verstuur herstelinstructies</button></p>
 </form>
 </details>
 @elseif($canSend)
-<span class="library-help"><span class="ca-blocked">Herstelmail geblokkeerd:</span> {{ $adult?'meerderjarig of leeftijd onbekend':($contactWarning?'contactafspraken controleren':($account['status']!=='actief'?'account niet actief':'e-mailadres ontbreekt of is niet geverifieerd')) }}.</span>
+<span class="library-help"><span class="ca-blocked">Herstelmail geblokkeerd:</span> {{ $adult?'meerderjarig of leeftijd onbekend':($account['status']!=='actief'?'account niet actief':'e-mailadres ontbreekt of is niet geverifieerd') }}.</span>
 @endif
 </div>
 </section>

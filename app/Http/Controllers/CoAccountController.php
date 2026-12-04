@@ -108,7 +108,9 @@ class CoAccountController extends Controller
         $this->authorizeStaff($request,$access);
         $access->requirePermission($request,'beheer.coaccounts.recovery.send');
         abort_unless($account>=1 && $account<=6,404);
-        $request->validate(['confirm'=>'accepted']);
+        $request->validate(['confirm'=>'accepted','cc_ict'=>'nullable|in:1']);
+        $cc=$request->boolean('cc_ict');
+        abort_if($cc && ($access->role($request)!=='ict_coordinator' || $access->username($request)!=='peter.hons'),403);
         $student=$this->students()->where('leerlingen.id',$student)->first();
         abort_unless($student,404);
         try {
@@ -117,7 +119,7 @@ class CoAccountController extends Controller
             return back()->withErrors(['recovery'=>'Smartschoolgegevens konden niet gecontroleerd worden. Geen e-mail verstuurd.']);
         }
         $target=$accounts[$account-1];
-        if($adult || $warning || $target['status']!=='actief' || !$target['verified'] || !filter_var($target['email'],FILTER_VALIDATE_EMAIL)){
+        if($adult || $target['status']!=='actief' || !$target['verified'] || !filter_var($target['email'],FILTER_VALIDATE_EMAIL)){
             return back()->withErrors(['recovery'=>'Verzending geblokkeerd: controleer leeftijd, contactafspraken, accountstatus en e-mailverificatie in Smartschool.']);
         }
         $source='Co-account herstel '.$student->id;
@@ -134,13 +136,13 @@ class CoAccountController extends Controller
             // Persist an attempt before external delivery, with no body or credentials.
             $id=DB::table('portal_sent_items')->insertGetId(['channel'=>'email','source'=>$source,'sender'=>$actor,'recipient'=>$target['email'],'recipient_type'=>'coaccount','subject'=>$subject,'coaccount'=>$account,'status'=>'pending','created_at'=>now()]);
             try {
-                \Illuminate\Support\Facades\Mail::raw($body,function($message)use($target,$subject){$message->to($target['email'])->subject($subject);});
+                \Illuminate\Support\Facades\Mail::raw($body,function($message)use($target,$subject,$cc){$message->to($target['email'])->subject($subject); if($cc) $message->cc('peter.hons@atheneumsinttruiden.be');});
             } catch(\Throwable) {
                 DB::table('portal_sent_items')->where('id',$id)->update(['status'=>'failed']);
                 return back()->withErrors(['recovery'=>'Verzending niet bevestigd. Controleer de verzendhistoriek voordat je opnieuw probeert.']);
             }
             DB::table('portal_sent_items')->where('id',$id)->update(['status'=>'sent']);
-            return back()->with('success','Herstelinstructies verstuurd. Het wachtwoord is niet gewijzigd.');
+            return back()->with('success','Herstelinstructies verstuurd.'.($cc?' CC naar ICT aangevraagd.':'').' Het wachtwoord is niet gewijzigd.');
         } finally { $lock->release(); }
     }
 
