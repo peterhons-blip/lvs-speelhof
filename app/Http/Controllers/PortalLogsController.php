@@ -79,7 +79,7 @@ class PortalLogsController extends Controller
         }
         $sources=match($section) {
             'email','smartschool'=>[['portal_sent_items','created_at','channel',$section]],
-            'synchronisaties'=>[['smartschool_sync_runs','created_at',null,null],['smartschool_staff_sync_runs','created_at',null,null],['scheduled_task_runs','started_at','task_key','class_staff_sync']],
+            'synchronisaties'=>[['smartschool_sync_runs','created_at','school_id',1],['smartschool_staff_sync_runs','created_at','school_id',1],['scheduled_task_runs','started_at','task_key','student_sync'],['scheduled_task_runs','started_at','task_key','staff_sync'],['scheduled_task_runs','started_at','task_key','class_staff_sync']],
             'taken'=>[['scheduled_task_runs','started_at',null,null]],
             'bibliotheek'=>[['library_loan_events','created_at',null,null],['library_copy_events','created_at',null,null],['library_catalog_events','created_at',null,null]],
             default=>[],
@@ -133,13 +133,34 @@ class PortalLogsController extends Controller
                 foreach ($pagination as $item) $rows[]=[$item->created_at,$item->source,$item->sender,$item->recipient,$item->subject,$item->status==='sent'?'Aangeboden':'Mislukt'];
             }
         } elseif ($section==='synchronisaties') {
-            $headers=['Tijdstip','Type','Status'];
-            foreach (['smartschool_sync_runs'=>'Leerlingen','smartschool_staff_sync_runs'=>'Personeel'] as $table=>$label) {
-                if (Schema::hasTable($table)) foreach(DB::table($table)->orderByDesc('id')->limit(100)->get(['created_at','status']) as $item) $rows[]=[$item->created_at,$label,$item->status];
+            $headers=['Tijdstip','Type','Uitvoering','Status','Afgerond'];
+            $types=[
+                'student_sync'=>['Leerlingen','smartschool_sync_runs'],
+                'staff_sync'=>['Personeel','smartschool_staff_sync_runs'],
+                'class_staff_sync'=>['Klaskoppelingen',null],
+            ];
+            $scheduledAvailable=Schema::hasTable('scheduled_task_runs');
+            $statusLabels=['waiting'=>'In wachtrij','running'=>'Bezig','completed'=>'Voltooid','warning'=>'Waarschuwing','failed'=>'Mislukt'];
+            foreach ($types as $task=>[$label,$table]) {
+                $history=[];
+                if ($scheduledAvailable) {
+                    foreach (DB::table('scheduled_task_runs')->where('task_key',$task)->orderByDesc('started_at')->orderByDesc('id')->limit(100)->get(['started_at','status','finished_at']) as $item) {
+                        $history[]=[$item->started_at,$label,'Geplande taak',$statusLabels[$item->status]??$item->status,$item->finished_at];
+                    }
+                }
+                if ($table!==null && Schema::hasTable($table)) {
+                    $columns=['created_at','started_at','status','finished_at'];
+                    if ($task==='staff_sync') $columns[]='apply_changes';
+                    foreach (DB::table($table)->where('school_id',1)->orderByRaw('COALESCE(started_at, created_at) DESC')->orderByDesc('id')->limit(100)->get($columns) as $item) {
+                        $mode=$task==='staff_sync' && !(bool)$item->apply_changes?'Handmatige preview':'Handmatig';
+                        $history[]=[$item->started_at??$item->created_at,$label,$mode,$statusLabels[$item->status]??$item->status,$item->finished_at];
+                    }
+                }
+                usort($history,fn($a,$b)=>strcmp((string)$b[0],(string)$a[0]));
+                $rows=array_merge($rows,array_slice($history,0,100));
             }
-            if (Schema::hasTable('scheduled_task_runs')) foreach(DB::table('scheduled_task_runs')->where('task_key','class_staff_sync')->orderByDesc('id')->limit(100)->get(['started_at','status']) as $item) $rows[]=[$item->started_at,'Klaskoppelingen',$item->status];
             usort($rows,fn($a,$b)=>strcmp((string)$b[0],(string)$a[0]));
-            $note='Laatste 100 registraties per synchronisatietype.';
+            $note='Laatste 100 registraties per synchronisatietype, inclusief geplande taken en handmatige uitvoeringen. Een preview wijzigt geen gegevens.';
         } elseif ($section==='taken') {
             $headers=['Gestart','Taak','Status','Afgerond'];
             if (Schema::hasTable('scheduled_task_runs')) {
