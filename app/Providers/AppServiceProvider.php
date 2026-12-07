@@ -16,6 +16,7 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->app->scoped(\App\Services\SchoolContext::class,fn()=>new \App\Services\SchoolContext());
         $this->app->scoped(\App\Services\SchoolPortalSettings::class,fn()=>new \App\Services\SchoolPortalSettings());
+        $this->app->scoped(\App\Services\SchoolData::class,fn()=>new \App\Services\SchoolData());
     }
 
     /**

@@ -8,6 +8,15 @@ use Illuminate\Support\Str;
 
 class LibraryCopy extends Model
 {
+    use \App\Models\Concerns\BelongsToSchoolData;
+
+    protected static function booted(): void
+    {
+        static::saving(static function(self $copy){
+            if (\App\Services\SchoolData::hasOwnership('library_copies') && !LibraryBook::whereKey($copy->book_id)->exists()) throw new \LogicException('Boek behoort niet tot deze school.');
+        });
+    }
+
     protected $table = 'library_copies';
 
     protected $fillable = ['barcode', 'shelf_location', 'condition', 'notes', 'registered_by'];

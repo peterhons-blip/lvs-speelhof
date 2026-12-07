@@ -7,6 +7,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class LibraryBook extends Model
 {
+    use \App\Models\Concerns\BelongsToSchoolData;
+
     protected $table = 'library_books';
 
     protected $fillable = [
