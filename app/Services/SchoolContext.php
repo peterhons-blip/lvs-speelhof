@@ -1,0 +1,62 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Facades\DB;
+use Illuminate\Database\Query\Builder;
+use LogicException;
+
+final class SchoolContext
+{
+    private ?int $school = null;
+
+    public static function id(): int
+    {
+        return app(self::class)->current();
+    }
+
+    public function current(): int
+    {
+        if ($this->school !== null) return $this->school;
+        // Legacy console tasks remain restricted to school 1 until audited.
+        if (!config('portal_tenancy.enabled') || app()->runningInConsole()) return 1;
+        throw new LogicException('School context has not been resolved.');
+    }
+
+    public function bind(int $school): void
+    {
+        if ($school < 1 || ($this->school !== null && $this->school !== $school)) {
+            throw new LogicException('Cannot replace the bound school context.');
+        }
+        $this->school=$school;
+    }
+
+    public static function resolveHost(string $host,string $json): ?int
+    {
+        try {
+            $map=json_decode($json,false,512,JSON_THROW_ON_ERROR);
+        } catch (\JsonException) { return null; }
+        if (!$map instanceof \stdClass) return null;
+        $host=strtolower(rtrim($host,'.'));
+        $normalized=[];
+        foreach (get_object_vars($map) as $key=>$id) {
+            $key=strtolower(rtrim($key,'.'));
+            if (!filter_var($key,FILTER_VALIDATE_DOMAIN,FILTER_FLAG_HOSTNAME) || !is_int($id) || $id<1 || isset($normalized[$key])) return null;
+            $normalized[$key]=$id;
+        }
+        return $normalized[$host]??null;
+    }
+
+    public static function roles(): Builder
+    {
+        if (self::id()===1) return DB::table('portal_role_permissions');
+        return DB::table('school_portal_role_permissions')->where('school_id',self::id());
+    }
+
+    public static function mayManagePlatform(int $staffId): bool
+    {
+        if (self::id()!==1 || $staffId<1) return false;
+        $allowed=array_filter(array_map('trim',explode(',',(string)config('portal_tenancy.platform_admin_ids'))),fn($id)=>ctype_digit($id));
+        return in_array((string)$staffId,$allowed,true);
+    }
+}

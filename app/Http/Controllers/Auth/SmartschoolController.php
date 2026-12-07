@@ -30,6 +30,7 @@ class SmartschoolController extends Controller
         abort_unless($this->clientId && $this->clientSecret && $this->redirectUri && filter_var($this->oauthUrl, FILTER_VALIDATE_URL) && parse_url($this->oauthUrl, PHP_URL_SCHEME) === 'https', 503, 'Smartschool-aanmelding is tijdelijk niet beschikbaar.');
         $state = Str::random(64);
         $request->session()->put('smartschool_oauth_state',$state);
+        $request->session()->put('smartschool_oauth_school',\App\Services\SchoolContext::id());
         $query = http_build_query([
             'client_id' => $this->clientId,
             'redirect_uri' => $this->redirectUri,
@@ -46,7 +47,8 @@ class SmartschoolController extends Controller
     public function callback(Request $request)
     {
         $state=$request->session()->pull('smartschool_oauth_state');
-        if (!is_string($state) || !is_string($request->query('state')) || !hash_equals($state,$request->query('state'))) {
+        $school=$request->session()->pull('smartschool_oauth_school');
+        if ($school!==\App\Services\SchoolContext::id() || !is_string($state) || !is_string($request->query('state')) || !hash_equals($state,$request->query('state'))) {
             \App\Services\PortalActivityLog::record('login','invalid_state');
             return redirect('/')->with('error','Ongeldige aanmeldsessie. Probeer opnieuw.');
         }
@@ -97,7 +99,9 @@ class SmartschoolController extends Controller
             \App\Services\PortalActivityLog::record('login','invalid_account');
             return redirect('/')->with('error','Smartschool-accounttype of schoolplatform kon niet worden bevestigd.');
         }
-        $baseUser=$main ? User::where('smartschool_gebruikersnaam',$username)->where('schoolid',1)->first() : null;
+        $accounts=$main?User::where('smartschool_gebruikersnaam',$username)->where('schoolid',\App\Services\SchoolContext::id())->limit(2)->get():collect();
+        if ($accounts->count()>1) return redirect('/')->with('error','Je account kan niet uniek aan deze school worden gekoppeld. Contacteer de beheerder.');
+        $baseUser=$accounts->first();
         if ($co || !$baseUser) {
             $role=$co?'coaccount':'leerling';
             $access=app(\App\Services\ExternalPortalAccess::class);
@@ -112,7 +116,7 @@ class SmartschoolController extends Controller
                 'id'=>(string)$user->userID,'voornaam'=>(string)($user->actualUserName??$user->name??''),
                 'naam'=>(string)($user->actualUserSurname??$user->surname??''),
                 'gebruikersnaam'=>$username,'platform'=>$platform,'principal_type'=>$role,
-                'leerling_id'=>(int)$student->id,'groupname'=>$co?'Co-account':'Leerling',
+                'school_id'=>\App\Services\SchoolContext::id(),'leerling_id'=>(int)$student->id,'groupname'=>$co?'Co-account':'Leerling',
             ]);
             \App\Services\PortalActivityLog::record('login','success',$username,$role);
             return redirect()->route('external.dashboard');
@@ -155,6 +159,7 @@ class SmartschoolController extends Controller
         $request->session()->put('ss_user', [
             'id'        => $user->userID,
             'principal_type' => 'staff',
+            'school_id' => \App\Services\SchoolContext::id(),
             'voornaam'  => $user->name,
             'naam'      => $user->surname,
             'gebruikersnaam' => $user->username,

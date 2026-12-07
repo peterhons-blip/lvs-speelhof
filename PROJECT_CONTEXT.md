@@ -193,3 +193,6 @@ Nieuwe afzonderlijke school_staff_functions-tabel (2026_12_07_220000_create_scho
 
 ### Vakgroepenbeheer – vereenvoudigde interface
 Overzicht en verantwoordelijken in twee tabs, aparte groepeditor, zoek/filter op leden. Geen web-import meer. Eenmalige `vakgroepen:invullen <source> [--apply]` voor een lokaal privé UTF-8 overzicht (schooljaar, groep|namen), alleen unieke actieve overeenkomsten, additief; onzekere namen zichtbaar bij groep. Geen schemawijziging. Personeelsnamen niet in Git. Globale library-button-stijlen opgeschoond met voldoende ruimte, nette secundaire knoppen en links.
+
+## Multischool – ontwikkelbranch feature/multischool
+Besluit ICT: één gedeelde databank met school-ID per school, één codebase. Eerste fundament: SchoolContext, expliciete hostmapping, schoolgebonden OAuth-sessie, voorbereide rolrechtentabel. School 1 blijft compatibiliteitsmodus, andere scholen zijn technisch geblokkeerd totdat de volledige audit, migratie en tests afgerond zijn. Geen productie- of migratieacties uitgevoerd.

@@ -1,0 +1,22 @@
+<?php
+
+namespace App\Http\Middleware;
+
+use App\Services\SchoolContext;
+use Closure;
+use Illuminate\Http\Request;
+
+final class ResolveSchoolContext
+{
+    public function handle(Request $request,Closure $next)
+    {
+        $school=config('portal_tenancy.enabled')
+            ? SchoolContext::resolveHost($request->getHost(),(string)config('portal_tenancy.hosts_json'))
+            : 1;
+        abort_if($school===null,404);
+        app(SchoolContext::class)->bind($school);
+        // Safety gate, not a feature flag that administrators can bypass.
+        abort_unless($school===1,503,'Dit schoolportaal is nog niet vrijgegeven.');
+        return $next($request);
+    }
+}

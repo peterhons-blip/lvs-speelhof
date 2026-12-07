@@ -12,7 +12,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->prepend(\App\Http\Middleware\MeasureRequestPerformance::class);
-        $middleware->web(append: [\App\Http\Middleware\PortalPreview::class, \App\Http\Middleware\ExternalPortalBoundary::class]);
+        $middleware->web(prepend: [\App\Http\Middleware\ResolveSchoolContext::class], append: [\App\Http\Middleware\VerifySchoolSession::class, \App\Http\Middleware\PortalPreview::class, \App\Http\Middleware\ExternalPortalBoundary::class]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //

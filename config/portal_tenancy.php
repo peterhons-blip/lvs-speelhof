@@ -1,0 +1,14 @@
+<?php
+
+return [
+    'enabled' => env('PORTAL_TENANCY_ENABLED', false),
+    // Server-maintained JSON object mapping exact hostnames to school IDs.
+    'hosts_json' => env('PORTAL_TENANCY_HOSTS', '{}'),
+    // Numeric local staff IDs; an ICT role alone never grants platform-wide access.
+    'platform_admin_ids' => env('PORTAL_PLATFORM_ADMIN_IDS', ''),
+    'name' => env('PORTAL_BRAND_NAME', 'Atheneum Portaal'),
+    'school_name' => env('PORTAL_SCHOOL_NAME', 'GO! Atheneum Sint-Truiden'),
+    'campus' => env('PORTAL_SCHOOL_CAMPUS', 'Campus Speelhof'),
+    'city' => env('PORTAL_SCHOOL_CITY', 'Sint-Truiden'),
+    'logo' => env('PORTAL_SCHOOL_LOGO', 'images/logo.jpg'),
+];
