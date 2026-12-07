@@ -44,7 +44,7 @@
             @endif
             @if($canCountLoans)
                 @php
-                    $loanCounts=\Illuminate\Support\Facades\DB::table('library_loans')
+                    $loanCounts=\App\Services\SchoolData::table('library_loans')
                         ->selectRaw('COUNT(*) AS total, COUNT(CASE WHEN returned_at IS NULL THEN 1 END) AS open_count, COUNT(CASE WHEN returned_at IS NULL AND due_date < ? THEN 1 END) AS overdue_count',[now('Europe/Brussels')->toDateString()])->first();
                 @endphp
                 <a class="bib-overview-count" href="{{ route('bibliotheek.loans.index',['filter'=>'all']) }}"><span>Uitleningen (totaal)</span><strong>{{ number_format($loanCounts->total,0,',','.') }}</strong></a>

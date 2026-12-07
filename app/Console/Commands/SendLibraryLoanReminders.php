@@ -44,7 +44,7 @@ class SendLibraryLoanReminders extends Command
         $sent = 0;
         $planned = 0;
 
-        $loans = DB::table('library_loans')->whereNull('returned_at')
+        $loans = \App\Services\SchoolData::table('library_loans')->whereNull('returned_at')
             ->orderBy('id')->cursor();
 
         foreach ($loans as $loan) {
@@ -57,7 +57,7 @@ class SendLibraryLoanReminders extends Command
             if ($onDue && $todayDate->equalTo($due)) $types[] = 'due_today';
             $overdueDays = $calendar->distance($due,$todayDate);
             if ($firstOverdue > 0 && $todayDate->greaterThan($due) && $overdueDays >= $firstOverdue) {
-                $last = DB::table('library_loan_notifications')->where('loan_id',$loan->id)
+                $last = \App\Services\SchoolData::table('library_loan_notifications')->where('loan_id',$loan->id)
                     ->where('type','overdue')->where('status','sent')
                     ->where('scheduled_for','>',$due->toDateString())->max('scheduled_for');
                 if (!$last || ($repeatEvery > 0 && $calendar->distance(\Carbon\CarbonImmutable::parse($last,'Europe/Brussels'),$todayDate) >= $repeatEvery)) {
@@ -66,7 +66,7 @@ class SendLibraryLoanReminders extends Command
             }
 
             foreach ($types as $type) {
-                $exists = DB::table('library_loan_notifications')
+                $exists = \App\Services\SchoolData::table('library_loan_notifications')
                     ->where('loan_id', $loan->id)->where('type', $type)
                     ->where('scheduled_for', $today)->exists();
                 if ($exists) continue;
@@ -79,16 +79,16 @@ class SendLibraryLoanReminders extends Command
             }
             if ($escalateAfter > 0 && $overdueDays > 0 &&
                 \Illuminate\Support\Facades\Schema::hasTable('library_loan_escalations')) {
-                $successfulOverdue = DB::table('library_loan_notifications')
+                $successfulOverdue = \App\Services\SchoolData::table('library_loan_notifications')
                     ->where('loan_id', $loan->id)
                     ->where('type', 'overdue')->where('status', 'sent')->where('scheduled_for','>',$due->toDateString())->count();
-                $queued = DB::table('library_loan_escalations')
+                $queued = \App\Services\SchoolData::table('library_loan_escalations')
                     ->where('loan_id', $loan->id)->exists();
                 if ($successfulOverdue >= $escalateAfter && !$queued) {
                     if ($dryRun) {
                         $this->line("TEST: loan={$loan->id} escalatie bij {$successfulOverdue} verzonden herinneringen");
                     } else {
-                        DB::table('library_loan_escalations')->insertOrIgnore([
+                        \App\Services\SchoolData::insertOrIgnore('library_loan_escalations',[
                             'loan_id' => $loan->id, 'reminder_count' => $successfulOverdue,
                             'status' => 'open', 'created_at' => now(), 'updated_at' => now(),
                         ]);

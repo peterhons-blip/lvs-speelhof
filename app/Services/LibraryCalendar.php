@@ -8,7 +8,7 @@ class LibraryCalendar
     public function __construct(private SchoolCalendar $calendar) {}
     public function setting(string $key, string $default): string
     {
-        $this->settings ??= DB::table('library_settings')->pluck('value','key')->all();
+        $this->settings ??= \App\Services\SchoolData::table('library_settings')->pluck('value','key')->all();
         return (string) ($this->settings[$key] ?? $default);
     }
     public function due(CarbonImmutable $base, int $days): CarbonImmutable

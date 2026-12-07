@@ -20,9 +20,12 @@ class ImportLibraryIsbn implements ShouldQueue
 
     public ?string $shelfLocation = null;
     public ?string $category = null;
+    // Legacy queued payloads predate tenancy and belong to school 1.
+    public int $schoolId = 1;
 
     public function __construct(public int $itemId, ?string $shelfLocation = null, ?string $category = null)
     {
+        $this->schoolId=\App\Services\SchoolContext::id();
         $this->shelfLocation = $shelfLocation;
         $this->category = $category;
         $this->onConnection('database');
@@ -31,7 +34,9 @@ class ImportLibraryIsbn implements ShouldQueue
 
     public function handle(LibraryIsbnLookup $lookup): void
     {
-        $item = DB::table('library_import_items')->where('id', $this->itemId)->first();
+        if ($this->schoolId!==1) throw new \RuntimeException('Imports van een tweede school zijn nog niet vrijgegeven.');
+        app(\App\Services\SchoolContext::class)->bind($this->schoolId);
+        $item = \App\Services\SchoolData::table('library_import_items')->where('id', $this->itemId)->first();
         if (! $item || $item->status !== 'wachten') return;
 
         // For an existing book no external ISBN lookup is needed.
@@ -47,13 +52,13 @@ class ImportLibraryIsbn implements ShouldQueue
         for ($attempt = 0; $attempt < 2; $attempt++) {
             try {
                 $result = DB::transaction(function () use ($isbn, $metadata) {
-                    $pending = DB::table('library_import_items')
+                    $pending = \App\Services\SchoolData::table('library_import_items')
                         ->where('id', $this->itemId)->lockForUpdate()->first();
                     // Stop action changes waiting items to 'gestopt'. Nothing gets created
                     // for an item cancelled while an external request was in progress.
                     if (! $pending || $pending->status !== 'wachten') return 'gestopt';
 
-                    $actor = DB::table('library_import_batches')->where('id',$pending->batch_id)->value('initiated_by');
+                    $actor = \App\Services\SchoolData::table('library_import_batches')->where('id',$pending->batch_id)->value('initiated_by');
                     if (!is_string($actor) || trim($actor)==='') {
                         $this->finish('fout','Importgebruiker ontbreekt.');
                         return 'fout';
@@ -110,12 +115,14 @@ class ImportLibraryIsbn implements ShouldQueue
 
     public function failed(?\Throwable $exception): void
     {
+        if ($this->schoolId!==1) return;
+        app(\App\Services\SchoolContext::class)->bind($this->schoolId);
         $this->finish('fout', 'Technische fout tijdens het importeren.');
     }
 
     private function finish(string $status, string $message): void
     {
-        DB::table('library_import_items')->where('id', $this->itemId)
+        \App\Services\SchoolData::table('library_import_items')->where('id', $this->itemId)
             ->where('status', 'wachten')
             ->update([
                 'status' => $status,

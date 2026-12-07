@@ -18,15 +18,15 @@ class LibraryCatalogChoices
     public static function genres(): array
     {
         return collect(self::GENRES)
-            ->merge(DB::table('library_books')->whereNotNull('category')
+            ->merge(\App\Services\SchoolData::table('library_books')->whereNotNull('category')
                 ->where('category','<>','')->distinct()->orderBy('category')->pluck('category'))
             ->unique(fn($value)=>mb_strtolower(trim($value)))->values()->all();
     }
 
     public static function locations(): array
     {
-        return collect(self::LOCATIONS)
-            ->merge(DB::table('library_copies')->whereNotNull('shelf_location')
+        return collect(\App\Services\SchoolContext::id()===1?self::LOCATIONS:[])
+            ->merge(\App\Services\SchoolData::table('library_copies')->whereNotNull('shelf_location')
                 ->where('shelf_location','<>','')->distinct()->orderBy('shelf_location')->pluck('shelf_location'))
             ->unique(fn($value)=>mb_strtolower(trim($value)))->values()->all();
     }

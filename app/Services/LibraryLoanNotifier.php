@@ -9,12 +9,12 @@ class LibraryLoanNotifier
 {
     public function enabled(): bool
     {
-        return DB::table('library_settings')->where('key', 'smartschool_enabled')->value('value') === '1';
+        return app(SchoolPortalSettings::class)->externalMessagesAllowed() && \App\Services\SchoolData::table('library_settings')->where('key', 'smartschool_enabled')->value('value') === '1';
     }
 
     public function setting(string $key, string $default): string
     {
-        return (string) (DB::table('library_settings')->where('key', $key)->value('value') ?? $default);
+        return (string) (\App\Services\SchoolData::table('library_settings')->where('key', $key)->value('value') ?? $default);
     }
 
     /**
@@ -26,11 +26,11 @@ class LibraryLoanNotifier
         if (! $this->enabled()) return false;
         if (! in_array($type, ['confirmation', 'before_due', 'due_today', 'manual', 'returned', 'extended', 'overdue'], true)) return false;
 
-        $loan = DB::table('library_loans as loans')
-            ->join('library_copies as copies', 'copies.id', '=', 'loans.copy_id')
-            ->join('library_books as books', 'books.id', '=', 'copies.book_id')
-            ->leftJoin('leerlingen as leerlingen', 'leerlingen.id', '=', 'loans.leerling_id')
-            ->leftJoin('users as staff', 'staff.id', '=', 'loans.staff_user_id')
+        $loan = \App\Services\SchoolData::table('library_loans as loans')
+            ->join('library_copies as copies',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_copies as copies','copies.id','=','loans.copy_id'))
+            ->join('library_books as books',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_books as books','books.id','=','copies.book_id'))
+            ->leftJoin('leerlingen as leerlingen',fn($join)=>$join->on('leerlingen.id','=','loans.leerling_id')->where('leerlingen.schoolid',\App\Services\SchoolContext::id()))
+            ->leftJoin('users as staff',fn($join)=>$join->on('staff.id','=','loans.staff_user_id')->where('staff.schoolid',\App\Services\SchoolContext::id()))
             ->select('loans.*', 'books.title', 'copies.barcode',
                 'leerlingen.gebruikersnaam', 'leerlingen.voornaam', 'leerlingen.naam',
                 'leerlingen.active', 'leerlingen.schoolid',
@@ -44,7 +44,7 @@ class LibraryLoanNotifier
         $recipient = $isStaff ? (string) ($loan->staff_username ?? '') : (string) ($loan->gebruikersnaam ?? '');
         $firstName = $isStaff ? (string) ($loan->staff_voornaam ?? '') : (string) ($loan->voornaam ?? '');
         $schoolId = $isStaff ? $loan->staff_schoolid : $loan->schoolid;
-        if ($recipient === '' || ! $schoolId) return false;
+        if ($recipient === '' || (int)$schoolId!==\App\Services\SchoolContext::id()) return false;
         if ($isStaff) {
             if ($loan->staff_active !== null && (int) $loan->staff_active === 0) return false;
         } elseif ((int) $loan->active !== 1) {
@@ -55,7 +55,7 @@ class LibraryLoanNotifier
         if (in_array($type, ['before_due', 'due_today'], true) && $loan->due_date < $scheduledFor) return false;
         if ($type === 'returned' && $loan->returned_at === null) return false;
 
-        $inserted = DB::table('library_loan_notifications')->insertOrIgnore([
+        $inserted = \App\Services\SchoolData::insertOrIgnore('library_loan_notifications',[
             'loan_id' => $loanId, 'type' => $type, 'scheduled_for' => $scheduledFor,
             'status' => 'processing', 'created_at' => now(), 'updated_at' => now(),
         ]);
@@ -65,7 +65,7 @@ class LibraryLoanNotifier
         $defaults = self::defaultTemplates();
         $template = $defaults[$type];
         if (\Illuminate\Support\Facades\Schema::hasTable('library_message_templates')) {
-            $custom = DB::table('library_message_templates')->where('type', $type)->first();
+            $custom = \App\Services\SchoolData::table('library_message_templates')->where('type', $type)->first();
             if ($custom) $template = ['subject' => $custom->subject, 'body' => $custom->body];
         }
 
@@ -93,12 +93,12 @@ class LibraryLoanNotifier
             $ss = new SmartschoolSoap($school->smartschool_wsdl, $school->smartschool_accesscode);
             $ss->sendMessage($recipient, $subject, $message, $sender, false, 0);
 
-            DB::table('library_loan_notifications')
+            \App\Services\SchoolData::table('library_loan_notifications')
                 ->where('loan_id', $loanId)->where('type', $type)->where('scheduled_for', $scheduledFor)
                 ->update(['status' => 'sent', 'sent_at' => now(), 'updated_at' => now()]);
             return true;
         } catch (\Throwable $error) {
-            DB::table('library_loan_notifications')
+            \App\Services\SchoolData::table('library_loan_notifications')
                 ->where('loan_id', $loanId)->where('type', $type)->where('scheduled_for', $scheduledFor)
                 ->update([
                     'status' => 'failed',

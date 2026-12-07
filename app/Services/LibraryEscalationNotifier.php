@@ -17,12 +17,12 @@ class LibraryEscalationNotifier
         $recipient = trim($notifier->setting('policy_alert_recipient', ''));
         if ($recipient === '') return false;
 
-        $loan = DB::table('library_loan_escalations as e')
-            ->join('library_loans as l', 'l.id', '=', 'e.loan_id')
-            ->join('library_copies as c', 'c.id', '=', 'l.copy_id')
-            ->join('library_books as b', 'b.id', '=', 'c.book_id')
-            ->leftJoin('leerlingen as student', 'student.id', '=', 'l.leerling_id')
-            ->leftJoin('users as staff', 'staff.id', '=', 'l.staff_user_id')
+        $loan = \App\Services\SchoolData::table('library_loan_escalations as e')
+            ->join('library_loans as l',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_loans as l','l.id','=','e.loan_id'))
+            ->join('library_copies as c',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_copies as c','c.id','=','l.copy_id'))
+            ->join('library_books as b',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_books as b','b.id','=','c.book_id'))
+            ->leftJoin('leerlingen as student',fn($join)=>$join->on('student.id','=','l.leerling_id')->where('student.schoolid',\App\Services\SchoolContext::id()))
+            ->leftJoin('users as staff',fn($join)=>$join->on('staff.id','=','l.staff_user_id')->where('staff.schoolid',\App\Services\SchoolContext::id()))
             ->where('e.loan_id', $loanId)->where('e.status', 'open')
             ->whereNull('l.returned_at')->where('l.due_date', '<', now('Europe/Brussels')->toDateString())
             ->select('e.created_at as escalated_at', 'e.reminder_count', 'l.due_date', 'l.staff_user_id',
@@ -32,7 +32,7 @@ class LibraryEscalationNotifier
         if (! $loan) return false;
 
         $schoolId = $loan->staff_user_id ? $loan->staff_school : $loan->student_school;
-        if (! $schoolId || ! DB::table('users')->where('schoolid', $schoolId)
+        if ((int)$schoolId!==\App\Services\SchoolContext::id() || ! DB::table('users')->where('schoolid', $schoolId)
             ->where('smartschool_gebruikersnaam', $recipient)->where('smartschool_active', 1)->exists()) return false;
         $school = DB::table('scholen')->where('id', $schoolId)->first();
         if (! $school || empty($school->smartschool_wsdl) || empty($school->smartschool_accesscode)) return false;
@@ -41,7 +41,7 @@ class LibraryEscalationNotifier
         // No second escalation table and no automatic retry after an uncertain delivery.
         $date = \Illuminate\Support\Carbon::parse($loan->escalated_at)->toDateString();
         $key = ['loan_id' => $loanId, 'type' => 'policy_escalation', 'scheduled_for' => $date];
-        if (! DB::table('library_loan_notifications')->insertOrIgnore($key + [
+        if (! \App\Services\SchoolData::insertOrIgnore('library_loan_notifications',$key + [
             'status' => 'processing', 'created_at' => now(), 'updated_at' => now(),
         ])) return false;
 
@@ -53,12 +53,12 @@ class LibraryEscalationNotifier
         try {
             $ss = new SmartschoolSoap($school->smartschool_wsdl, $school->smartschool_accesscode);
             $ss->sendMessage($recipient, 'Bibliotheek: opvolging niet-ingeleverd boek', $body, 'bib', false, 0);
-            DB::table('library_loan_notifications')->where($key)->update([
+            \App\Services\SchoolData::table('library_loan_notifications')->where($key)->update([
                 'status' => 'sent', 'sent_at' => now(), 'updated_at' => now(),
             ]);
             return true;
         } catch (\Throwable $error) {
-            DB::table('library_loan_notifications')->where($key)->update([
+            \App\Services\SchoolData::table('library_loan_notifications')->where($key)->update([
                 'status' => 'failed', 'error_message' => mb_substr($error->getMessage(), 0, 1500), 'updated_at' => now(),
             ]);
             Log::error('Bibliotheek beleidssignaal mislukt', ['loan_id' => $loanId, 'error_type' => get_class($error)]);

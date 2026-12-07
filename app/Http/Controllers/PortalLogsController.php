@@ -88,7 +88,7 @@ class PortalLogsController extends Controller
         foreach ($sources as [$table,$date,$filter,$value]) {
             if (!Schema::hasTable($table)) continue;
             $available++;
-            $query=DB::table($table);
+            $query=in_array($table,\App\Services\SchoolData::LIBRARY_TABLES,true)?\App\Services\SchoolData::table($table):DB::table($table);
             if ($filter!==null) $query->where($filter,$value);
             $summary=(clone $query)->selectRaw("COUNT(*) as total, MAX($date) as latest")->first();
             $count+=(int)$summary->total;
@@ -151,7 +151,7 @@ class PortalLogsController extends Controller
                 if ($table!==null && Schema::hasTable($table)) {
                     $columns=['created_at','started_at','status','finished_at'];
                     if ($task==='staff_sync') $columns[]='apply_changes';
-                    foreach (DB::table($table)->where('school_id',1)->orderByRaw('COALESCE(started_at, created_at) DESC')->orderByDesc('id')->limit(100)->get($columns) as $item) {
+                    foreach (DB::table($table)->where('school_id',\App\Services\SchoolContext::id())->orderByRaw('COALESCE(started_at, created_at) DESC')->orderByDesc('id')->limit(100)->get($columns) as $item) {
                         $mode=$task==='staff_sync' && !(bool)$item->apply_changes?'Handmatige preview':'Handmatig';
                         $history[]=[$item->started_at??$item->created_at,$label,$mode,$statusLabels[$item->status]??$item->status,$item->finished_at];
                     }
@@ -182,16 +182,16 @@ class PortalLogsController extends Controller
         $sources=[];
         $catalogLogReady=Schema::hasTable('library_catalog_events');
         if($catalogLogReady) {
-            $sources[]=DB::table('library_catalog_events')->select('created_at','actor','action','title','barcode','detail','book_id','id')->selectRaw("'catalogus' AS source");
+            $sources[]=\App\Services\SchoolData::table('library_catalog_events')->select('created_at','actor','action','title','barcode','detail','book_id','id')->selectRaw("'catalogus' AS source");
         }
         if(Schema::hasTable('library_loan_events')) {
-            $sources[]=DB::table('library_loan_events as e')->leftJoin('library_loans as l','l.id','=','e.loan_id')
-                ->leftJoin('library_copies as c','c.id','=','l.copy_id')->leftJoin('library_books as b','b.id','=','c.book_id')
+            $sources[]=\App\Services\SchoolData::table('library_loan_events as e')->leftJoin('library_loans as l',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_loans as l','l.id','=','e.loan_id'))
+                ->leftJoin('library_copies as c',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_copies as c','c.id','=','l.copy_id'))->leftJoin('library_books as b',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_books as b','b.id','=','c.book_id'))
                 ->select('e.created_at','e.actor')->selectRaw("CONCAT('Uitlening: ',e.action) AS action")
                 ->addSelect('b.title','c.barcode')->selectRaw('NULL AS detail')->addSelect('c.book_id','e.id')->selectRaw("'uitlening' AS source");
         }
         if(Schema::hasTable('library_copy_events')) {
-            $sources[]=DB::table('library_copy_events as e')->leftJoin('library_copies as c','c.id','=','e.copy_id')->leftJoin('library_books as b','b.id','=','c.book_id')
+            $sources[]=\App\Services\SchoolData::table('library_copy_events as e')->leftJoin('library_copies as c',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_copies as c','c.id','=','e.copy_id'))->leftJoin('library_books as b',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_books as b','b.id','=','c.book_id'))
                 ->select('e.created_at','e.actor')->selectRaw("'Status gewijzigd' AS action")->addSelect('b.title','c.barcode')
                 ->selectRaw("CONCAT(e.old_status,' → ',e.new_status) AS detail")->addSelect('c.book_id','e.id')->selectRaw("'status' AS source");
         }
@@ -200,19 +200,19 @@ class PortalLogsController extends Controller
         if(Schema::hasTable('library_books') && Schema::hasTable('library_copies')) {
             $bookActor=Schema::hasColumn('library_books','registered_by');
             $copyActor=Schema::hasColumn('library_copies','registered_by');
-            $oldBooks=DB::table('library_books as b')->whereNotNull('b.created_at')
+            $oldBooks=\App\Services\SchoolData::table('library_books as b')->whereNotNull('b.created_at')
                 ->select('b.created_at')->selectRaw($bookActor?'b.registered_by AS actor':'NULL AS actor')
                 ->selectRaw("'Titel geregistreerd' AS action")->addSelect('b.title')->selectRaw('NULL AS barcode')
                 ->selectRaw("'Eerdere registratie (bestaande boekgegevens)' AS detail")
                 ->selectRaw("b.id AS book_id, b.id AS id, 'registratie-titel' AS source");
-            $oldCopies=DB::table('library_copies as c')->join('library_books as b','b.id','=','c.book_id')->whereNotNull('c.created_at')
+            $oldCopies=\App\Services\SchoolData::table('library_copies as c')->join('library_books as b',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_books as b','b.id','=','c.book_id'))->whereNotNull('c.created_at')
                 ->select('c.created_at')->selectRaw($copyActor?'c.registered_by AS actor':'NULL AS actor')
                 ->selectRaw("'Exemplaar geregistreerd' AS action")->addSelect('b.title','c.barcode')
                 ->selectRaw("'Eerdere registratie (bestaande exemplaargegevens)' AS detail")
                 ->addSelect('c.book_id','c.id')->selectRaw("'registratie-exemplaar' AS source");
             if($catalogLogReady) {
-                $oldBooks->whereNotExists(fn($q)=>$q->selectRaw('1')->from('library_catalog_events as e')->whereColumn('e.book_id','b.id')->whereIn('e.action',['Titel geregistreerd','Titel via ISBN geïmporteerd']));
-                $oldCopies->whereNotExists(fn($q)=>$q->selectRaw('1')->from('library_catalog_events as e')->whereColumn('e.copy_id','c.id')->whereIn('e.action',['Exemplaar geregistreerd','Exemplaar via ISBN geïmporteerd']));
+                $oldBooks->whereNotExists(fn($q)=>$q->selectRaw('1')->from('library_catalog_events as e')->when(\App\Services\SchoolData::hasOwnership('library_catalog_events as e'),fn($q)=>$q->where('e.school_id',\App\Services\SchoolContext::id()))->whereColumn('e.book_id','b.id')->whereIn('e.action',['Titel geregistreerd','Titel via ISBN geïmporteerd']));
+                $oldCopies->whereNotExists(fn($q)=>$q->selectRaw('1')->from('library_catalog_events as e')->when(\App\Services\SchoolData::hasOwnership('library_catalog_events as e'),fn($q)=>$q->where('e.school_id',\App\Services\SchoolContext::id()))->whereColumn('e.copy_id','c.id')->whereIn('e.action',['Exemplaar geregistreerd','Exemplaar via ISBN geïmporteerd']));
             }
             $sources[]=$oldBooks;
             $sources[]=$oldCopies;
