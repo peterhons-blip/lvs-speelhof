@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@yield('title', 'Atheneum Portaal') · GO! Atheneum Sint-Truiden</title>
+    <title>@yield('title', config('portal_tenancy.name')) · {{ config('portal_tenancy.school_name') }}</title>
     <link rel="icon" type="image/svg+xml" href="{{ asset('atheneum-portaal-favicon.svg') }}?v=1">
     <link rel="shortcut icon" type="image/svg+xml" href="{{ asset('atheneum-portaal-favicon.svg') }}?v=1">
     <link rel="apple-touch-icon" href="{{ asset('images/atheneum-portaal-icon.png') }}">
@@ -19,12 +19,12 @@ $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccoun
 @if($ss_user)
     <div class="app portal-app">
         <header class="portal-topbar">
-            <a class="portal-brand" href="{{ route('home') }}" aria-label="Atheneum Portaal, naar dashboard">
-                <img src="{{ asset('images/logo.jpg') }}" alt="Atheneum Sint-Truiden" class="portal-brand-logo">
+            <a class="portal-brand" href="{{ route('home') }}" aria-label="{{ config('portal_tenancy.name') }}, naar dashboard">
+                <img src="{{ asset(config('portal_tenancy.logo')) }}" alt="{{ config('portal_tenancy.school_name') }}" class="portal-brand-logo">
                 <span class="portal-brand-divider" aria-hidden="true"></span>
                 <span class="portal-brand-platform">
                     <img class="portal-brand-mark" src="{{ asset('images/atheneum-portaal-icon.png') }}" alt="" aria-hidden="true">
-                    <span class="portal-brand-title">Atheneum Portaal</span>
+                    <span class="portal-brand-title">{{ config('portal_tenancy.name') }}</span>
                 </span>
             </a>
             <button type="button" class="portal-mobile-menu" aria-controls="portal-navigation" aria-expanded="false"><span aria-hidden="true">☰</span> Menu</button>
@@ -53,6 +53,9 @@ $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccoun
             <aside id="portal-navigation" class="portal-sidebar" aria-label="Hoofdnavigatie">
                 <div class="portal-mobile-nav-heading"><strong>Menu</strong><button type="button" class="portal-mobile-close" aria-label="Menu sluiten">×</button></div>
                 <span class="portal-sidebar-label">WERKOMGEVING</span>
+                @if(!session('portal_preview') && app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && \App\Services\SchoolContext::mayManagePlatform(app(\App\Services\LibraryAccess::class)->staffId(request())??0))
+                <a class="portal-nav-link {{ request()->routeIs('platform.*')?'is-current':'' }}" href="{{ route('platform.schools.index') }}">⚙ Platformbeheer</a>
+                @endif
                 <nav class="portal-nav" aria-label="Modules">
                     <a href="{{ route('home') }}" class="portal-nav-link {{ (request()->routeIs('home') || (request()->routeIs('external.dashboard') && request('section','dashboard')==='dashboard')) ? 'is-current' : '' }}" @if(request()->routeIs('home')) aria-current="page" @endif>
                         <span class="portal-nav-icon" aria-hidden="true">⌂</span> Dashboard
@@ -320,7 +323,7 @@ $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccoun
                     <span class="portal-nav-link is-disabled" aria-disabled="true"><span class="portal-nav-icon" aria-hidden="true">◇</span> Nascholingen <span class="portal-nav-lock" aria-hidden="true">⌁</span></span>
                     @endunless
                 </nav>
-                <div class="portal-sidebar-foot">GO! Atheneum Sint-Truiden<br><span>Campus Speelhof</span></div>
+                <div class="portal-sidebar-foot">{{ config('portal_tenancy.school_name') }}<br><span>{{ config('portal_tenancy.campus') }}</span></div>
             </aside>
             <div class="portal-mobile-backdrop" hidden></div>
             <div class="portal-content">

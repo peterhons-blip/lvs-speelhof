@@ -13,3 +13,8 @@ SchoolContext per request, serverbeheerde hostmapping, OAuth-state en sessie geb
 5. Tests met twee fictieve scholen, identieke usernames, ISBN's, klasnamen en EMA-reeksen. Test beide richtingen, ID-manipulatie, sessie, preview, bestanden, exports, achtergrondtaken en rechten. Fake Smartschool/mail. Pas na bewijs van gegevensscheiding en regressietests de secundaire schoolblokkering verwijderen.
 
 Productie blijft op main. Geen migraties uitvoeren op productie. Lokale tests uitsluitend op een geïsoleerde omgeving.
+
+## Uitbreiding fase 1
+EMA-aanvragen, nummerreeksen, settings, vakgroepen, personeelsfuncties, centrale autorisatie en personeelsbeheer gebruiken de schoolcontext. Previewtargets zijn schoolgebonden. Platformbeheer heeft een read-only scholenlijst (expliciete lokale ICT-ID via PORTAL_PLATFORM_ADMIN_IDS). Branding voor de huidige instantie is configureerbaar. Volledige schoolregistratie, per-school OAuth/SOAP, modulebeheer, auditlogisolatie en de rest van de moduleaudit zijn nog niet klaar.
+
+`php artisan portal:school-schema` geeft alleen MariaDB/MySQL-metadata (kolommen, indexen, relaties), geen persoonsgegevens, tabelrijen, wachtwoorden of configuratie-inhoud. Uitvoeren op een geïsoleerde kopie met alleen benodigde leesrechten; schema controleren voor delen. Gebruik deze inventaris als basis voor de nog ontbrekende migraties. `php artisan test --filter=SchoolContextTest` voor de toegevoegde unittests, daarna regressietests. Geen nieuwe school activeren of migreren zolang de gate aanwezig is.

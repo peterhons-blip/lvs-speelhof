@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\LibraryAccess;
+use App\Services\SchoolContext;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -26,7 +27,7 @@ class PortalPermissionsController extends Controller
         $access->requirePermission($request, 'beheer.permissions.manage');
         $modules = config('portal_permissions', []);
         $roles = LibraryAccess::LABELS + LibraryAccess::EXTERNAL_ROLES;
-        $stored = DB::table('portal_role_permissions')->get(['role','permission'])->groupBy('role')
+        $stored = SchoolContext::roles()->get(['role','permission'])->groupBy('role')
             ->map(fn ($rows) => $rows->pluck('permission')->all())->all();
         return view('beheer.permissions', compact('modules', 'roles', 'stored'));
     }
@@ -51,15 +52,15 @@ class PortalPermissionsController extends Controller
         abort_unless(count(array_diff($requested, $valid)) === 0, 422, 'Onbekend recht.');
 
         DB::transaction(function () use ($role, $requested, $request, $access) {
-            $before=DB::table('portal_role_permissions')->where('role',$role)->pluck('permission')->all();
+            $before=SchoolContext::roles()->where('role',$role)->pluck('permission')->all();
             DB::table('portal_permission_audit')->insert(['actor'=>$access->username($request),'target'=>'rol:'.$role,'changes'=>json_encode(['before'=>$before,'after'=>$requested]),'created_at'=>now(),'updated_at'=>now()]);
-            DB::table('portal_role_permissions')->where('role', $role)->delete();
+            SchoolContext::roles()->where('role', $role)->delete();
             $now = now();
             foreach (array_chunk($requested, 200) as $chunk) {
-                DB::table('portal_role_permissions')->insert(array_map(fn ($permission) => [
+                SchoolContext::roles()->insert(array_map(fn ($permission) => [
                     'role' => $role, 'permission' => $permission,
                     'created_at' => $now, 'updated_at' => $now,
-                ], $chunk));
+                ] + (SchoolContext::id()===1?[]:['school_id'=>SchoolContext::id()]), $chunk));
             }
         });
         return back()->with('success', 'Rechten voor '.(LibraryAccess::LABELS + LibraryAccess::EXTERNAL_ROLES)[$role].' opgeslagen.');
@@ -69,14 +70,14 @@ class PortalPermissionsController extends Controller
     {
         $access->requirePermission($request,'beheer.permissions.manage');
         $q=trim((string)$request->query('q',''));
-        $users=DB::table('users as u')->leftJoin('groups as g','g.id','=','u.groupId')
+        $users=DB::table('users as u')->leftJoin('groups as g','g.id','=','u.groupId')->where('u.schoolid',SchoolContext::id())
             ->where(fn($q)=>$q->whereNull('u.smartschool_active')->orWhere('u.smartschool_active',1))
             ->when($q!=='',fn($x)=>$x->where(fn($x)=>$x->where('u.name','like','%'.$q.'%')->orWhere('u.voornaam','like','%'.$q.'%')->orWhere('u.smartschool_gebruikersnaam','like','%'.$q.'%')))
             ->select('u.id','u.name','u.voornaam','u.smartschool_gebruikersnaam','g.groupname')->orderBy('u.name')->paginate(30)->withQueryString();
-        $selected=DB::table('users as u')->leftJoin('groups as g','g.id','=','u.groupId')->where('u.id',(int)$request->query('user_id'))->select('u.id','u.name','u.voornaam','g.groupname')->first();
+        $selected=DB::table('users as u')->leftJoin('groups as g','g.id','=','u.groupId')->where('u.schoolid',SchoolContext::id())->where('u.id',(int)$request->query('user_id'))->select('u.id','u.name','u.voornaam','g.groupname')->first();
         $role=$selected ? collect(LibraryAccess::ROLES)->search(fn($name)=>mb_strtolower($name)===mb_strtolower((string)$selected->groupname)) : false;
         $overrides=$selected?DB::table('portal_user_permissions')->where('user_id',$selected->id)->pluck('allowed','permission')->all():[];
-        $inherited=$role?DB::table('portal_role_permissions')->where('role',$role)->pluck('permission')->all():[];
+        $inherited=$role?SchoolContext::roles()->where('role',$role)->pluck('permission')->all():[];
         $modules=collect(config('portal_permissions'))->except(['leerling','coaccount'])->all();
         return view('beheer.individual-permissions',compact('users','selected','role','overrides','inherited','modules','q'));
     }
@@ -86,7 +87,7 @@ class PortalPermissionsController extends Controller
         // Rights administrators cannot elevate themselves or grant privileges they lack.
         abort_unless($access->role($request)==='ict_coordinator',403);
         $data=$request->validate(['rights'=>'required|array','rights.*'=>'required|in:inherit,allow,deny']);
-        $target=DB::table('users as u')->join('groups as g','g.id','=','u.groupId')->where('u.id',$user)->select('u.id','g.groupname')->first();
+        $target=DB::table('users as u')->join('groups as g','g.id','=','u.groupId')->where('u.schoolid',SchoolContext::id())->where('u.id',$user)->select('u.id','g.groupname')->first();
         abort_unless($target && mb_strtolower($target->groupname)!==mb_strtolower(LibraryAccess::ROLES['ict_coordinator']),403);
         $valid=collect(config('portal_permissions'))->except(['leerling','coaccount'])->flatMap(fn($m)=>array_keys($m['permissions']))->all();
         abort_if(array_diff(array_keys($data['rights']),$valid),422);
@@ -116,7 +117,7 @@ class PortalPermissionsController extends Controller
         $sort = (string) $request->query('sort', 'groep');
         if (! array_key_exists($sort, $sortColumns)) $sort = 'groep';
         $direction = strtolower((string) $request->query('richting', 'asc')) === 'desc' ? 'desc' : 'asc';
-        $users = DB::table('users')->leftJoin('groups', 'groups.id', '=', 'users.groupId')
+        $users = DB::table('users')->leftJoin('groups', 'groups.id', '=', 'users.groupId')->where('users.schoolid',SchoolContext::id())
             // Smartschool-inactieve medewerkers blijven altijd buiten de beheerlijst.
             ->where(function ($q) {
                 $q->whereNull('users.smartschool_active')->orWhere('users.smartschool_active', 1);
@@ -146,7 +147,7 @@ class PortalPermissionsController extends Controller
         $roles = LibraryAccess::LABELS;
         $groups = DB::table('groups')->pluck('id', 'groupname');
         $functionsInstalled=\App\Services\StaffFunctions::installed();
-        $staffFunctions=\App\Services\StaffFunctions::map(1);
+        $staffFunctions=\App\Services\StaffFunctions::map(SchoolContext::id());
         $functionLabels=\App\Services\StaffFunctions::LABELS;
         return view('beheer.users', compact('users', 'roles', 'groups','functionsInstalled','staffFunctions','functionLabels'));
     }
@@ -160,7 +161,7 @@ class PortalPermissionsController extends Controller
         if (mb_strlen($term) < 2) return response()->json([]);
 
         $users = DB::table('users')
-            ->leftJoin('groups', 'groups.id', '=', 'users.groupId')
+            ->leftJoin('groups', 'groups.id', '=', 'users.groupId')->where('users.schoolid',SchoolContext::id())
             ->where('users.allowed_login', 1)
             ->where(function ($q) { $q->whereNull('users.smartschool_active')->orWhere('users.smartschool_active', 1); })
             ->where(function ($query) use ($term) {
@@ -186,7 +187,7 @@ class PortalPermissionsController extends Controller
         ]);
         // Only assign a role to an existing user, registered by Smartschool sync.
         $username = trim($data['smartschool_username']);
-        $user = DB::table('users')->where('smartschool_gebruikersnaam', $username)->first();
+        $user = DB::table('users')->where('schoolid',SchoolContext::id())->where('smartschool_gebruikersnaam', $username)->first();
         if (! $user) {
             return back()->withErrors(['smartschool_username' =>
                 'Gebruiker niet gevonden in de bestaande users-tabel. Synchroniseer de medewerker eerst.'])->withInput();
@@ -211,7 +212,7 @@ class PortalPermissionsController extends Controller
         $allowed = (int) $data['allowed_login'];
 
         return DB::transaction(function () use ($request, $access, $staff, $allowed) {
-            $user = DB::table('users')->where('id', $staff)->lockForUpdate()->first();
+            $user = DB::table('users')->where('schoolid',SchoolContext::id())->where('id', $staff)->lockForUpdate()->first();
             abort_unless($user, 404);
 
             $self = mb_strtolower((string) $user->smartschool_gebruikersnaam) === $access->username($request);
@@ -222,7 +223,7 @@ class PortalPermissionsController extends Controller
             if ($allowed === 0 && (int) $user->allowed_login === 1) {
                 $ictGroupId = $this->groupId('ict_coordinator');
                 if ((int) $user->groupId === $ictGroupId) {
-                    $activeIct = DB::table('users')->where('groupId', $ictGroupId)
+                    $activeIct = DB::table('users')->where('schoolid',SchoolContext::id())->where('groupId', $ictGroupId)
                         ->where('allowed_login', 1)->count();
                     if ($activeIct <= 1) {
                         return back()->withErrors(['allowed_login' =>
@@ -234,7 +235,7 @@ class PortalPermissionsController extends Controller
             if ($allowed === 1 && $user->smartschool_active !== null && (int) $user->smartschool_active === 0) {
                 return back()->withErrors(['allowed_login' => 'Dit account staat als niet actief in Smartschool. Activeer het eerst via de Smartschool-sync.']);
             }
-            DB::table('users')->where('id', $staff)->update(['allowed_login' => $allowed]);
+            DB::table('users')->where('schoolid',SchoolContext::id())->where('id', $staff)->update(['allowed_login' => $allowed]);
             return back()->with('success', 'Aanmeldtoegang voor '.$user->gebruikersnaam
                 .($allowed ? ' toegestaan.' : ' geblokkeerd.'));
         });
@@ -253,7 +254,7 @@ class PortalPermissionsController extends Controller
         $ids = array_map('intval', $data['ids']);
         $action = $data['action'];
         DB::transaction(function () use ($request, $access, $ids, $action, $data) {
-            $staff = DB::table('users')->whereIn('id', $ids)->lockForUpdate()->get();
+            $staff = DB::table('users')->where('schoolid',SchoolContext::id())->whereIn('id', $ids)->lockForUpdate()->get();
             if ($staff->count() !== count($ids)) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['ids' => 'Een geselecteerd personeelsaccount bestaat niet meer.']);
             }
@@ -262,7 +263,7 @@ class PortalPermissionsController extends Controller
             $targetRole = $action === 'role' ? $data['role'] : null;
             $targetGroupId = $action === 'role' ? $this->groupId($targetRole) : null;
             $ictId = $this->groupId('ict_coordinator');
-            $activeIct = DB::table('users')->where('groupId', $ictId)->where('allowed_login', 1)->count();
+            $activeIct = DB::table('users')->where('schoolid',SchoolContext::id())->where('groupId', $ictId)->where('allowed_login', 1)->count();
 
             $removedIct = 0;
             foreach ($staff as $user) {
@@ -283,9 +284,9 @@ class PortalPermissionsController extends Controller
             }
 
             if ($action === 'role') {
-                DB::table('users')->whereIn('id', $ids)->update(['groupId' => $targetGroupId]);
+                DB::table('users')->where('schoolid',SchoolContext::id())->whereIn('id', $ids)->update(['groupId' => $targetGroupId]);
             } else {
-                DB::table('users')->whereIn('id', $ids)->update(['allowed_login' => $action === 'allow' ? 1 : 0]);
+                DB::table('users')->where('schoolid',SchoolContext::id())->whereIn('id', $ids)->update(['allowed_login' => $action === 'allow' ? 1 : 0]);
             }
         });
 
@@ -297,7 +298,7 @@ class PortalPermissionsController extends Controller
         $targetGroupId = $this->groupId($role);
 
         return DB::transaction(function () use ($request, $access, $userId, $role, $targetGroupId) {
-            $user = DB::table('users')->where('id', $userId)->lockForUpdate()->first();
+            $user = DB::table('users')->where('schoolid',SchoolContext::id())->where('id', $userId)->lockForUpdate()->first();
             abort_unless($user, 404);
             $self = mb_strtolower((string) $user->smartschool_gebruikersnaam) === $access->username($request);
             if ($self && $role !== 'ict_coordinator') {
@@ -306,13 +307,13 @@ class PortalPermissionsController extends Controller
 
             $ictGroupId = $this->groupId('ict_coordinator');
             if ((int) $user->groupId === $ictGroupId && $role !== 'ict_coordinator') {
-                $count = DB::table('users')->where('groupId', $ictGroupId)->where('allowed_login', 1)->count();
+                $count = DB::table('users')->where('schoolid',SchoolContext::id())->where('groupId', $ictGroupId)->where('allowed_login', 1)->count();
                 if ((int) $user->allowed_login === 1 && $count <= 1) {
                     return back()->withErrors(['role' => 'Er moet minstens één actieve ICT-coördinator blijven.']);
                 }
             }
 
-            DB::table('users')->where('id', $userId)->update(['groupId' => $targetGroupId]);
+            DB::table('users')->where('schoolid',SchoolContext::id())->where('id', $userId)->update(['groupId' => $targetGroupId]);
             return back()->with('success', 'Schoolrol van '.($user->gebruikersnaam ?: 'gebruiker'). ' aangepast.');
         });
     }

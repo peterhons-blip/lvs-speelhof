@@ -196,3 +196,5 @@ Overzicht en verantwoordelijken in twee tabs, aparte groepeditor, zoek/filter op
 
 ## Multischool – ontwikkelbranch feature/multischool
 Besluit ICT: één gedeelde databank met school-ID per school, één codebase. Eerste fundament: SchoolContext, expliciete hostmapping, schoolgebonden OAuth-sessie, voorbereide rolrechtentabel. School 1 blijft compatibiliteitsmodus, andere scholen zijn technisch geblokkeerd totdat de volledige audit, migratie en tests afgerond zijn. Geen productie- of migratieacties uitgevoerd.
+
+Multischool vervolg: centrale EMA-, rechten- en personeelscontext, afgeschermde previewtargets, read-only Platformbeheer en schema-auditcommand toegevoegd op de ontwikkelbranch. Nog geen tweede school vrijgegeven; geen volledige moduleaudit of runtime-test uitgevoerd.
