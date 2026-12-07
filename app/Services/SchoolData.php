@@ -20,12 +20,13 @@ final class SchoolData
         'library_inventory_runs','library_inventory_items','library_copy_events',
         'library_catalog_events','external_library_requests',
     ];
+    public const CORE_TABLES=['meldingen','meldingscategorien','meldingssoorten','lvs_followup_rules','lvs_followup_events','school_calendar_closures','portal_permission_audit'];
     private array $columns=[];
 
     public static function tableParts(string $table): array
     {
         if (!preg_match('/\A([a-z_]+)(?: as ([a-z_][a-z0-9_]*))?\z/iD',$table,$matches)
-            || !in_array($matches[1],self::LIBRARY_TABLES,true)) {
+            || !in_array($matches[1],array_merge(self::LIBRARY_TABLES,self::CORE_TABLES),true)) {
             throw new LogicException('Table is not registered as school-owned data.');
         }
         return [$matches[1],$matches[2]??$matches[1]];
@@ -97,6 +98,13 @@ final class SchoolData
     public static function updateOrInsert(string $table,array $attributes,array $values=[]): bool
     {
         return self::table($table)->updateOrInsert(self::attributes($table,$attributes),self::attributes($table,$values));
+    }
+
+    public static function exists(string $table,string $column): \Illuminate\Validation\Rules\Exists
+    {
+        $rule=Rule::exists($table,$column);
+        if (self::hasOwnership($table)) $rule->where('school_id',SchoolContext::id());
+        return $rule;
     }
 
     public static function unique(string $table,string $column): Unique

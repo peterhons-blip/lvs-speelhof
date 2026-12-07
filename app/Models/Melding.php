@@ -6,6 +6,19 @@ use Illuminate\Database\Eloquent\Model;
 
 class Melding extends Model
 {
+    use \App\Models\Concerns\BelongsToSchoolData;
+
+    protected static function booted(): void
+    {
+        static::saving(static function(self $incident){
+            if (!\App\Services\SchoolData::hasOwnership('meldingen')) return;
+            if (!Leerling::where('schoolid',\App\Services\SchoolContext::id())->whereKey($incident->leerlingId)->exists()
+                || !Meldingssoort::whereKey($incident->meldingssoortId)->exists()) {
+                throw new \LogicException('Leerling of meldingssoort behoort niet tot deze school.');
+            }
+        });
+    }
+
     protected $table = 'meldingen';
     protected $fillable = [
         'leerlingId',

@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class Meldingscategorie extends Model
 {
+    use \App\Models\Concerns\BelongsToSchoolData;
+
     protected $table = 'meldingscategorien';   // let op naam
     protected $fillable = ['naam'];
 

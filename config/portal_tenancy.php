@@ -3,6 +3,7 @@
 return [
     'enabled' => env('PORTAL_TENANCY_ENABLED', false),
     'legacy_library_school_verified' => env('PORTAL_LEGACY_LIBRARY_SCHOOL_VERIFIED',false),
+    'legacy_lvs_school_verified' => env('PORTAL_LEGACY_LVS_SCHOOL_VERIFIED',false),
     // Server-maintained JSON object mapping exact hostnames to school IDs.
     'hosts_json' => env('PORTAL_TENANCY_HOSTS', '{}'),
     // Numeric local staff IDs; an ICT role alone never grants platform-wide access.
