@@ -9,11 +9,14 @@ use Illuminate\Support\Facades\Schema;
 
 class SendLibraryLoanReminders extends Command
 {
-    protected $signature = 'bibliotheek:herinneringen {--test : Toon geplande herinneringen zonder Smartschool-berichten te versturen}';
+    protected $signature = 'bibliotheek:herinneringen {--schoolid=1 : School ID} {--test : Toon geplande herinneringen zonder Smartschool-berichten te versturen}';
     protected $description = 'Verstuur unieke Smartschool-herinneringen voor boeken met naderende, huidige of verstreken inleverdatum';
 
     public function handle(LibraryLoanNotifier $notifier): int
     {
+        $schoolId=(int)$this->option('schoolid');
+        if (!\App\Services\SchoolContext::canRunSchool($schoolId)) { $this->error('School niet vrijgegeven voor deze taak.'); return self::FAILURE; }
+        app(\App\Services\SchoolContext::class)->bind($schoolId);
         if (! Schema::hasTable('library_loans') || ! Schema::hasTable('library_settings')) {
             $this->warn('Bibliotheek-uitleentabellen ontbreken. Voer eerst de gerichte migratie uit.');
             return self::SUCCESS;

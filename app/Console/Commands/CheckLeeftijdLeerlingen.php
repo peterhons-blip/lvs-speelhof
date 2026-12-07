@@ -11,7 +11,7 @@ use App\Services\SmartschoolSoap;
 
 class CheckLeeftijdLeerlingen extends Command
 {
-    protected $signature = 'leerlingen:check-18
+    protected $signature = 'leerlingen:check-18 {--schoolid=1 : School ID}
                             {--test : Testmodus: niets verzenden/wijzigen, enkel loggen}
                             {--test-ss-overzicht : Test: verstuur enkel Smartschool-overzicht (geen mails/geen disable/geen leerling-berichten)}
                             {--dummy : Gebruik dummy-data (3 leerlingen) voor Smartschool-overzicht als er vandaag niemand 18 is}';
@@ -20,6 +20,9 @@ class CheckLeeftijdLeerlingen extends Command
 
     public function handle(): int
     {
+        $schoolId=(int)$this->option('schoolid');
+        if (!\App\Services\SchoolContext::canRunSchool($schoolId)) { $this->error('School niet vrijgegeven voor deze taak.'); return self::FAILURE; }
+        app(\App\Services\SchoolContext::class)->bind($schoolId);
         $this->info('Check gestart…');
 
         $warningSettings = app(\App\Services\BirthdaySettings::class)->all();
@@ -40,11 +43,8 @@ class CheckLeeftijdLeerlingen extends Command
             return self::FAILURE;
         }
 
-        /** @var SmartschoolSoap $ss */
-        $ss = app(SmartschoolSoap::class);
-
-        // Laad relaties mee
-        $leerlingen = Leerling::query()->where('active', 1)->with(['klas', 'school'])->get();
+        // Dry runs must not open a SOAP connection.
+        $leerlingen = Leerling::query()->where('schoolid',\App\Services\SchoolContext::id())->where('active',1)->with(['klas'=>fn($q)=>$q->where('schoolid',\App\Services\SchoolContext::id()),'school'])->get();
 
         // 7 dagen vooraf + vandaag
         $warningDays = max(1, min(30, (int) ($warningSettings['warning_days'] ?? 7)));
@@ -59,7 +59,8 @@ class CheckLeeftijdLeerlingen extends Command
         // === TEST: enkel Smartschool-overzicht ===
         if ($testSsOverzichtOnly) {
             $this->warn('TEST-SS-OVERZICHT: er worden géén mails verstuurd, géén co-accounts gewijzigd, géén leerling-berichten verstuurd.');
-            return $this->sendSmartschoolOverzichtOnly($ss, $leerlingenVandaag18, $useDummy);
+            if ($isTest || !app(\App\Services\SchoolPortalSettings::class)->externalMessagesAllowed()) return self::FAILURE;
+            return $this->sendSmartschoolOverzichtOnly(app(SmartschoolSoap::class), $leerlingenVandaag18, $useDummy);
         }
 
         // Als niets te doen
@@ -86,6 +87,9 @@ class CheckLeeftijdLeerlingen extends Command
             $this->error('De veilige 18-jarigenactielog ontbreekt. Voer eerst de gerichte 18-jarigenmigratie uit.');
             return self::FAILURE;
         }
+
+        if (!app(\App\Services\SchoolPortalSettings::class)->externalMessagesAllowed()) return self::FAILURE;
+        $ss=app(SmartschoolSoap::class);
 
         // Onderwerpen
         $onderwerpVooraf = str_replace('{dagen}', (string) $warningDays,
@@ -417,7 +421,7 @@ class CheckLeeftijdLeerlingen extends Command
 
         // Dummy: maak 3 “virtuele” leerlingen op basis van 1 bestaande school
         if ($leerlingenVandaag18->count() === 0 && $useDummy) {
-            $anchor = Leerling::with(['klas', 'school'])->whereNotNull('schoolid')->first();
+            $anchor = Leerling::with(['klas'=>fn($q)=>$q->where('schoolid',\App\Services\SchoolContext::id()),'school'])->where('schoolid',\App\Services\SchoolContext::id())->first();
 
             if (!$anchor || !$anchor->school) {
                 $this->error('Geen leerling/school gevonden om dummy test mee te maken.');

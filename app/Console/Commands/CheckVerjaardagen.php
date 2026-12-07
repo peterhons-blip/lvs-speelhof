@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Schema;
 
 class CheckVerjaardagen extends Command
 {
-    protected $signature = 'verjaardagen:check
+    protected $signature = 'verjaardagen:check {--schoolid=1 : School ID}
         {--test : Alleen tonen, niets versturen}
         {--date= : Datum YYYY-MM-DD voor veilige preview}
         {--only= : leerlingen|users}
@@ -25,6 +25,9 @@ class CheckVerjaardagen extends Command
 
     public function handle(BirthdaySettings $settingsService): int
     {
+        $schoolId=(int)$this->option('schoolid');
+        if (!\App\Services\SchoolContext::canRunSchool($schoolId)) { $this->error('School niet vrijgegeven voor deze taak.'); return self::FAILURE; }
+        app(\App\Services\SchoolContext::class)->bind($schoolId);
         $test = (bool) $this->option('test');
         $dummy = (bool) $this->option('dummy');
         $override = trim((string) $this->option('to'));
@@ -57,7 +60,9 @@ class CheckVerjaardagen extends Command
             return self::FAILURE;
         }
         $date = $today->toDateString();
-        $schoolFilter = (int) $settings['school_id'];
+        $schoolFilter = \App\Services\SchoolContext::id();
+        if (!$test && !app(\App\Services\SchoolPortalSettings::class)->externalMessagesAllowed()) return self::FAILURE;
+        if (!in_array((int)$settings['school_id'],[0,$schoolFilter],true)) { $this->error('Verjaardagsinstelling behoort niet tot deze school.'); return self::FAILURE; }
 
         if ($dummy) {
             $this->info('TEST dummy: leerling en medewerker; er wordt niets verstuurd.');
@@ -73,7 +78,7 @@ class CheckVerjaardagen extends Command
                 $this->deliver($settingsService, $settings, 'leerling', (int) $student->id,
                     (int) ($student->schoolid ?? 0), $date, $today,
                     $student->geboortedatum, (string) $student->voornaam, (string) $student->naam,
-                    (string) ($student->school->schoolnaam ?? 'GO! Atheneum Sint-Truiden'),
+                    (string) ($student->school->schoolnaam ?? app(\App\Services\SchoolPortalSettings::class)->branding()['school_name']),
                     (string) ($student->gebruikersnaam ?? ''), (string) ($student->email ?? ''),
                     $student->school, $test, $override);
             }
@@ -89,7 +94,7 @@ class CheckVerjaardagen extends Command
                 $this->deliver($settingsService, $settings, 'user', (int) $staff->id,
                     (int) ($staff->schoolid ?? 0), $date, $today,
                     $staff->geboortedatum, (string) ($staff->voornaam ?? ''), (string) ($staff->name ?? ''),
-                    (string) ($staff->school->schoolnaam ?? 'GO! Atheneum Sint-Truiden'),
+                    (string) ($staff->school->schoolnaam ?? app(\App\Services\SchoolPortalSettings::class)->branding()['school_name']),
                     (string) ($staff->smartschool_gebruikersnaam ?? ''), (string) ($staff->email ?? ''),
                     $staff->school, $test, $override);
             }

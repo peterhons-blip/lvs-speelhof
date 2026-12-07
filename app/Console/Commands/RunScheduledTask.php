@@ -43,7 +43,7 @@ class RunScheduledTask extends Command
             $this->warn('Monitoring nog niet geïnstalleerd; taak wordt zonder registratie uitgevoerd.');
             try {
                 $task = self::TASKS[$key];
-                $code = Artisan::call($task['command'], $task['parameters'] ?? []);
+                $code = Artisan::call($task['command'], array_replace($task['parameters'] ?? [],['--schoolid'=>$schoolId]));
                 $output = trim(Artisan::output());
                 if ($output !== '') $this->line($output);
                 return $code === 0 ? self::SUCCESS : self::FAILURE;
@@ -62,7 +62,7 @@ class RunScheduledTask extends Command
 
         try {
             $task = self::TASKS[$key];
-            $code = Artisan::call($task['command'], $task['parameters'] ?? []);
+            $code = Artisan::call($task['command'], array_replace($task['parameters'] ?? [],['--schoolid'=>$schoolId]));
             $output = trim(Artisan::output());
             if ($output !== '') $this->line($output);
 

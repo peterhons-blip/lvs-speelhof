@@ -129,6 +129,20 @@ final class SchoolPortalSettings
         ];
     }
 
+    /** Create canonical links from trusted school settings, not the incoming Host header. */
+    public function portalRoute(string $name,array|int|string $parameters=[]): string
+    {
+        if (SchoolContext::id()===1) {
+            $base=rtrim((string)config('app.url'),'/');
+            if (!filter_var($base,FILTER_VALIDATE_URL) || !in_array(parse_url($base,PHP_URL_SCHEME),['https','http'],true)) throw new RuntimeException('Ongeldige APP_URL.');
+        } else {
+            $host=$this->row()->portal_host;
+            if (!self::validPortalHost($host)) throw new RuntimeException('Ongeldige schoolhost.');
+            $base='https://'.$host;
+        }
+        return $base.'/'.ltrim(route($name,$parameters,false),'/');
+    }
+
     public function externalMessagesAllowed(): bool
     {
         if (SchoolContext::id()===1) return true; // Existing module-specific switches continue to apply.
