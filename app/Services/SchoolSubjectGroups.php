@@ -112,7 +112,7 @@ final class SchoolSubjectGroups
         return $groups;
     }
 
-    public static function change(int $school,int $actor,string $version,callable $change): void
+    public static function change(int $school,?int $actor,string $version,callable $change): void
     {
         abort_unless(self::installed(),503,'Installeer eerst de databank voor personeelsvakgroepen.');
         DB::transaction(function()use($school,$actor,$version,$change){

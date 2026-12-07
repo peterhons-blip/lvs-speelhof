@@ -36,6 +36,38 @@ final class SubjectGroupRoster
         return $person && SchoolSubjectGroups::active($person)?$matches[0]:null;
     }
 
+    /** Private UTF-8 roster: school year, then Group|Name;Name on each line. */
+    public static function readText(string $text,array $existing): array
+    {
+        if (strlen($text)>100000 || !mb_check_encoding($text,'UTF-8')) throw ValidationException::withMessages(['roster'=>'Gebruik een geldig UTF-8 tekstbestand van maximaal 100 kB.']);
+        $lines=preg_split('/\R/u',preg_replace('/^\xEF\xBB\xBF/','',$text));
+        $year=trim(array_shift($lines)??'');
+        if (!preg_match('/^20\d{2}-20\d{2}$/D',$year) || (int)substr($year,5)!==(int)substr($year,0,4)+1) throw ValidationException::withMessages(['roster'=>'Begin het tekstbestand met het schooljaar, bijvoorbeeld 2025-2026.']);
+        $known=[];
+        foreach ($existing as $name=>$group) $known[SchoolSubjectGroups::key((string)$name)]=(string)$name;
+        $groups=[];$total=0;
+        foreach ($lines as $index=>$line) {
+            if (trim($line)==='') continue;
+            $parts=explode('|',$line);
+            if (count($parts)!==2) throw ValidationException::withMessages(['roster'=>'Ongeldige indeling op regel '.($index+2).'. Gebruik Groep|Naam;Naam.']);
+            $name=$known[SchoolSubjectGroups::key($parts[0])]??null;
+            if ($name===null || isset($groups[$name])) throw ValidationException::withMessages(['roster'=>'Onbekende of dubbele groep op regel '.($index+2).'. Controleer eerst de groepsnaam in Vakgroepenbeheer.']);
+            $people=[];
+            foreach (explode(';',$parts[1]) as $person) {
+                $person=trim($person);
+                if ($person==='') continue;
+                if (!preg_match('/^\p{L}\.\s*[\p{L}\p{M}][\p{L}\p{M}\s.\x27’\-]*$/u',$person) || mb_strlen($person)>150) throw ValidationException::withMessages(['roster'=>'Ongeldige naam op regel '.($index+2).'. Gebruik voorletter en achternaam.']);
+                $people[self::nameKey($person)]=['name'=>$person,'bold'=>false];
+            }
+            $total+=count($people);
+            if (!$people || $total>500) throw ValidationException::withMessages(['roster'=>'Een groep is leeg of het bestand bevat meer dan 500 vermeldingen.']);
+            $record=$existing[$name];
+            $groups[$name]=['room'=>$record['room']??'','responsible_role'=>$record['responsible_role']??'','kind'=>$record['kind']??'vakgroep','people'=>array_values($people)];
+        }
+        if (!$groups || count($groups)>50) throw ValidationException::withMessages(['roster'=>'Geen geldige groepen gevonden, of meer dan 50 groepen.']);
+        return ['year'=>$year,'groups'=>$groups];
+    }
+
     public static function read(string $path): array
     {
         // Bound the expanded XML size before using the existing XLSX reader.

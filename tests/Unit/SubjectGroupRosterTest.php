@@ -29,6 +29,16 @@ final class SubjectGroupRosterTest extends TestCase
         self::assertNull(SubjectGroupRoster::automaticMatch('A. De Test',$staff));
     }
 
+    public function test_text_roster_uses_existing_groups_and_deduplicates_names(): void
+    {
+        $groups=['Talen'=>array_replace(SchoolSubjectGroups::blank(),['room'=>'A01','responsible_role'=>'adjunct']),'Sport'=>SchoolSubjectGroups::blank()];
+        $roster=SubjectGroupRoster::readText("2025-2026\nTalen|A. Test;A. Test;B. Ander\nSport|A. Test\n",$groups);
+        self::assertSame('2025-2026',$roster['year']);
+        self::assertCount(2,$roster['groups']['Talen']['people']);
+        self::assertSame('A01',$roster['groups']['Talen']['room']);
+        self::assertSame('A. Test',$roster['groups']['Sport']['people'][0]['name']);
+    }
+
     public function test_import_is_additive_and_preserves_responsible_person(): void
     {
         $groups=['Talen'=>array_replace(SchoolSubjectGroups::blank(),['members'=>[1],'responsible_id'=>9])];

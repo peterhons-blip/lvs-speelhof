@@ -4,10 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Services\LibraryAccess;
 use App\Services\SchoolSubjectGroups;
-use App\Services\SubjectGroupRoster;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
-use Illuminate\Support\Str;
 
 class SubjectGroupsController extends Controller
 {
@@ -28,14 +26,16 @@ class SubjectGroupsController extends Controller
         $this->actor($request);
         $installed=SchoolSubjectGroups::installed();
         $groups=SchoolSubjectGroups::groups(self::SCHOOL);
-        $data=$request->validate(['group'=>'nullable|string|max:100','new'=>'nullable|in:1']);
-        $selected=$request->boolean('new')?null:($data['group']??array_key_first($groups));
+        $data=$request->validate(['group'=>'nullable|string|max:100','new'=>'nullable|in:1','tab'=>'nullable|in:groups,responsibles']);
+        $tab=$data['tab']??'groups';
+        $editing=$tab==='groups' && ($request->boolean('new') || !empty($data['group']));
+        $selected=$editing && !$request->boolean('new')?($data['group']??null):null;
         abort_if($selected!==null && !array_key_exists($selected,$groups),404);
         $staff=$installed?SchoolSubjectGroups::staff(self::SCHOOL):collect();
         $version=SchoolSubjectGroups::fingerprint($groups);
         $functionMap=\App\Services\StaffFunctions::map(self::SCHOOL);
         $effectiveGroups=\App\Services\StaffFunctions::effectiveGroups($groups,$functionMap);
-        return response()->view('beheer.subject-groups',compact('installed','groups','selected','staff','version','functionMap','effectiveGroups'))->header('Cache-Control','private, no-store');
+        return response()->view('beheer.subject-groups',compact('installed','groups','selected','staff','version','functionMap','effectiveGroups','tab','editing'))->header('Cache-Control','private, no-store');
     }
 
     public function save(Request $request)
@@ -96,7 +96,7 @@ class SubjectGroupsController extends Controller
             unset($group);
             return $current;
         });
-        return redirect()->route('beheer.subject-groups.index')->with('success',$changed.' vakgroepverantwoordelijken toegewezen. Bestaande toewijzingen blijven behouden.');
+        return redirect()->route('beheer.subject-groups.index',['tab'=>'responsibles'])->with('success',$changed.' vakgroepverantwoordelijken toegewezen. Bestaande toewijzingen blijven behouden.');
     }
 
     public function destroy(Request $request)
@@ -111,50 +111,4 @@ class SubjectGroupsController extends Controller
         return redirect()->route('beheer.subject-groups.index')->with('success','Groep verwijderd. Personeelsaccounts en andere groepslidmaatschappen blijven behouden.');
     }
 
-    public function previewImport(Request $request)
-    {
-        $actor=$this->actor($request);
-        abort_unless(SchoolSubjectGroups::installed(),503);
-        $data=$request->validate(['roster'=>'required|file|mimes:xlsx|max:2048']);
-        try {
-            $roster=SubjectGroupRoster::read($data['roster']->getRealPath());
-        } catch (ValidationException $e) { throw $e; }
-        catch (\Throwable) { throw ValidationException::withMessages(['roster'=>'Het Excel-overzicht kon niet worden gelezen. Controleer het bestand.']); }
-        $token=Str::random(48);
-        $request->session()->put('subject_group_import',[
-            'token'=>$token,'actor'=>$actor,'expires'=>now()->addMinutes(30)->timestamp,
-            'version'=>SchoolSubjectGroups::fingerprint(SchoolSubjectGroups::groups(self::SCHOOL)),'roster'=>$roster,
-        ]);
-        return redirect()->route('beheer.subject-groups.import.review');
-    }
-
-    public function reviewImport(Request $request)
-    {
-        $actor=$this->actor($request);
-        $pending=$request->session()->get('subject_group_import');
-        if (!is_array($pending) || $pending['actor']!==$actor || $pending['expires']<now()->timestamp) {
-            $request->session()->forget('subject_group_import');
-            return redirect()->route('beheer.subject-groups.index')->withErrors(['roster'=>'Import verlopen. Open het Excel-bestand opnieuw.']);
-        }
-        $roster=$pending['roster'];$token=$pending['token'];
-        $staff=SchoolSubjectGroups::staff(self::SCHOOL);
-        return response()->view('beheer.subject-groups-import',compact('roster','staff','token'))->header('Cache-Control','private, no-store');
-    }
-
-    public function applyImport(Request $request)
-    {
-        $actor=$this->actor($request);
-        $data=$request->validate(['token'=>'required|string|size:48','confirm'=>'accepted','matches'=>'nullable|array|max:500','matches.*'=>'nullable|integer|min:0']);
-        $pending=$request->session()->get('subject_group_import');
-        abort_unless(is_array($pending) && $pending['actor']===$actor && $pending['expires']>=now()->timestamp && hash_equals($pending['token'],$data['token']),409,'Import verlopen. Open het Excel-bestand opnieuw.');
-        $staff=SchoolSubjectGroups::staff(self::SCHOOL);
-        $matches=$data['matches']??[];
-        $limit=array_sum(array_map(fn($g)=>count($g['people']),$pending['roster']['groups']));
-        foreach ($matches as $index=>$id) {
-            if (!ctype_digit((string)$index) || (int)$index>=$limit || ((int)$id>0 && (!$staff->has((int)$id)||!SchoolSubjectGroups::active($staff->get((int)$id))))) throw ValidationException::withMessages(['matches'=>'Een geselecteerde koppeling is niet meer geldig. Start de import opnieuw.']);
-        }
-        SchoolSubjectGroups::change(self::SCHOOL,$actor,$pending['version'],fn($current)=>SubjectGroupRoster::merge($current,$pending['roster'],$matches));
-        $request->session()->forget('subject_group_import');
-        return redirect()->route('beheer.subject-groups.index')->with('success','Import verwerkt: '.count(array_filter($matches,fn($id)=>(int)$id>0)).' personeelsvermeldingen gekoppeld; niet-gekoppelde namen staan ter controle bij de groep.');
-    }
 }

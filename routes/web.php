@@ -259,10 +259,7 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
     Route::prefix('beheer')->name('beheer.')->group(function () {
         Route::get('/vakgroepen',[\App\Http\Controllers\SubjectGroupsController::class,'index'])->name('subject-groups.index');
         Route::post('/vakgroepen',[ \App\Http\Controllers\SubjectGroupsController::class,'save'])->middleware('throttle:20,1')->name('subject-groups.save');
-        Route::post('/vakgroepen/import',[\App\Http\Controllers\SubjectGroupsController::class,'previewImport'])->middleware('throttle:5,1')->name('subject-groups.import.preview');
         Route::post('/vakgroepen/verantwoordelijken',[\App\Http\Controllers\SubjectGroupsController::class,'assignResponsibleRoles'])->middleware('throttle:10,1')->name('subject-groups.responsibles');
-        Route::get('/vakgroepen/import',[\App\Http\Controllers\SubjectGroupsController::class,'reviewImport'])->name('subject-groups.import.review');
-        Route::post('/vakgroepen/import/toepassen',[ \App\Http\Controllers\SubjectGroupsController::class,'applyImport'])->middleware('throttle:5,1')->name('subject-groups.import.apply');
         Route::delete('/vakgroepen',[\App\Http\Controllers\SubjectGroupsController::class,'destroy'])->middleware('throttle:10,1')->name('subject-groups.destroy');
         Route::get('/gebruikers/functies',[\App\Http\Controllers\StaffFunctionsController::class,'index'])->name('staff-functions.index');
         Route::post('/gebruikers/functies',[\App\Http\Controllers\StaffFunctionsController::class,'saveFunction'])->middleware('throttle:20,1')->name('staff-functions.save');
