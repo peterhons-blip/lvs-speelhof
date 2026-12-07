@@ -1,0 +1,36 @@
+name: Multischool isolation tests
+on:
+  push:
+    branches:
+      - feature/multischool
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      APP_ENV: testing
+      APP_DEBUG: 'false'
+      DB_CONNECTION: sqlite
+      DB_DATABASE: ':memory:'
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      MAIL_MAILER: array
+      QUEUE_CONNECTION: sync
+      PORTAL_TENANCY_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: PHP dependencies
+        run: |
+          php -v
+          composer install --prefer-dist --no-interaction --no-progress
+      - name: Isolated application key
+        run: echo "APP_KEY=base64:$(php -r 'echo base64_encode(random_bytes(32));')" >> "$GITHUB_ENV"
+      - name: PHP syntax
+        run: find app config routes database/migrations tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Tenant isolation tests
+        run: php artisan test --filter='SchoolContextTest|SchoolDataIsolationTest|SchoolOperationsIsolationTest'
