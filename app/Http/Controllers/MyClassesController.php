@@ -19,15 +19,15 @@ class MyClassesController extends Controller
     private function links(int $id)
     {
         return DB::table('class_staff_links as l')->join('klassen as k','k.id','=','l.class_id')
-            ->where('l.school_id',1)->where('k.schoolid',1)->where('l.school_year',ClassStaffLinks::year())->where('l.user_id',$id)
+            ->where('l.school_id',\App\Services\SchoolContext::id())->where('k.schoolid',\App\Services\SchoolContext::id())->where('l.school_year',ClassStaffLinks::year())->where('l.user_id',$id)
             ->whereIn('l.kind',['mentor','teacher'])->select('l.class_id','l.kind','l.courses','k.klasnaam');
     }
 
     private function pupils(int $id,int $class,bool $mentor)
     {
-        $q=DB::table('leerlingen as p')->where('p.schoolid',1)->where('p.active',1)->where('p.klasid',$class);
+        $q=DB::table('leerlingen as p')->where('p.schoolid',\App\Services\SchoolContext::id())->where('p.active',1)->where('p.klasid',$class);
         if(!$mentor)$q->whereExists(function($sub)use($id,$class){
-            $sub->selectRaw('1')->from('skore_student_teacher_links as s')->where('s.school_id',1)->where('s.school_year',ClassStaffLinks::year())->where('s.class_id',$class)->where('s.user_id',$id)->whereColumn('s.student_id','p.id');
+            $sub->selectRaw('1')->from('skore_student_teacher_links as s')->where('s.school_id',\App\Services\SchoolContext::id())->where('s.school_year',ClassStaffLinks::year())->where('s.class_id',$class)->where('s.user_id',$id)->whereColumn('s.student_id','p.id');
         });
         return $q;
     }
@@ -52,7 +52,7 @@ class MyClassesController extends Controller
         abort_if($links->isEmpty(),404);
         $mentor=$links->contains('kind','mentor');
         $students=$this->pupils($id,$class,$mentor)->orderBy('p.naam')->orderBy('p.voornaam')->get(['p.id','p.naam','p.voornaam']);
-        $courses=DB::table('skore_student_teacher_links')->where('school_id',1)->where('school_year',ClassStaffLinks::year())->where('class_id',$class)->where('user_id',$id)->pluck('courses','student_id');
+        $courses=DB::table('skore_student_teacher_links')->where('school_id',\App\Services\SchoolContext::id())->where('school_year',ClassStaffLinks::year())->where('class_id',$class)->where('user_id',$id)->pluck('courses','student_id');
         return response()->view('lvs.my-class-roster',['students'=>$students,'courses'=>$courses,'canCreate'=>$access->has($request,'lvs.meldingen.create')])->header('Cache-Control','private, no-store');
     }
 
@@ -61,8 +61,8 @@ class MyClassesController extends Controller
         $this->staff($request,$access);
         $term=trim((string)$request->validate(['q'=>'required|string|max:100'])['q']);
         if(mb_strlen($term)<2)return response()->json([])->header('Cache-Control','private, no-store');
-        $query=DB::table('leerlingen as p')->leftJoin('klassen as k',function($join){$join->on('k.id','=','p.klasid')->where('k.schoolid',1);})
-            ->where('p.schoolid',1)->where('p.active',1);
+        $query=DB::table('leerlingen as p')->leftJoin('klassen as k',function($join){$join->on('k.id','=','p.klasid')->where('k.schoolid',\App\Services\SchoolContext::id());})
+            ->where('p.schoolid',\App\Services\SchoolContext::id())->where('p.active',1);
         foreach(preg_split('/\s+/u',$term) as $word){
             $pattern='%'.str_replace(['!','%','_'],['!!','!%','!_'],$word).'%';
             $query->where(function($q)use($pattern){

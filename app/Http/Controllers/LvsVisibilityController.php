@@ -33,8 +33,8 @@ class LvsVisibilityController extends Controller
         }
         DB::transaction(function()use($next,$request,$access){
             $before=LvsIncidentVisibility::matrix();
-            foreach($next as $key=>$row)DB::table('lvs_visibility_matrix')->updateOrInsert(['school_id'=>1,'relation'=>$key],$row+['updated_at'=>now(),'created_at'=>now()]);
-            DB::table('portal_permission_audit')->insert(['actor'=>$access->username($request),'target'=>'lvs:visibility:1','changes'=>json_encode(['before'=>$before,'after'=>$next],JSON_THROW_ON_ERROR),'created_at'=>now(),'updated_at'=>now()]);
+            foreach($next as $key=>$row)DB::table('lvs_visibility_matrix')->updateOrInsert(['school_id'=>\App\Services\SchoolContext::id(),'relation'=>$key],$row+['updated_at'=>now(),'created_at'=>now()]);
+            DB::table('portal_permission_audit')->insert(['actor'=>$access->username($request),'target'=>'lvs:visibility:'.\App\Services\SchoolContext::id(),'changes'=>json_encode(['before'=>$before,'after'=>$next],JSON_THROW_ON_ERROR),'created_at'=>now(),'updated_at'=>now()]);
         });
         return back()->with('success','Zichtbaarheid opgeslagen. De nieuwe regels gelden ook voor bestaande meldingen.');
     }

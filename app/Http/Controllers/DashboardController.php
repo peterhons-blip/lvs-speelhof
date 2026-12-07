@@ -23,7 +23,7 @@ class DashboardController extends Controller
         $canSeeBooks = $canSeeLibrary && $access->has(request(), 'bibliotheek.books.view');
         $canSeeLoans = $canSeeLibrary && $access->has(request(), 'bibliotheek.loans.view');
         if ($canSeeLvs && $access->has(request(),'lvs.view') && Schema::hasTable('leerlingen')) {
-            $counts = DB::table('leerlingen')->where('active', 1)
+            $counts = DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())->where('active', 1)
                 ->selectRaw('COUNT(*) AS total')
                 ->selectRaw("COUNT(CASE WHEN DATE_FORMAT(geboortedatum, '%m-%d') = ? THEN 1 END) AS birthdays", [now()->format('m-d')])
                 ->first();

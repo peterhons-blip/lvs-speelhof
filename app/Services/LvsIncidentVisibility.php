@@ -13,7 +13,7 @@ class LvsIncidentVisibility
     {
         $request = request();
         if (!$request->isMethodSafe()) return $load();
-        $key = 'lvs.visibility.metadata.'.$key;
+        $key = 'lvs.visibility.metadata.'.\App\Services\SchoolContext::id().'.'.$key;
         if (!$request->attributes->has($key)) $request->attributes->set($key, $load());
         return $request->attributes->get($key);
     }
@@ -35,7 +35,7 @@ class LvsIncidentVisibility
             $rows[$key]=['own'=>in_array($key,['directie','leerlingbegeleiding','mentor','teacher','other'],true),'ordinary'=>in_array($key,['directie','leerlingbegeleiding','mentor','teacher'],true),'confidential'=>in_array($key,['directie','leerlingbegeleiding'],true)];
         }
         if(self::hasTable('lvs_visibility_matrix')){
-            foreach(DB::table('lvs_visibility_matrix')->where('school_id',1)->get() as $row){
+            foreach(DB::table('lvs_visibility_matrix')->where('school_id',\App\Services\SchoolContext::id())->get() as $row){
                 if(isset($rows[$row->relation]))foreach(self::FIELDS as $field)$rows[$row->relation][$field]=(bool)$row->$field;
             }
         }
@@ -51,7 +51,7 @@ class LvsIncidentVisibility
         if(!$staff||!$access->has($request,'lvs.meldingen.view'))return $query->whereRaw('1=0');
         $canHistory=$access->has($request,'lvs.history.view');
         $query->whereExists(function($q)use($student,$canHistory){
-            $q->selectRaw('1')->from('leerlingen as vis_p')->whereColumn('vis_p.id',$student)->where('vis_p.schoolid',1);
+            $q->selectRaw('1')->from('leerlingen as vis_p')->whereColumn('vis_p.id',$student)->where('vis_p.schoolid',\App\Services\SchoolContext::id());
             if(!$canHistory)$q->where('vis_p.active',1);
         });
         $canConf=$access->has($request,'lvs.meldingen.confidential.view');
@@ -71,13 +71,13 @@ class LvsIncidentVisibility
             $method=$negate?'whereNotExists':'whereExists';
             $q->$method(function($sub)use($kind,$student,$staff,$year){
                 $sub->selectRaw('1')->from('leerlingen as rel_p')
-                    ->whereColumn('rel_p.id',$student)->where('rel_p.schoolid',1)->where('rel_p.active',1);
+                    ->whereColumn('rel_p.id',$student)->where('rel_p.schoolid',\App\Services\SchoolContext::id())->where('rel_p.active',1);
                 if($kind==='mentor'){
                     $sub->join('class_staff_links as rel_l','rel_l.class_id','=','rel_p.klasid')->where('rel_l.kind','mentor');
                 }else{
                     $sub->join('skore_student_teacher_links as rel_l','rel_l.student_id','=','rel_p.id')->whereColumn('rel_l.class_id','rel_p.klasid');
                 }
-                $sub->where('rel_l.school_id',1)->where('rel_l.school_year',$year)->where('rel_l.user_id',$staff);
+                $sub->where('rel_l.school_id',\App\Services\SchoolContext::id())->where('rel_l.school_year',$year)->where('rel_l.user_id',$staff);
             });
         };
         $allow=function($q,array $rights)use($column,$author,$username,$hasAuthor,$canConf){

@@ -18,7 +18,7 @@ class StudentManagementController extends Controller
         if (!in_array($statusFilter,['active','inactive','all'],true)) $statusFilter='active';
         $showInactive = $statusFilter!=='active';
         $classId=max(0,(int)$request->query('klas',0));
-        $classes=DB::table('klassen')->whereIn('id',DB::table('leerlingen')->where('schoolid',1)->whereNotNull('klasid')->select('klasid'))->orderBy('klasnaam')->get(['id','klasnaam']);
+        $classes=DB::table('klassen')->where('schoolid',\App\Services\SchoolContext::id())->whereIn('id',DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())->whereNotNull('klasid')->select('klasid'))->orderBy('klasnaam')->get(['id','klasnaam']);
         $sortColumns = [
             'leerling' => 'leerlingen.naam',
             'klas' => 'klassen.klasnaam',
@@ -32,8 +32,8 @@ class StudentManagementController extends Controller
         $direction = strtolower((string) $request->query('richting', 'asc')) === 'desc' ? 'desc' : 'asc';
 
         $students = DB::table('leerlingen')
-            ->leftJoin('klassen', 'klassen.id', '=', 'leerlingen.klasid')
-            ->where('leerlingen.schoolid', 1)
+            ->leftJoin('klassen',fn($join)=>$join->on('klassen.id','=','leerlingen.klasid')->on('klassen.schoolid','=','leerlingen.schoolid'))
+            ->where('leerlingen.schoolid', \App\Services\SchoolContext::id())
             ->when($classId>0,fn($q)=>$q->where('leerlingen.klasid',$classId))
             ->when($statusFilter==='active', fn ($q) => $q->where('leerlingen.active', 1))
             ->when($statusFilter==='inactive', fn ($q) => $q->where(fn($x)=>$x->where('leerlingen.active',0)->orWhereNull('leerlingen.active')))
@@ -72,7 +72,7 @@ class StudentManagementController extends Controller
         if (!$changes) return back()->withErrors(['rights'=>'Selecteer minstens een recht om te wijzigen.']);
         $ids=array_map('intval',$data['ids']);
         DB::transaction(function()use($ids,$changes,$access,$request){
-            $students=DB::table('leerlingen')->where('schoolid',1)->whereIn('id',$ids)->orderBy('id')->lockForUpdate()->pluck('id');
+            $students=DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())->whereIn('id',$ids)->orderBy('id')->lockForUpdate()->pluck('id');
             abort_unless($students->count()===count($ids),422);
             foreach($students as $id){
                 $before=DB::table('portal_student_permissions')->where('leerling_id',$id)->pluck('allowed','permission')->all();
@@ -98,13 +98,13 @@ class StudentManagementController extends Controller
         $ids = array_map('intval', $data['ids']);
         DB::transaction(function () use ($ids, $data) {
             $rows = DB::table('leerlingen')->whereIn('id', $ids)
-                ->where('schoolid', 1)->lockForUpdate()->get(['id']);
+                ->where('schoolid', \App\Services\SchoolContext::id())->lockForUpdate()->get(['id']);
             if ($rows->count() !== count($ids)) {
                 throw \Illuminate\Validation\ValidationException::withMessages([
                     'ids' => 'Een of meer leerlingen werden niet gevonden binnen deze school.',
                 ]);
             }
-            DB::table('leerlingen')->where('schoolid', 1)->whereIn('id', $ids)
+            DB::table('leerlingen')->where('schoolid', \App\Services\SchoolContext::id())->whereIn('id', $ids)
                 ->update(['active' => (int) $data['active'], 'updated_at' => now()]);
         });
         return back()->with('success', count($ids).' leerlingen bijgewerkt. Let op: de volgende Smartschool-sync kan de actieve status opnieuw instellen.');
@@ -114,9 +114,9 @@ class StudentManagementController extends Controller
     {
         $access->requirePermission($request, 'beheer.students.manage');
         $studentRow = DB::table('leerlingen')
-            ->leftJoin('klassen', 'klassen.id', '=', 'leerlingen.klasid')
+            ->leftJoin('klassen',fn($join)=>$join->on('klassen.id','=','leerlingen.klasid')->on('klassen.schoolid','=','leerlingen.schoolid'))
             ->where('leerlingen.id', $student)
-            ->where('leerlingen.schoolid', 1)
+            ->where('leerlingen.schoolid', \App\Services\SchoolContext::id())
             ->select('leerlingen.*', 'klassen.klasnaam')
             ->first();
         abort_unless($studentRow, 404);
@@ -130,7 +130,7 @@ class StudentManagementController extends Controller
     public function savePortalRights(Request $request, LibraryAccess $access, int $student): RedirectResponse
     {
         abort_unless($access->role($request)==='ict_coordinator',403);
-        abort_unless(DB::table('leerlingen')->where('schoolid',1)->where('id',$student)->exists(),404);
+        abort_unless(DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())->where('id',$student)->exists(),404);
         $data=$request->validate(['rights'=>'required|array','rights.*'=>'required|in:inherit,allow,deny']);
         $valid=array_merge(array_keys(config('portal_permissions.leerling.permissions',[])),array_keys(config('portal_permissions.bibliotheek.permissions',[])));
         abort_if(array_diff(array_keys($data['rights']),$valid),422);
@@ -154,10 +154,10 @@ class StudentManagementController extends Controller
             'geboortedatum' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:today'],
             'email' => ['nullable', 'email', 'max:255'],
         ]);
-        $exists = DB::table('leerlingen')->where('id', $student)->where('schoolid', 1)->exists();
+        $exists = DB::table('leerlingen')->where('id', $student)->where('schoolid', \App\Services\SchoolContext::id())->exists();
         abort_unless($exists, 404);
 
-        DB::table('leerlingen')->where('id', $student)->where('schoolid', 1)->update([
+        DB::table('leerlingen')->where('id', $student)->where('schoolid', \App\Services\SchoolContext::id())->update([
             'voornaam' => trim($data['voornaam']),
             'naam' => trim($data['naam']),
             'geboortedatum' => $data['geboortedatum'] ?? null,

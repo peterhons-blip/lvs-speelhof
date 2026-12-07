@@ -24,7 +24,7 @@ class MeldingController extends Controller
 
         $query = \Illuminate\Support\Facades\DB::table('meldingen as m')
             ->join('leerlingen as l', 'l.id', '=', 'm.leerlingId')
-            ->leftJoin('klassen as k', 'k.id', '=', 'l.klasid')
+            ->leftJoin('klassen as k',fn($join)=>$join->on('k.id','=','l.klasid')->on('k.schoolid','=','l.schoolid'))
             ->leftJoin('meldingssoorten as s', 's.id', '=', 'm.meldingssoortId')
             ->leftJoin('meldingscategorien as c', 'c.id', '=', 's.meldingscategorieId')
             ->select('m.id', 'm.leerlingId', 'm.comment', 'm.vertrouwelijk', 'm.gebeurdop', 'm.created_at',
@@ -60,8 +60,8 @@ class MeldingController extends Controller
     {
         $access->requirePermission($request, 'lvs.meldingen.create');
         $leerlingen = \Illuminate\Support\Facades\DB::table('leerlingen as l')
-            ->leftJoin('klassen as k', 'k.id', '=', 'l.klasid')
-            ->where('l.schoolid',1)->where('l.active', 1)
+            ->leftJoin('klassen as k',fn($join)=>$join->on('k.id','=','l.klasid')->on('k.schoolid','=','l.schoolid'))
+            ->where('l.schoolid',\App\Services\SchoolContext::id())->where('l.active', 1)
             ->selectRaw('l.id, l.voornaam, COALESCE(l.naam, "") AS achternaam, COALESCE(k.klasnaam, "") AS klas')
             ->orderBy('l.naam')->orderBy('l.voornaam')->get();
 
@@ -71,7 +71,7 @@ class MeldingController extends Controller
     public function create($id)
     {
         try {
-            $leerling = Leerling::with('klas')->where('schoolid',1)->where('active', 1)->findOrFail($id);
+            $leerling = Leerling::with(['klas'=>fn($q)=>$q->where('schoolid',\App\Services\SchoolContext::id())])->where('schoolid',\App\Services\SchoolContext::id())->where('active', 1)->findOrFail($id);
         } catch (ModelNotFoundException $e) {
             abort(404, 'Leerling niet gevonden');
         }

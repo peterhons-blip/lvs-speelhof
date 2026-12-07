@@ -12,7 +12,7 @@ class StudentPhotoController extends Controller
 {
     private function student(int $id): object
     {
-        $student=DB::table('leerlingen')->where('schoolid',1)->where('id',$id)->first();
+        $student=DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())->where('id',$id)->first();
         abort_unless($student,404);
         return $student;
     }
@@ -21,13 +21,13 @@ class StudentPhotoController extends Controller
     {
         $number=(string)($student->InformatInternNr??'');
         if (!preg_match('/\A[0-9]{1,40}\z/D',$number)) return null;
-        if (DB::table('leerlingen')->where('schoolid',1)->where('InformatInternNr',$number)->where('id','<>',$student->id)->exists()) return null;
+        if (DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())->where('InformatInternNr',$number)->where('id','<>',$student->id)->exists()) return null;
         return $number;
     }
 
     private function directory(): string
     {
-        return storage_path('app/private/student-photos/1');
+        return storage_path('app/private/student-photos/'.\App\Services\SchoolContext::id());
     }
 
     public function bulkForm(Request $request, LibraryAccess $access)
@@ -44,7 +44,7 @@ class StudentPhotoController extends Controller
         $access->requirePermission($request,'beheer.students.edit');
         abort_unless($access->staffId($request),403);
         $request->validate(['archive'=>'required|file|max:102400','mode'=>'required|in:preview,import','replace'=>'nullable|boolean']);
-        $students=DB::table('leerlingen')->where('schoolid',1)->whereNotNull('InformatInternNr')->pluck('InformatInternNr')->map(fn($v)=>(string)$v)->countBy()->all();
+        $students=DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())->whereNotNull('InformatInternNr')->pluck('InformatInternNr')->map(fn($v)=>(string)$v)->countBy()->all();
         $directory=null;
         if ($request->input('mode')==='import') {
             $directory=$this->directory();
@@ -62,9 +62,9 @@ class StudentPhotoController extends Controller
     public function show(Request $request, LibraryAccess $access, int $student)
     {
         abort_unless($access->staffId($request) && ($access->has($request,'beheer.students.manage') || $access->has($request,'beheer.classes.manage') || $access->has($request,'lvs.view') || $access->has($request,'lvs.meldingen.create') || $access->has($request,'lvs.history.view')),403);
-        $row=DB::table('leerlingen as p')->where('p.schoolid',1)->where('p.id',$student)
+        $row=DB::table('leerlingen as p')->where('p.schoolid',\App\Services\SchoolContext::id())->where('p.id',$student)
             ->select('p.id','p.active','p.InformatInternNr')
-            ->selectSub(DB::table('leerlingen as other')->where('other.schoolid',1)
+            ->selectSub(DB::table('leerlingen as other')->where('other.schoolid',\App\Services\SchoolContext::id())
                 ->whereColumn('other.InformatInternNr','p.InformatInternNr')
                 ->whereColumn('other.id','<>','p.id')->selectRaw('COUNT(*)'),'duplicate_number')->first();
         abort_unless($row,404);

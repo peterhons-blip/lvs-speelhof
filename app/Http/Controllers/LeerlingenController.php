@@ -17,8 +17,8 @@ class LeerlingenController extends Controller
         $historical = $request->boolean('historisch');
         abort_if($historical && !$canHistory,403);
         $rows = DB::table('leerlingen')
-            ->leftJoin('klassen', 'leerlingen.klasid', '=', 'klassen.id')
-            ->where('leerlingen.schoolid',1)
+            ->leftJoin('klassen',fn($join)=>$join->on('leerlingen.klasid','=','klassen.id')->on('leerlingen.schoolid','=','klassen.schoolid'))
+            ->where('leerlingen.schoolid',\App\Services\SchoolContext::id())
             ->where('leerlingen.active', $historical ? 0 : 1)
             ->selectRaw('
                 leerlingen.id,
@@ -33,8 +33,8 @@ class LeerlingenController extends Controller
         $today = CarbonImmutable::today();
         $end   = $today->addDays(7);
 
-        $vandaagJarig = Leerling::query()
-            ->with(['klas:id,klasnaam'])
+        $vandaagJarig = Leerling::query()->where('schoolid',\App\Services\SchoolContext::id())
+            ->with(['klas'=>fn($q)=>$q->where('schoolid',\App\Services\SchoolContext::id())->select('id','klasnaam','schoolid')])
             ->where('active', 1)
             ->whereNotNull('geboortedatum')
             ->whereRaw("DATE_FORMAT(geboortedatum, '%m-%d') = ?", [$today->format('m-d')])
@@ -58,7 +58,7 @@ class LeerlingenController extends Controller
         $startMd = $today->format('m-d');
         $endMd   = $end->format('m-d');
 
-        $upcomingCount = Leerling::query()
+        $upcomingCount = Leerling::query()->where('schoolid',\App\Services\SchoolContext::id())
             ->where('active', 1)
             ->whereNotNull('geboortedatum')
             ->where(function ($q) use ($startMd, $endMd) {
@@ -84,8 +84,8 @@ class LeerlingenController extends Controller
     public function show(Request $request, $id)
     {
         try {
-            $leerling = Leerling::with('klas')
-                ->where('schoolid',1)
+            $leerling = Leerling::with(['klas'=>fn($q)=>$q->where('schoolid',\App\Services\SchoolContext::id())])
+                ->where('schoolid',\App\Services\SchoolContext::id())
                 ->findOrFail($id);
             if (!(int)$leerling->active) abort_unless(app(\App\Services\LibraryAccess::class)->has($request,'lvs.history.view'),403);
 
@@ -152,7 +152,7 @@ class LeerlingenController extends Controller
         $startMd = $today->format('m-d');
         $endMd   = $end->format('m-d');
 
-        $leerlingen = Leerling::with(['klas:id,klasnaam'])
+        $leerlingen = Leerling::where('schoolid',\App\Services\SchoolContext::id())->with(['klas'=>fn($q)=>$q->where('schoolid',\App\Services\SchoolContext::id())->select('id','klasnaam','schoolid')])
             ->where('active', 1)
             ->whereNotNull('geboortedatum')
             ->where(function ($q) use ($startMd, $endMd) {

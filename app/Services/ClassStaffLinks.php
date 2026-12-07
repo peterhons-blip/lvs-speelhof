@@ -21,14 +21,14 @@ class ClassStaffLinks
 
     public function classes()
     {
-        return DB::table('klassen')->where('schoolid',1)
-            ->whereIn('id',DB::table('leerlingen')->where('schoolid',1)->where('active',1)->select('klasid'))
+        return DB::table('klassen')->where('schoolid',\App\Services\SchoolContext::id())
+            ->whereIn('id',DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())->where('active',1)->select('klasid'))
             ->orderBy('klasnaam')->get();
     }
 
     private function staff()
     {
-        return DB::table('users')->where('schoolid',1)->where(fn($q)=>$q->whereNull('smartschool_active')->orWhere('smartschool_active',1))
+        return DB::table('users')->where('schoolid',\App\Services\SchoolContext::id())->where(fn($q)=>$q->whereNull('smartschool_active')->orWhere('smartschool_active',1))
             ->whereNotNull('smartschool_gebruikersnaam')->get()
             ->reject(fn($u)=>in_array($this->normalize($u->smartschool_gebruikersnaam),['ict','lvs','bib','beleid',''],true))
             ->groupBy(fn($u)=>$this->normalize($u->smartschool_gebruikersnaam));
@@ -36,13 +36,13 @@ class ClassStaffLinks
 
     public function teacherPreview(): array
     {
-        $school=School::findOrFail(1);
+        $school=School::findOrFail(\App\Services\SchoolContext::id());
         if (!trim((string)$school->smartschool_wsdl)||!trim((string)$school->smartschool_accesscode)) throw new RuntimeException('Smartschool-configuratie ontbreekt.');
         $soap=new SmartschoolSoap($school->smartschool_wsdl,$school->smartschool_accesscode);
         $relations=$soap->getSkoreRelations();
         $classes=$this->classes();
         $byName=$classes->groupBy(fn($c)=>$this->normalize($c->klasnaam));
-        $pupils=DB::table('leerlingen')->where('schoolid',1)->where('active',1)->get(['id','gebruikersnaam','klasid'])->groupBy(fn($p)=>$this->normalize((string)$p->gebruikersnaam));
+        $pupils=DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())->where('active',1)->get(['id','gebruikersnaam','klasid'])->groupBy(fn($p)=>$this->normalize((string)$p->gebruikersnaam));
         $staff=$this->staff();$rows=[];$errors=[];$notes=[];$bad=[];$covered=[];$seenClasses=[];$studentRows=[];
         foreach($relations as $rel){
             $name=$this->normalize($rel['class']);
@@ -97,7 +97,7 @@ class ClassStaffLinks
 
     public function groupTeacherPreview(): array
     {
-        $school=School::findOrFail(1);
+        $school=School::findOrFail(\App\Services\SchoolContext::id());
         if (!trim((string)$school->smartschool_wsdl)||!trim((string)$school->smartschool_accesscode)) throw new RuntimeException('Smartschool-configuratie ontbreekt.');
         $soap=new SmartschoolSoap($school->smartschool_wsdl,$school->smartschool_accesscode);
         // Group names are also accepted by getAllAccountsExtended (as in staff sync).
@@ -173,7 +173,7 @@ class ClassStaffLinks
 
     public function smartschoolMentorPreview(): array
     {
-        $school=School::findOrFail(1);
+        $school=School::findOrFail(\App\Services\SchoolContext::id());
         if (!trim((string)$school->smartschool_wsdl)||!trim((string)$school->smartschool_accesscode)) throw new RuntimeException('Smartschool-configuratie ontbreekt.');
         $soap=new SmartschoolSoap($school->smartschool_wsdl,$school->smartschool_accesscode);
         $accounts=$soap->getClassTeachers();
@@ -236,18 +236,19 @@ class ClassStaffLinks
         return DB::transaction(function()use($preview,$kind,$source,$year){
             $classes=$this->classes()->pluck('id')->map(fn($id)=>(int)$id)->all();
             $staff=$this->staff()->filter(fn($g)=>$g->count()===1)->map(fn($g)=>(int)$g->first()->id)->values()->all();
+            if(array_diff($preview['covered'],$classes))throw new RuntimeException('Een geselecteerde klas behoort niet tot deze school of is gewijzigd.');
             foreach($preview['rows'] as $row){
                 if(!in_array($row['class_id'],$classes,true)||!in_array($row['user_id'],$staff,true)) throw new RuntimeException('Klas of personeelsaccount gewijzigd. Maak een nieuwe preview.');
             }
             if($kind==='teacher' && $source==='skore'){
                 if(!isset($preview['student_rows'])||!$preview['student_rows'])throw new RuntimeException('Geen individuele Skore-relaties; maak een nieuwe preview.');
-                $current=DB::table('leerlingen')->where('schoolid',1)->where('active',1)->pluck('klasid','id');
+                $current=DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())->where('active',1)->pluck('klasid','id');
                 $pairs=[];
                 foreach($preview['rows'] as $row)$pairs[$row['class_id'].':'.$row['user_id']]=true;
                 foreach($preview['student_rows'] as $row){
                     if(!isset($pairs[$row['class_id'].':'.$row['user_id']])||(int)$current->get($row['student_id'])!==$row['class_id'])throw new RuntimeException('Leerling of klas gewijzigd. Maak een nieuwe preview.');
                 }
-                $scope=DB::table('skore_student_teacher_links')->where('school_id',1)->where('school_year',$year)->whereIn('class_id',$preview['covered']);
+                $scope=DB::table('skore_student_teacher_links')->where('school_id',\App\Services\SchoolContext::id())->where('school_year',$year)->whereIn('class_id',$preview['covered']);
                 $old=$scope->count();
                 if($old>0 && count($preview['student_rows'])<0.8*$old)throw new RuntimeException('Onverwacht veel verdwenen individuele Skore-relaties; niets gewijzigd.');
                 // Do not replace a class's pupil relationships with an empty snapshot.
@@ -255,14 +256,14 @@ class ClassStaffLinks
                 if(array_diff($preview['covered'],$withStudents))throw new RuntimeException('Een klas heeft geen individuele Skore-relaties; niets gewijzigd.');
                 $scope->delete();
                 foreach(array_chunk($preview['student_rows'],300) as $chunk){
-                    $data=array_map(fn($row)=>['school_id'=>1,'school_year'=>$year,'class_id'=>$row['class_id'],'user_id'=>$row['user_id'],'student_id'=>$row['student_id'],'courses'=>json_encode($row['courses'],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),'created_at'=>now(),'updated_at'=>now()],$chunk);
+                    $data=array_map(fn($row)=>['school_id'=>\App\Services\SchoolContext::id(),'school_year'=>$year,'class_id'=>$row['class_id'],'user_id'=>$row['user_id'],'student_id'=>$row['student_id'],'courses'=>json_encode($row['courses'],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),'created_at'=>now(),'updated_at'=>now()],$chunk);
                     DB::table('skore_student_teacher_links')->insert($data);
                 }
             }
             // Only replace the same kind for explicitly covered, validated classes.
-            DB::table('class_staff_links')->where('school_id',1)->where('school_year',$year)->where('kind',$kind)->whereIn('class_id',$preview['covered'])->delete();
+            DB::table('class_staff_links')->where('school_id',\App\Services\SchoolContext::id())->where('school_year',$year)->where('kind',$kind)->whereIn('class_id',$preview['covered'])->delete();
             foreach($preview['rows'] as $row){
-                $data=['school_id'=>1,'school_year'=>$year,'class_id'=>$row['class_id'],'user_id'=>$row['user_id'],'kind'=>$kind,'source'=>$source,'created_at'=>now(),'updated_at'=>now()];
+                $data=['school_id'=>\App\Services\SchoolContext::id(),'school_year'=>$year,'class_id'=>$row['class_id'],'user_id'=>$row['user_id'],'kind'=>$kind,'source'=>$source,'created_at'=>now(),'updated_at'=>now()];
                 if(isset($row['courses'])) $data['courses']=json_encode($row['courses'],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
                 DB::table('class_staff_links')->insertOrIgnore($data);
             }
