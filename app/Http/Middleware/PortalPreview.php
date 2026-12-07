@@ -22,7 +22,7 @@ class PortalPreview
         if (isset($preview['target_role'])) {
             $role=$preview['target_role'];
             $external=app(\App\Services\ExternalPortalAccess::class);
-            $username=$valid ? DB::table('leerlingen')->where('id',$preview['target_id'])->where('schoolid',1)->value('gebruikersnaam') : null;
+            $username=$valid ? DB::table('leerlingen')->where('id',$preview['target_id'])->where('schoolid',\App\Services\SchoolContext::id())->value('gebruikersnaam') : null;
             $student=$username ? $external->student($username,$role,(int)$preview['target_id']) : null;
             if (!$student || !$external->has($role,'dashboard.view',(int)$student->id)) {
                 $request->session()->forget('portal_preview');
@@ -40,7 +40,7 @@ class PortalPreview
             } finally { $request->session()->put('ss_user',$actor); }
         }
         $target = $valid ? DB::table('users')->join('groups','groups.id','=','users.groupId')
-            ->where('users.id',$preview['target_id'])->where('users.allowed_login',1)
+            ->where('users.schoolid',\App\Services\SchoolContext::id())->where('users.id',$preview['target_id'])->where('users.allowed_login',1)
             ->where(fn($q)=>$q->whereNull('users.smartschool_active')->orWhere('users.smartschool_active',1))
             ->select('users.id','users.voornaam','users.name','users.smartschool_gebruikersnaam','users.groupId','groups.groupname')->first() : null;
         if (!$target || !$target->smartschool_gebruikersnaam || !in_array($target->groupname,LibraryAccess::ROLES,true) || $target->groupname===LibraryAccess::ROLES['ict_coordinator']) {

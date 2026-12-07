@@ -16,7 +16,7 @@ class ExternalPortalAccess
         $request = request();
         if (!$request->isMethodSafe() || !$request->hasSession()) return $load();
         $identity = [
-            $request->session()->get('ss_user.gebruikersnaam'),
+            SchoolContext::id(),$request->session()->get('ss_user.gebruikersnaam'),
             $request->session()->get('ss_user.principal_type'),
             $request->session()->get('ss_user.leerling_id'),
         ];
@@ -31,7 +31,7 @@ class ExternalPortalAccess
     {
         if (!in_array($role,['leerling','coaccount'],true) || trim($username)==='') return null;
         $rows=$this->once('student:'.$role.':'.$username,fn()=>
-            DB::table('leerlingen')->where('schoolid',1)->where('active',1)
+            DB::table('leerlingen')->where('schoolid',SchoolContext::id())->where('active',1)
                 ->where('gebruikersnaam',$username)->limit(2)->get()
         );
         if ($rows->count()!==1) return null;
@@ -70,7 +70,7 @@ class ExternalPortalAccess
         }
         if (str_starts_with($permission,'library.help')) return false; // Individual grants only.
         return $this->once('role-permission:'.$role.':'.$key,fn()=>
-            DB::table('portal_role_permissions')->where('role',$role)->where('permission',$key)->exists()
+            SchoolContext::roles()->where('role',$role)->where('permission',$key)->exists()
         );
     }
 }

@@ -91,7 +91,7 @@ class DashboardController extends Controller
         $ema=[];
         if (!session('portal_preview') && $access->has(request(),'ema.view') && ($actor=$access->staffId(request()))
             && Schema::hasTable('ema_requests') && Schema::hasTable('ema_reviewers')) {
-            $scope=DB::table('ema_requests')->where('school_id',\App\Services\EmaWorkflow::SCHOOL)->where('school_year',\App\Services\ClassStaffLinks::year());
+            $scope=DB::table('ema_requests')->where('school_id',\App\Services\SchoolContext::id())->where('school_year',\App\Services\ClassStaffLinks::year());
             if ($access->has(request(),'ema.create')) {
                 $own=(clone $scope)->where('applicant_id',$actor)->selectRaw('status,count(*) as total')->groupBy('status')->pluck('total','status');
                 $ema['Mijn aanvragen']=(int)$own->sum();

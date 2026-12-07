@@ -38,15 +38,15 @@ class EmaSettingsController extends Controller
     private function save(int $actor,callable $change): void
     {
         DB::transaction(function()use($actor,$change){
-            DB::table('ema_settings')->insertOrIgnore(['school_id'=>EmaWorkflow::SCHOOL,'configuration'=>EmaWorkflow::encode(EmaWorkflow::defaults()),'created_at'=>now(),'updated_at'=>now()]);
-            $row=DB::table('ema_settings')->where('school_id',EmaWorkflow::SCHOOL)->lockForUpdate()->first();
+            DB::table('ema_settings')->insertOrIgnore(['school_id'=>\App\Services\SchoolContext::id(),'configuration'=>EmaWorkflow::encode(EmaWorkflow::defaults()),'created_at'=>now(),'updated_at'=>now()]);
+            $row=DB::table('ema_settings')->where('school_id',\App\Services\SchoolContext::id())->lockForUpdate()->first();
             $config=EmaWorkflow::mergeSettings(EmaWorkflow::decode($row->configuration));
-            $config['functions']=StaffFunctions::map(EmaWorkflow::SCHOOL);
-            $config['groups']=StaffFunctions::effectiveGroups(SchoolSubjectGroups::groups(EmaWorkflow::SCHOOL,$config['groups'],true),$config['functions']);
+            $config['functions']=StaffFunctions::map(\App\Services\SchoolContext::id());
+            $config['groups']=StaffFunctions::effectiveGroups(SchoolSubjectGroups::groups(\App\Services\SchoolContext::id(),$config['groups'],true),$config['functions']);
             $config=$change($config);
             if (SchoolSubjectGroups::installed()) unset($config['groups']);
             unset($config['functions']);
-            DB::table('ema_settings')->where('school_id',EmaWorkflow::SCHOOL)->update(['configuration'=>EmaWorkflow::encode($config),'updated_by'=>$actor,'updated_at'=>now()]);
+            DB::table('ema_settings')->where('school_id',\App\Services\SchoolContext::id())->update(['configuration'=>EmaWorkflow::encode($config),'updated_by'=>$actor,'updated_at'=>now()]);
         });
     }
 
@@ -68,11 +68,11 @@ class EmaSettingsController extends Controller
             $data['numbering']=EmaNumbering::overview();
             $data['currentYear']=ClassStaffLinks::year();
         } elseif ($tab==='groups') {
-            $data['groupStaff']=SchoolSubjectGroups::installed()?SchoolSubjectGroups::staff(EmaWorkflow::SCHOOL):collect();
+            $data['groupStaff']=SchoolSubjectGroups::installed()?SchoolSubjectGroups::staff(\App\Services\SchoolContext::id()):collect();
         } elseif (in_array($tab,['approvals','recipients'],true)) {
             $data=array_merge($data,$this->ema->choices($actor));
             if ($tab==='approvals') {
-                $groupStaff=SchoolSubjectGroups::installed()?SchoolSubjectGroups::staff(EmaWorkflow::SCHOOL):collect();
+                $groupStaff=SchoolSubjectGroups::installed()?SchoolSubjectGroups::staff(\App\Services\SchoolContext::id()):collect();
                 $rights=[];
                 $data['groupReviewStatus']=[];
                 $data['directorReviewStatus']=[];
@@ -243,7 +243,7 @@ class EmaSettingsController extends Controller
     {
         $this->actor($request,'ema.notifications.manage');
         $status=$request->validate(['status'=>'nullable|in:pending,sending,sent,uncertain,skipped'])['status']??'';
-        $rows=DB::table('ema_notifications as n')->join('ema_requests as r','r.id','=','n.request_id')->where('n.school_id',EmaWorkflow::SCHOOL)->where('r.school_id',EmaWorkflow::SCHOOL)->when($status,fn($q)=>$q->where('n.status',$status))->orderByDesc('n.id')->select('n.id','n.request_id','n.event','n.username','n.subject','n.status','n.created_at','n.attempted_at','n.sent_at','r.title','r.ema_category','r.ema_number','r.school_year','r.revision','r.id as id_request')->paginate(50)->withQueryString();
+        $rows=DB::table('ema_notifications as n')->join('ema_requests as r','r.id','=','n.request_id')->where('n.school_id',\App\Services\SchoolContext::id())->where('r.school_id',\App\Services\SchoolContext::id())->when($status,fn($q)=>$q->where('n.status',$status))->orderByDesc('n.id')->select('n.id','n.request_id','n.event','n.username','n.subject','n.status','n.created_at','n.attempted_at','n.sent_at','r.title','r.ema_category','r.ema_number','r.school_year','r.revision','r.id as id_request')->paginate(50)->withQueryString();
         $enabled=$this->ema->settings()['enabled'];
         return response()->view('ema.notifications',compact('rows','enabled','status'))->header('Cache-Control','private, no-store');
     }
@@ -252,7 +252,7 @@ class EmaSettingsController extends Controller
     {
         $this->actor($request,'ema.notifications.manage');
         $request->validate(['confirm'=>'accepted']);
-        DB::table('ema_notifications')->where('school_id',EmaWorkflow::SCHOOL)->where('id',$notification)->where('status','uncertain')->update(['status'=>'pending','attempted_at'=>null,'updated_at'=>now()]);
+        DB::table('ema_notifications')->where('school_id',\App\Services\SchoolContext::id())->where('id',$notification)->where('status','uncertain')->update(['status'=>'pending','attempted_at'=>null,'updated_at'=>now()]);
         return back()->with('success','Verzendpoging opnieuw klaargezet.');
     }
 }

@@ -41,7 +41,7 @@ class EmaController extends Controller
 
     private function base()
     {
-        return DB::table('ema_requests')->where('ema_requests.school_id',EmaWorkflow::SCHOOL);
+        return DB::table('ema_requests')->where('ema_requests.school_id',\App\Services\SchoolContext::id());
     }
 
     private function visible(Request $request,int $actor)
@@ -182,7 +182,7 @@ class EmaController extends Controller
         $applicant=EmaWorkflow::name($person);
         $attachments=$row?DB::table('ema_attachments')->where('request_id',$row->id)->whereNull('removed_at')->get():collect();
         $applicationDate=$row?$this->applicationDate($row):null;
-        $ownGroups=SchoolSubjectGroups::forStaff(SchoolSubjectGroups::groups(EmaWorkflow::SCHOOL),$actor);
+        $ownGroups=SchoolSubjectGroups::forStaff(SchoolSubjectGroups::groups(\App\Services\SchoolContext::id()),$actor);
         $settings=$this->ema->settings();
         $schoolPeriods=$settings['school_periods']??[];
         $minimumDays=$settings['minimum_days']??[];
@@ -248,7 +248,7 @@ class EmaController extends Controller
         $details['team_names']=array_map(fn($id)=>EmaWorkflow::name($staff->get($id)),$teamIds);
         $details['driver_names']=array_map(fn($id)=>EmaWorkflow::name($staff->get($id)),$driverIds);
         $details['applicant_name']=EmaWorkflow::name($staff->get($actor));
-        $details['group']=SchoolSubjectGroups::choose(SchoolSubjectGroups::groups(EmaWorkflow::SCHOOL),$actor,$data['group']??null,$submit);
+        $details['group']=SchoolSubjectGroups::choose(SchoolSubjectGroups::groups(\App\Services\SchoolContext::id()),$actor,$data['group']??null,$submit);
         $values=['ema_category'=>$data['ema_category']??null,'title'=>$data['title'],'starts_at'=>empty($data['starts_at'])?null:Carbon::parse($data['starts_at'],'Europe/Brussels')->format('Y-m-d H:i:s'),'ends_at'=>empty($data['ends_at'])?null:Carbon::parse($data['ends_at'],'Europe/Brussels')->format('Y-m-d H:i:s'),'details'=>EmaWorkflow::encode($details),'updated_at'=>now()];
         return [$data,$values];
     }
@@ -258,7 +258,7 @@ class EmaController extends Controller
         $actor=$this->actor($request,'ema.create');$this->ready();
         [$data,$values]=$this->input($request,$actor);
         $id=DB::transaction(function()use($data,$values,$actor){
-            $id=DB::table('ema_requests')->insertGetId($values+['school_id'=>EmaWorkflow::SCHOOL,'school_year'=>ClassStaffLinks::year(),'applicant_id'=>$actor,'status'=>'draft','revision'=>0,'created_at'=>now()]);
+            $id=DB::table('ema_requests')->insertGetId($values+['school_id'=>\App\Services\SchoolContext::id(),'school_year'=>ClassStaffLinks::year(),'applicant_id'=>$actor,'status'=>'draft','revision'=>0,'created_at'=>now()]);
             $row=$this->locked($id);
             $this->ema->event($row,$actor,'created');
             if ($data['action']==='submit') $this->ema->beginReview($row,$this->ema->settings(),$actor);

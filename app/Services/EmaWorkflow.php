@@ -8,6 +8,7 @@ use Illuminate\Validation\ValidationException;
 
 final class EmaWorkflow
 {
+    /** @deprecated Legacy jobs remain school 1 until audited. */
     public const SCHOOL = 1;
     public const STATUSES = ['draft'=>'Concept','review'=>'Ter beoordeling','rejected'=>'Aan te passen','approved'=>'Goedgekeurd – in te plannen','planning'=>'Inplanning bezig','planned'=>'Definitief ingepland','completed'=>'Afgerond','refused'=>'Geweigerd','cancelled'=>'Geannuleerd'];
     public const EVENTS = ['submitted'=>'Ingediend','review'=>'Goedkeuring gevraagd','rejected'=>'Aanpassing gevraagd','refused'=>'Definitief geweigerd','reopened'=>'Goedkeuring heropend','reminder'=>'Herinnering beoordeling','escalation'=>'Beoordeling blijft open','approved'=>'Definitief goedgekeurd','planned'=>'Ingepland','completed'=>'Activiteit afgerond','cancelled'=>'Geannuleerd','transport'=>'Eigen vervoer','tickets'=>'Bus / trein'];
@@ -128,17 +129,17 @@ final class EmaWorkflow
 
     public function settings(): array
     {
-        $raw=DB::table('ema_settings')->where('school_id',self::SCHOOL)->value('configuration');
+        $raw=DB::table('ema_settings')->where('school_id',SchoolContext::id())->value('configuration');
         $config=self::mergeSettings(self::decode($raw));
-        $config['functions']=StaffFunctions::map(self::SCHOOL);
-        $config['groups']=StaffFunctions::effectiveGroups(SchoolSubjectGroups::groups(self::SCHOOL,$config['groups']),$config['functions']);
+        $config['functions']=StaffFunctions::map(SchoolContext::id());
+        $config['groups']=StaffFunctions::effectiveGroups(SchoolSubjectGroups::groups(SchoolContext::id(),$config['groups']),$config['functions']);
         return $config;
     }
 
     public function staff()
     {
         return DB::table('users as u')->join('groups as g','g.id','=','u.groupId')
-            ->where('u.schoolid',self::SCHOOL)->where('u.allowed_login',1)
+            ->where('u.schoolid',SchoolContext::id())->where('u.allowed_login',1)
             ->where(fn($q)=>$q->whereNull('u.smartschool_active')->orWhere('u.smartschool_active',1))
             ->whereNotNull('u.smartschool_gebruikersnaam')
             ->whereIn('g.groupname',array_values(LibraryAccess::ROLES))
@@ -155,12 +156,12 @@ final class EmaWorkflow
 
     public function classes()
     {
-        return DB::table('klassen')->where('schoolid',self::SCHOOL)->whereIn('id',DB::table('leerlingen')->where('schoolid',self::SCHOOL)->where('active',1)->select('klasid'))->orderBy('klasnaam')->get(['id','klasnaam']);
+        return DB::table('klassen')->where('schoolid',SchoolContext::id())->whereIn('id',DB::table('leerlingen')->where('schoolid',SchoolContext::id())->where('active',1)->select('klasid'))->orderBy('klasnaam')->get(['id','klasnaam']);
     }
 
     public function classLinks()
     {
-        return DB::table('class_staff_links')->where('school_id',self::SCHOOL)->where('school_year',ClassStaffLinks::year());
+        return DB::table('class_staff_links')->where('school_id',SchoolContext::id())->where('school_year',ClassStaffLinks::year());
     }
 
     public function choices(int $actor): array
@@ -174,7 +175,7 @@ final class EmaWorkflow
         foreach ($this->classLinks()->whereNotNull('courses')->distinct()->pluck('courses') as $courses) foreach (self::decode($courses) as $course) if (is_string($course) && $course!=='') $all[]=$course;
         $all=array_values(array_unique(array_merge($subjects,$all)));
         natcasesort($all);
-        $counts=DB::table('leerlingen')->where('schoolid',self::SCHOOL)->where('active',1)->selectRaw('klasid,count(*) as total')->groupBy('klasid')->pluck('total','klasid');
+        $counts=DB::table('leerlingen')->where('schoolid',SchoolContext::id())->where('active',1)->selectRaw('klasid,count(*) as total')->groupBy('klasid')->pluck('total','klasid');
         return ['classes'=>$classes,'staff'=>$staff,'myClasses'=>$links->pluck('class_id')->map(fn($id)=>(int)$id)->unique()->all(),'subjects'=>array_values(array_unique($subjects)),'allSubjects'=>array_values($all),'counts'=>$counts];
     }
 
@@ -222,7 +223,7 @@ final class EmaWorkflow
         if ($role==='ict_coordinator') return true;
         $override=DB::table('portal_user_permissions')->where('user_id',$staff->id)->where('permission',$permission)->value('allowed');
         if ($override!==null) return (bool)$override;
-        return DB::table('portal_role_permissions')->where('role',$role)->where('permission',$permission)->exists();
+        return SchoolContext::roles()->where('role',$role)->where('permission',$permission)->exists();
     }
 
     public function buildReviewers(object $row,array $details,array $settings): array
@@ -276,7 +277,7 @@ final class EmaWorkflow
         foreach ($ids as $id) {
             $person=$staff->get($id);
             if (!$person || !$this->staffCan($person,'ema.view')) continue;
-            DB::table('ema_notifications')->insertOrIgnore(['school_id'=>self::SCHOOL,'request_id'=>$row->id,'revision'=>$row->revision,'event'=>$event,'step'=>$step,'user_id'=>$id,'username'=>$person->username,'subject'=>$subject,'body'=>$body,'status'=>'pending','created_at'=>now(),'updated_at'=>now()]);
+            DB::table('ema_notifications')->insertOrIgnore(['school_id'=>SchoolContext::id(),'request_id'=>$row->id,'revision'=>$row->revision,'event'=>$event,'step'=>$step,'user_id'=>$id,'username'=>$person->username,'subject'=>$subject,'body'=>$body,'status'=>'pending','created_at'=>now(),'updated_at'=>now()]);
         }
     }
 
@@ -317,7 +318,7 @@ final class EmaWorkflow
         $row->status='review';$row->current_step=1;$row->details=self::encode($details);
         // Keep the entire versioned routing/notification policy, not the live settings.
         $snapshot=$settings;unset($snapshot['enabled']);
-        DB::table('ema_requests')->where('id',$row->id)->where('school_id',self::SCHOOL)->update(['ema_number'=>$row->ema_number,'revision'=>$row->revision,'status'=>'review','current_step'=>1,'details'=>$row->details,'workflow'=>self::encode($snapshot),'updated_at'=>now()]);
+        DB::table('ema_requests')->where('id',$row->id)->where('school_id',SchoolContext::id())->update(['ema_number'=>$row->ema_number,'revision'=>$row->revision,'status'=>'review','current_step'=>1,'details'=>$row->details,'workflow'=>self::encode($snapshot),'updated_at'=>now()]);
         foreach ($reviewers as $step=>$people) foreach ($people as $person) DB::table('ema_reviewers')->insert(['request_id'=>$row->id,'revision'=>$row->revision,'step'=>$step,'user_id'=>$person['id'],'name'=>$person['name'],'status'=>'pending']);
         $this->event($row,$actor,'submitted',null,['ema_category'=>$row->ema_category,'ema_number'=>$row->ema_number,'details'=>$details,'workflow'=>$snapshot,'reviewers'=>$reviewers]);
         $this->enqueue($row,'submitted',$snapshot);

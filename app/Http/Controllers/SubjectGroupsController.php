@@ -9,7 +9,6 @@ use Illuminate\Validation\ValidationException;
 
 class SubjectGroupsController extends Controller
 {
-    private const SCHOOL=1;
 
     private function actor(Request $request): int
     {
@@ -25,15 +24,15 @@ class SubjectGroupsController extends Controller
     {
         $this->actor($request);
         $installed=SchoolSubjectGroups::installed();
-        $groups=SchoolSubjectGroups::groups(self::SCHOOL);
+        $groups=SchoolSubjectGroups::groups(\App\Services\SchoolContext::id());
         $data=$request->validate(['group'=>'nullable|string|max:100','new'=>'nullable|in:1','tab'=>'nullable|in:groups,responsibles']);
         $tab=$data['tab']??'groups';
         $editing=$tab==='groups' && ($request->boolean('new') || !empty($data['group']));
         $selected=$editing && !$request->boolean('new')?($data['group']??null):null;
         abort_if($selected!==null && !array_key_exists($selected,$groups),404);
-        $staff=$installed?SchoolSubjectGroups::staff(self::SCHOOL):collect();
+        $staff=$installed?SchoolSubjectGroups::staff(\App\Services\SchoolContext::id()):collect();
         $version=SchoolSubjectGroups::fingerprint($groups);
-        $functionMap=\App\Services\StaffFunctions::map(self::SCHOOL);
+        $functionMap=\App\Services\StaffFunctions::map(\App\Services\SchoolContext::id());
         $effectiveGroups=\App\Services\StaffFunctions::effectiveGroups($groups,$functionMap);
         return response()->view('beheer.subject-groups',compact('installed','groups','selected','staff','version','functionMap','effectiveGroups','tab','editing'))->header('Cache-Control','private, no-store');
     }
@@ -49,8 +48,8 @@ class SubjectGroupsController extends Controller
             'resolve_pending'=>'nullable|array|max:500','resolve_pending.*'=>'string|max:150',
         ]);
         $name=trim($data['name']);
-        SchoolSubjectGroups::change(self::SCHOOL,$actor,$data['version'],function($current)use($data,$name){
-            $staff=SchoolSubjectGroups::staff(self::SCHOOL);
+        SchoolSubjectGroups::change(\App\Services\SchoolContext::id(),$actor,$data['version'],function($current)use($data,$name){
+            $staff=SchoolSubjectGroups::staff(\App\Services\SchoolContext::id());
             $original=$data['original']??null;
             $record=$current[$original]??SchoolSubjectGroups::blank();
             $members=array_map('intval',$data['members']??[]);
@@ -81,9 +80,9 @@ class SubjectGroupsController extends Controller
         $selected=array_filter($data['role_staff']??[],fn($id)=>$id!==null && $id!=='');
         if (!$selected) throw ValidationException::withMessages(['role_staff'=>'Selecteer minstens één verantwoordelijke.']);
         $changed=0;
-        SchoolSubjectGroups::change(self::SCHOOL,$actor,$data['version'],function($current)use($selected,&$changed){
+        SchoolSubjectGroups::change(\App\Services\SchoolContext::id(),$actor,$data['version'],function($current)use($selected,&$changed){
             $changed=0;
-            $staff=SchoolSubjectGroups::staff(self::SCHOOL);
+            $staff=SchoolSubjectGroups::staff(\App\Services\SchoolContext::id());
             foreach ($selected as $id) {
                 if (!$staff->has((int)$id) || !SchoolSubjectGroups::active($staff->get((int)$id))) throw ValidationException::withMessages(['role_staff'=>'Kies een actief personeelslid voor elke functie.']);
             }
@@ -103,7 +102,7 @@ class SubjectGroupsController extends Controller
     {
         $actor=$this->actor($request);
         $data=$request->validate(['group'=>'required|string|max:100','version'=>'required|string|size:64','confirm'=>'accepted']);
-        SchoolSubjectGroups::change(self::SCHOOL,$actor,$data['version'],function($current)use($data){
+        SchoolSubjectGroups::change(\App\Services\SchoolContext::id(),$actor,$data['version'],function($current)use($data){
             if (!array_key_exists($data['group'],$current)) throw ValidationException::withMessages(['group'=>'Deze groep bestaat niet meer.']);
             unset($current[$data['group']]);
             return $current;

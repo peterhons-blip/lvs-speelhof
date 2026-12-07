@@ -64,7 +64,7 @@ class LibraryAccess
     {
         if (!$request->isMethodSafe()) return $load();
         $identity = [
-            $this->username($request),
+            SchoolContext::id(),$this->username($request),
             $request->session()->get('ss_user.principal_type'),
             $request->session()->get('ss_user.id'),
             $request->session()->get('ss_user.leerling_id'),
@@ -97,14 +97,17 @@ class LibraryAccess
         $username = $this->username($request);
         if ($username === '' || ! $this->tableExists($request,'users') || ! $this->tableExists($request,'groups')) return null;
 
-        $groupName = DB::table('users')
+        $groupNames = DB::table('users')
             ->join('groups', 'groups.id', '=', 'users.groupId')
+            ->where('users.schoolid',SchoolContext::id())
             ->where('users.smartschool_gebruikersnaam', $username)
             ->where('users.allowed_login', 1)
             ->where(function ($q) { $q->whereNull('users.smartschool_active')->orWhere('users.smartschool_active', 1); })
-            ->value('groups.groupname');
+            ->limit(2)->pluck('groups.groupname');
 
-        if ($groupName === null) return null;
+        if ($groupNames->count()!==1) return null;
+        $groupName=$groupNames->first();
+        if ($groupName===null) return null;
 
         foreach (self::ROLES as $slug => $name) {
             if (mb_strtolower($groupName) === mb_strtolower($name)) return $slug;
@@ -115,7 +118,7 @@ class LibraryAccess
     private function resolveStaffId(Request $request): ?int
     {
         if ($this->role($request)===null) return null;
-        $ids=DB::table('users')->where('schoolid',1)->where('smartschool_gebruikersnaam',$this->username($request))->where('allowed_login',1)->where(fn($q)=>$q->whereNull('smartschool_active')->orWhere('smartschool_active',1))->limit(2)->pluck('id');
+        $ids=DB::table('users')->where('schoolid',SchoolContext::id())->where('smartschool_gebruikersnaam',$this->username($request))->where('allowed_login',1)->where(fn($q)=>$q->whereNull('smartschool_active')->orWhere('smartschool_active',1))->limit(2)->pluck('id');
         return $ids->count()===1?(int)$ids->first():null;
     }
 
@@ -155,7 +158,8 @@ class LibraryAccess
         }
         if (str_starts_with($permission,'leerling.') || str_starts_with($permission,'coaccount.')) return false;
         if ($this->tableExists($request,'portal_user_permissions')) {
-            $id=$this->once($request,'overrideUserId',fn()=>DB::table('users')->where('smartschool_gebruikersnaam',$this->username($request))->where('allowed_login',1)->value('id'));
+            $id=$this->staffId($request);
+            if ($id===null) return false;
             $override=$request->isMethodSafe()
                 ? $this->once($request,'overrides',fn()=>DB::table('portal_user_permissions')->where('user_id',$id)->get(['permission','allowed'])->groupBy('permission'))->get($permission)?->first()?->allowed
                 : DB::table('portal_user_permissions')->where('user_id',$id)->where('permission',$permission)->value('allowed');
@@ -165,9 +169,9 @@ class LibraryAccess
         if (!$this->tableExists($request,'portal_role_permissions')) return false;
 
         if ($request->isMethodSafe()) {
-            return $this->once($request,'rolePermissions:'.$role,fn()=>DB::table('portal_role_permissions')->where('role',$role)->pluck('permission'))->containsStrict($permission);
+            return $this->once($request,'rolePermissions:'.$role,fn()=>SchoolContext::roles()->where('role',$role)->pluck('permission'))->containsStrict($permission);
         }
-        return DB::table('portal_role_permissions')
+        return SchoolContext::roles()
             ->where('role', $role)->where('permission', $permission)->exists();
     }
 

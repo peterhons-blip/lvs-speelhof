@@ -13,7 +13,7 @@ class PortalPreviewController extends Controller
     {
         abort_unless(!$request->session()->has('portal_preview') && $access->role($request) === 'ict_coordinator', 403);
         $target = DB::table('users')->join('groups','groups.id','=','users.groupId')
-            ->where('users.id',$staff)->where('users.allowed_login',1)
+            ->where('users.schoolid',\App\Services\SchoolContext::id())->where('users.id',$staff)->where('users.allowed_login',1)
             ->where(fn($q)=>$q->whereNull('users.smartschool_active')->orWhere('users.smartschool_active',1))
             ->select('users.id','users.voornaam','users.name','users.smartschool_gebruikersnaam','users.groupId','groups.groupname')->first();
         abort_unless($target && $target->smartschool_gebruikersnaam && in_array($target->groupname, LibraryAccess::ROLES,true)
@@ -29,7 +29,7 @@ class PortalPreviewController extends Controller
     {
         abort_unless(!$request->session()->has('portal_preview') && $access->role($request)==='ict_coordinator',403);
         abort_unless(in_array($role,['leerling','coaccount'],true),404);
-        $username=DB::table('leerlingen')->where('id',$student)->where('schoolid',1)->value('gebruikersnaam');
+        $username=DB::table('leerlingen')->where('id',$student)->where('schoolid',\App\Services\SchoolContext::id())->value('gebruikersnaam');
         $external=app(\App\Services\ExternalPortalAccess::class);
         $target=$external->student((string)$username,$role,$student);
         abort_unless($target && $external->has($role,'dashboard.view',$student),403,'Dit portaal is niet beschikbaar voor deze leerling.');
