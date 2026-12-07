@@ -1133,3 +1133,21 @@ a.portal-page-link:hover,a.portal-page-link:focus-visible{border-color:#81b7c5;b
 .portal-dashboard .portal-module-grid-future .portal-module-disabled>span:not(.portal-module-icon):not(.portal-module-status){font-size:.76rem;line-height:1.45}
 @media(max-width:530px){.portal-dashboard .portal-module-ema{min-height:175px}.portal-dashboard .portal-module-grid-future{grid-template-columns:repeat(2,minmax(0,1fr))}.portal-dashboard .portal-module-grid-future .portal-module-status{position:static;align-self:flex-start}}
 @media(max-width:350px){.portal-dashboard .portal-module-grid-future{grid-template-columns:1fr}}
+
+
+/* Shared action controls: consistent height, sufficient text space and readable links.
+   Applies to existing library/management/EMA buttons without touching legacy actions. */
+.library-button{box-sizing:border-box;max-width:100%;min-width:0;height:auto;min-height:44px;padding:10px 17px;line-height:1.35;white-space:normal;overflow-wrap:anywhere;word-break:normal;text-align:center;flex-shrink:0;text-decoration:none}
+.library-button-primary,.library-button-primary:visited{color:#fff;background:var(--portal-magenta)}
+.library-button-primary:hover,.library-button-primary:focus-visible{color:#fff;background:#AD0041}
+.library-button-secondary,.library-button-secondary:visited{color:var(--portal-navy);background:#fff;border-color:#D7E1EA}
+.library-button-secondary:hover,.library-button-secondary:focus-visible{color:var(--portal-navy);background:#F2F5F7;border-color:#BDC9D4}
+.library-page a:not([class]),.library-page a:not([class]):visited{color:var(--portal-navy);text-decoration:underline;text-decoration-color:#9BAFBE;text-underline-offset:3px}
+.library-page a:not([class]):hover{color:#A90043;text-decoration-color:currentColor}
+.library-page-head{flex-wrap:wrap;gap:14px 24px}
+.library-page-head>div:first-child{min-width:0;flex:1 1 340px}
+.library-page-head>div:not(:first-child){min-width:0;max-width:100%}
+.library-page-head>.library-button{align-self:flex-start}
+.library-page-head .ema-actions,.library-page-head .portal-role-actions{justify-content:flex-end;flex-wrap:wrap;margin-top:0}
+.library-form-card>p{margin:0 0 16px}
+@media(max-width:760px){.library-page-head>div:first-child{flex-basis:auto}.library-page-head .ema-actions,.library-page-head .portal-role-actions{justify-content:flex-start}}

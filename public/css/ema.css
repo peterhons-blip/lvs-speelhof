@@ -62,3 +62,50 @@
 .ema-responsible-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 @media(max-width:850px){.ema-recipient-main{grid-template-columns:1fr 1fr}.ema-recipient-main>button{grid-column:1/-1}.ema-recipient-filter-grid,.ema-responsible-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:550px){.ema-recipient-main,.ema-recipient-filter-grid,.ema-responsible-grid{grid-template-columns:1fr}}
+
+
+/* Vakgroepen: table-first overview, separate editor, compact actions. */
+.sg-page .ema-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
+.sg-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px 18px;flex-wrap:wrap;margin-bottom:18px}
+.sg-card-head>div{flex:1 1 220px;min-width:0}
+.sg-card-head h2{margin-bottom:5px}
+.sg-card-head .ema-help{margin:0;line-height:1.5}
+.sg-section-actions{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.sg-toolbar{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;gap:12px;align-items:end;margin-bottom:20px}
+.sg-filter-check{min-height:44px;display:flex;align-items:center;font-size:.84rem}
+.sg-filter-check label,.sg-member-controls label{display:flex;align-items:center;gap:7px;line-height:1.4;margin:0}
+.sg-empty-note{background:#F4F7F9;border:1px solid #DFE7ED;border-radius:8px;padding:13px 15px;margin-bottom:16px;font-size:.88rem;color:#425A70}
+.sg-empty-note p{margin:5px 0 0;font-size:.83rem;line-height:1.5}
+.sg-overview-table{min-width:620px}
+.sg-overview-table td{vertical-align:middle;padding:13px 10px}
+.sg-overview-table th:last-child,.sg-overview-table td:last-child{text-align:right}
+.sg-overview-table .sg-table-section th{background:#F1F5F8;color:#53687B;text-align:left;padding:9px 10px;border-top:1px solid #E1E9EF}
+.sg-overview-table tr[data-sg-row]:hover{background:#F8FAFC}
+.sg-group-link,.sg-group-link:visited{display:inline-block;font-weight:700;color:#173B60;text-decoration:none;overflow-wrap:anywhere}
+.sg-group-link:hover,.sg-group-link:focus-visible{color:#B30044;text-decoration:underline;text-underline-offset:3px}
+.sg-role-label{display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:#65798B;font-size:.76rem;margin-top:4px;line-height:1.4}
+.sg-role-dot{width:9px;height:9px;flex:0 0 9px;border-radius:50%;background:#B2BDC7}
+.sg-role-adjunct{background:#E4B33B}.sg-role-tac{background:#268DB9}.sg-role-pedagogisch{background:#77A94F}
+.sg-member-total{font-weight:750;color:#173B60;font-variant-numeric:tabular-nums}
+.sg-pending{font-size:.77rem;color:#805510;margin-top:4px}
+.library-button.sg-small-button{min-height:36px;padding:7px 12px;font-size:.79rem;white-space:normal}
+.sg-edit-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:24px}
+.sg-edit-grid>div{min-width:0}
+.sg-member-panel{border-left:1px solid #E3EAF0;padding-left:22px}
+.sg-member-panel h3{display:flex;align-items:center;gap:8px}
+.sg-member-controls{margin:10px 0;font-size:.83rem}
+.sg-member-list{max-height:480px}
+.sg-member-list label{min-width:0}
+.sg-member-list label>span{min-width:0;overflow-wrap:anywhere}
+.sg-member-list small{white-space:normal;overflow-wrap:anywhere}
+.sg-edit-footer{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:9px;border-top:1px solid #E3EAF0;padding-top:16px;margin-top:22px}
+.sg-disclosure{margin-top:16px;border-top:1px solid #E1E8EE;padding-top:14px}
+.sg-disclosure summary{cursor:pointer;color:#173B60;font-weight:650;font-size:.85rem}
+.sg-delete summary{color:#952E39}
+.sg-page [hidden]{display:none!important}
+@media(max-width:1050px){.sg-edit-grid{grid-template-columns:1fr}.sg-member-panel{border-left:0;border-top:1px solid #E3EAF0;padding:18px 0 0}.sg-toolbar{grid-template-columns:1fr 1fr}.sg-filter-check{grid-column:1/-1;min-height:0}}
+@media(max-width:680px){.sg-page .ema-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.sg-toolbar{grid-template-columns:1fr}.sg-card-head>div{flex-basis:100%}}
+/* Keep EMA action groups from crowding narrow fields. */
+.ema-actions .library-button{max-width:100%}
+.ema-page .ema-card>p.ema-help{margin:0 0 12px;line-height:1.5}
+.ema-page .ema-card>p.ema-help:last-child{margin-bottom:0}
