@@ -135,6 +135,8 @@ class LibraryAccess
 
     private function resolvePermission(Request $request, string $permission): bool
     {
+        $module=strtok($permission,'.');
+        if (!app(SchoolPortalSettings::class)->moduleEnabled($module)) return false;
         $principal=$request->session()->get('ss_user.principal_type');
         if ($principal==='leerling') {
             if (!array_key_exists($permission,config('portal_permissions.bibliotheek.permissions',[]))) return false;

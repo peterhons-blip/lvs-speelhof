@@ -49,7 +49,7 @@ class ManagementDashboardController extends Controller
 
         $stats = [];
         if ($access->has($request, 'beheer.staff.manage') && Schema::hasTable('users')) {
-            $activeStaff = DB::table('users')->where('schoolid', 1)
+            $activeStaff = DB::table('users')->where('schoolid', \App\Services\SchoolContext::id())
                 ->where(function ($q) { $q->whereNull('smartschool_active')->orWhere('smartschool_active', 1); });
             $stats[] = [
                 'label' => 'Personeelsaccounts in Smartschool',
@@ -60,7 +60,7 @@ class ManagementDashboardController extends Controller
         if ($access->has($request, 'beheer.students.manage') && Schema::hasTable('leerlingen')) {
             $stats[] = [
                 'label' => 'Actieve leerlingen',
-                'value' => DB::table('leerlingen')->where('schoolid', 1)->where('active', 1)->count(),
+                'value' => DB::table('leerlingen')->where('schoolid', \App\Services\SchoolContext::id())->where('active', 1)->count(),
                 'detail' => 'Volgens de actuele LVS-databank',
             ];
         }

@@ -44,7 +44,7 @@ class SchoolCalendar
     public static function import(int $year): void
     {
         foreach (self::official($year) as [$name,$start,$end]) {
-            DB::table('school_calendar_closures')->insertOrIgnore([
+            \App\Services\SchoolData::insertOrIgnore('school_calendar_closures',[
                 'school_year'=>$year,'name'=>$name,'starts_on'=>$start->toDateString(),
                 'ends_on'=>$end->toDateString(),'source'=>'official','created_at'=>now(),'updated_at'=>now(),
             ]);
@@ -54,7 +54,7 @@ class SchoolCalendar
     {
         if ($weekends && $date->isWeekend()) return 'Weekend';
         if (!$holidays) return null;
-        $this->closures ??= DB::table('school_calendar_closures')->get()->all();
+        $this->closures ??= \App\Services\SchoolData::table('school_calendar_closures')->get()->all();
         $day=$date->toDateString();
         foreach ($this->closures as $row) {
             if ($row->starts_on <= $day && $row->ends_on >= $day) return $row->name;

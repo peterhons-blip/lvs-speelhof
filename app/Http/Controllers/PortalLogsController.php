@@ -79,7 +79,7 @@ class PortalLogsController extends Controller
         }
         $sources=match($section) {
             'email','smartschool'=>[['portal_sent_items','created_at','channel',$section]],
-            'synchronisaties'=>[['smartschool_sync_runs','created_at','school_id',1],['smartschool_staff_sync_runs','created_at','school_id',1],['scheduled_task_runs','started_at','task_key','student_sync'],['scheduled_task_runs','started_at','task_key','staff_sync'],['scheduled_task_runs','started_at','task_key','class_staff_sync']],
+            'synchronisaties'=>[['smartschool_sync_runs','created_at','school_id',\App\Services\SchoolContext::id()],['smartschool_staff_sync_runs','created_at','school_id',\App\Services\SchoolContext::id()],['scheduled_task_runs','started_at','task_key','student_sync'],['scheduled_task_runs','started_at','task_key','staff_sync'],['scheduled_task_runs','started_at','task_key','class_staff_sync']],
             'taken'=>[['scheduled_task_runs','started_at',null,null]],
             'bibliotheek'=>[['library_loan_events','created_at',null,null],['library_copy_events','created_at',null,null],['library_catalog_events','created_at',null,null]],
             default=>[],

@@ -58,6 +58,10 @@ class ExternalPortalAccess
     public function has(string $role,string $permission,?int $studentId=null): bool
     {
         if (!in_array($role,['leerling','coaccount'],true)) return false;
+        $settings=app(SchoolPortalSettings::class);
+        if (!$settings->moduleEnabled($role)) return false;
+        if (str_starts_with($permission,'library.') && !$settings->moduleEnabled('bibliotheek')) return false;
+        if (in_array($permission,['lvs.view','incidents.view'],true) && !$settings->moduleEnabled('lvs')) return false;
         $key=$role.'.'.$permission;
         $implemented=['dashboard.view','profile.view','library.catalog.view','library.availability.view','library.view','library.history.view','lvs.view','incidents.view','library.reserve','library.renew.request','library.help','library.help.books.create','library.help.isbn.lookup','library.help.labels.print','library.help.loans.create','library.help.loans.return'];
         if (!in_array($permission,$implemented,true)) return false;

@@ -81,7 +81,7 @@ class StudentManagementController extends Controller
                     if($value==='inherit') $query->delete();
                     else DB::table('portal_student_permissions')->updateOrInsert(['leerling_id'=>$id,'permission'=>$key],['allowed'=>$value==='allow','updated_at'=>now()]);
                 }
-                DB::table('portal_permission_audit')->insert(['actor'=>$access->username($request),'target'=>'leerling:'.$id,'changes'=>json_encode(['before'=>$before,'after'=>DB::table('portal_student_permissions')->where('leerling_id',$id)->pluck('allowed','permission')->all()]),'created_at'=>now(),'updated_at'=>now()]);
+                \App\Services\SchoolData::insert('portal_permission_audit',['actor'=>$access->username($request),'target'=>'leerling:'.$id,'changes'=>json_encode(['before'=>$before,'after'=>DB::table('portal_student_permissions')->where('leerling_id',$id)->pluck('allowed','permission')->all()]),'created_at'=>now(),'updated_at'=>now()]);
             }
         });
         return back()->with('success',count($ids).' leerlingen: individuele rechten bijgewerkt.');
@@ -140,7 +140,7 @@ class StudentManagementController extends Controller
                 if($value==='inherit') DB::table('portal_student_permissions')->where('leerling_id',$student)->where('permission',$key)->delete();
                 else DB::table('portal_student_permissions')->updateOrInsert(['leerling_id'=>$student,'permission'=>$key],['allowed'=>$value==='allow','updated_at'=>now()]);
             }
-            DB::table('portal_permission_audit')->insert(['actor'=>$access->username($request),'target'=>'leerling:'.$student,'changes'=>json_encode(['before'=>$before,'after'=>DB::table('portal_student_permissions')->where('leerling_id',$student)->pluck('allowed','permission')->all()]),'created_at'=>now(),'updated_at'=>now()]);
+            \App\Services\SchoolData::insert('portal_permission_audit',['actor'=>$access->username($request),'target'=>'leerling:'.$student,'changes'=>json_encode(['before'=>$before,'after'=>DB::table('portal_student_permissions')->where('leerling_id',$student)->pluck('allowed','permission')->all()]),'created_at'=>now(),'updated_at'=>now()]);
         });
         return back()->with('success','Individuele leerlingrechten opgeslagen.');
     }

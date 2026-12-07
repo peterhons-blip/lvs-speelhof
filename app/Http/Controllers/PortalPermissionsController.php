@@ -53,7 +53,7 @@ class PortalPermissionsController extends Controller
 
         DB::transaction(function () use ($role, $requested, $request, $access) {
             $before=SchoolContext::roles()->where('role',$role)->pluck('permission')->all();
-            DB::table('portal_permission_audit')->insert(['actor'=>$access->username($request),'target'=>'rol:'.$role,'changes'=>json_encode(['before'=>$before,'after'=>$requested]),'created_at'=>now(),'updated_at'=>now()]);
+            \App\Services\SchoolData::insert('portal_permission_audit',['actor'=>$access->username($request),'target'=>'rol:'.$role,'changes'=>json_encode(['before'=>$before,'after'=>$requested]),'created_at'=>now(),'updated_at'=>now()]);
             SchoolContext::roles()->where('role', $role)->delete();
             $now = now();
             foreach (array_chunk($requested, 200) as $chunk) {
@@ -98,7 +98,7 @@ class PortalPermissionsController extends Controller
                 if($value==='inherit') $query->delete();
                 else DB::table('portal_user_permissions')->updateOrInsert(['user_id'=>$user,'permission'=>$key],['allowed'=>$value==='allow','updated_at'=>now()]);
             }
-            DB::table('portal_permission_audit')->insert(['actor'=>$access->username($request),'target'=>'user:'.$user,'changes'=>json_encode(['before'=>$before,'after'=>DB::table('portal_user_permissions')->where('user_id',$user)->pluck('allowed','permission')->all()]),'created_at'=>now(),'updated_at'=>now()]);
+            \App\Services\SchoolData::insert('portal_permission_audit',['actor'=>$access->username($request),'target'=>'user:'.$user,'changes'=>json_encode(['before'=>$before,'after'=>DB::table('portal_user_permissions')->where('user_id',$user)->pluck('allowed','permission')->all()]),'created_at'=>now(),'updated_at'=>now()]);
         });
         return redirect()->route('beheer.permissions.individual',['user_id'=>$user])->with('success','Individuele rechten opgeslagen.');
     }
