@@ -20,6 +20,8 @@ Route::post('/mijn-portaal/aanvragen', [\App\Http\Controllers\ExternalLibraryWor
 // ===== Protected (na SSO) =====
 Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\RecordManagementActivity::class])->group(function () {
     Route::get('/platform/scholen',[\App\Http\Controllers\PlatformSchoolsController::class,'index'])->name('platform.schools.index');
+    Route::get('/platform/scholen/{school}/instellen',[\App\Http\Controllers\PlatformSchoolsController::class,'edit'])->whereNumber('school')->name('platform.schools.edit');
+    Route::post('/platform/scholen/{school}/instellen',[\App\Http\Controllers\PlatformSchoolsController::class,'update'])->whereNumber('school')->middleware('throttle:10,1')->name('platform.schools.update');
     Route::prefix('ema')->name('ema.')->group(function () {
         Route::get('/', [\App\Http\Controllers\EmaController::class,'index'])->name('index');
         Route::get('/kalender', [\App\Http\Controllers\EmaController::class,'calendar'])->name('calendar');

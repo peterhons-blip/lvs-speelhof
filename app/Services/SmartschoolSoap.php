@@ -10,6 +10,8 @@ class SmartschoolSoap
 {
     protected SoapClient $client;
     protected string $accesscode;
+    protected string $wsdl;
+    private ?string $defaultSender=null;
 
     /**
      * Multi-school ready:
@@ -18,14 +20,16 @@ class SmartschoolSoap
      */
     public function __construct(?string $wsdl = null, ?string $accesscode = null)
     {
-        $wsdl = $wsdl ?: config('services.smartschool.wsdl');
-
-        $this->client = new SoapClient($wsdl, [
-            'trace'      => true,
-            'exceptions' => true,
-        ]);
-
-        $this->accesscode = $accesscode ?: config('services.smartschool.accesscode');
+        $school=SchoolContext::id();
+        $configuration=app(SchoolPortalSettings::class)->soap();
+        if ($school!==1 && (($wsdl!==null && $wsdl!==$configuration['wsdl']) || ($accesscode!==null && !hash_equals($configuration['accesscode'],$accesscode)))) {
+            throw new \RuntimeException('Smartschool-configuratie behoort niet tot deze school.');
+        }
+        $this->wsdl=(string)($wsdl?:$configuration['wsdl']);
+        $this->accesscode=(string)($accesscode?:$configuration['accesscode']);
+        $this->defaultSender=$configuration['sender'];
+        if ($this->wsdl==='' || $this->accesscode==='') throw new \RuntimeException('Smartschool-configuratie ontbreekt.');
+        $this->client=new SoapClient($this->wsdl,['trace'=>false,'exceptions'=>true]);
     }
 
     /**
@@ -52,9 +56,11 @@ class SmartschoolSoap
         // - als expliciet meegegeven: gebruik die
         // - anders: env SMARTSCHOOL_SENDER_USER
         // - anders: 'lvs'
+        if (!app(SchoolPortalSettings::class)->externalMessagesAllowed()) throw new \RuntimeException('Externe berichten zijn geblokkeerd voor deze school.');
         $sender = $senderIdentifier;
         if ($sender === null || trim($sender) === '') {
-            $sender = config('services.smartschool.sender') ?: 'lvs';
+            $sender = $this->defaultSender ?: (SchoolContext::id()===1?'lvs':null);
+            if (!$sender) throw new \RuntimeException('Geen schoolspecifieke Smartschool-verzender ingesteld.');
         }
 
         // Coaccount afkappen op 0..6 (fail-safe)
@@ -98,14 +104,16 @@ class SmartschoolSoap
     /** Experimental co-account writes. Only explicit slot numbers, never the main account. */
     public function writeCoAccountField(string $username,int $slot,string $field,string $value): void
     {
+        if (!app(SchoolPortalSettings::class)->externalMessagesAllowed()) throw new \RuntimeException('Smartschool-wijzigingen zijn geblokkeerd voor deze school.');
         if($slot<1 || $slot>6 || !in_array($field,['voornaam','naam','email','status'],true)) throw new \InvalidArgumentException('Invalid co-account field');
         $this->assertCoAccountWriteResult($this->client->saveUserParameter($this->accesscode,$username,$field.'_coaccount'.$slot,$value));
     }
 
     public function resetCoAccountPassword(string $username,int $slot,#[\SensitiveParameter] string $password): void
     {
+        if (!app(SchoolPortalSettings::class)->externalMessagesAllowed()) throw new \RuntimeException('Smartschool-wijzigingen zijn geblokkeerd voor deze school.');
         if($slot<1 || $slot>6) throw new \InvalidArgumentException('Invalid co-account slot');
-        $client=new SoapClient(config('services.smartschool.wsdl'),['trace'=>false,'exceptions'=>true]);
+        $client=new SoapClient($this->wsdl,['trace'=>false,'exceptions'=>true]);
         try {
             $this->assertCoAccountWriteResult($client->savePassword($this->accesscode,$username,$password,$slot,1));
         } catch(\Throwable){
@@ -120,6 +128,7 @@ class SmartschoolSoap
 
     public function disableCoAccounts(string $userIdentifier): void
     {
+        if (!app(SchoolPortalSettings::class)->externalMessagesAllowed()) throw new \RuntimeException('Smartschool-wijzigingen zijn geblokkeerd voor deze school.');
         $failures = [];
         for ($i = 1; $i <= 6; $i++) {
             try {
@@ -144,6 +153,7 @@ class SmartschoolSoap
      */
     public function enableCoAccount(string $userIdentifier, int $coaccountNr = 1): void
     {
+        if (!app(SchoolPortalSettings::class)->externalMessagesAllowed()) throw new \RuntimeException('Smartschool-wijzigingen zijn geblokkeerd voor deze school.');
         $coaccountNr = max(1, min(6, (int) $coaccountNr));
 
         try {

@@ -4,17 +4,93 @@ namespace App\Http\Controllers;
 
 use App\Services\LibraryAccess;
 use App\Services\SchoolContext;
+use App\Services\SchoolPortalSettings;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 final class PlatformSchoolsController extends Controller
 {
-    public function index(Request $request,LibraryAccess $access)
+    private function authorizePlatform(Request $request,LibraryAccess $access): int
     {
         abort_unless(!$request->session()->has('portal_preview')
             && $access->role($request)==='ict_coordinator'
             && SchoolContext::mayManagePlatform($access->staffId($request)??0),403);
+        return (int)$access->staffId($request);
+    }
+
+    public function index(Request $request,LibraryAccess $access)
+    {
+        $this->authorizePlatform($request,$access);
+        $ready=Schema::hasTable('school_portal_settings') && Schema::hasTable('school_portal_audit');
+        $configured=$ready?DB::table('school_portal_settings')->select('school_id','portal_host','smartschool_host')->get()->keyBy('school_id'):collect();
         $schools=DB::table('scholen')->select('id','schoolnaam','instellingsnummer')->orderBy('schoolnaam')->get();
-        return response()->view('platform.schools',compact('schools'))->header('Cache-Control','private, no-store');
+        return response()->view('platform.schools',compact('schools','ready','configured'))->header('Cache-Control','private, no-store');
+    }
+
+    public function edit(Request $request,LibraryAccess $access,int $school)
+    {
+        $this->authorizePlatform($request,$access);
+        abort_unless($school>1 && Schema::hasTable('school_portal_settings') && Schema::hasTable('school_portal_audit'),409);
+        $record=DB::table('scholen')->where('id',$school)->first(['id','schoolnaam','instellingsnummer']);
+        abort_unless($record,404);
+        // Never send stored secrets to the browser.
+        $settings=DB::table('school_portal_settings')->where('school_id',$school)->first([
+            'portal_host','school_name','campus','city','portal_name','smartschool_host','oauth_client_id','soap_path','smartschool_sender','modules',
+            DB::raw('CASE WHEN oauth_client_secret IS NULL THEN 0 ELSE 1 END AS has_oauth_secret'),
+            DB::raw('CASE WHEN soap_accesscode IS NULL THEN 0 ELSE 1 END AS has_soap_secret'),
+        ]);
+        $modules=SchoolPortalSettings::MODULES;
+        $selected=$settings?json_decode($settings->modules,true,512,JSON_THROW_ON_ERROR):[];
+        return response()->view('platform.school-edit',compact('record','settings','modules','selected'))->header('Cache-Control','private, no-store');
+    }
+
+    public function update(Request $request,LibraryAccess $access,int $school)
+    {
+        $actor=$this->authorizePlatform($request,$access);
+        abort_unless($school>1 && Schema::hasTable('school_portal_settings') && Schema::hasTable('school_portal_audit'),409);
+        abort_unless(DB::table('scholen')->where('id',$school)->exists(),404);
+        $validator=Validator::make($request->all(),[
+            'portal_host'=>['required','string','max:253',Rule::unique('school_portal_settings','portal_host')->ignore($school,'school_id'),
+                fn($a,$v,$fail)=>SchoolPortalSettings::validPortalHost($v)?:$fail('Gebruik een geldige hostnaam zonder https:// of pad.')],
+            'school_name'=>'required|string|max:180','campus'=>'nullable|string|max:120','city'=>'required|string|max:120',
+            'portal_name'=>'required|string|max:120',
+            'smartschool_host'=>['required','string','max:253',fn($a,$v,$fail)=>SchoolPortalSettings::validSmartschoolHost($v)?:$fail('Gebruik de exacte schoolnaam.smartschool.be-hostnaam.')],
+            'oauth_client_id'=>'nullable|string|max:200','oauth_client_secret'=>'nullable|string|max:2000',
+            'soap_accesscode'=>'nullable|string|max:2000',
+            'soap_path'=>['nullable','string','max:200',fn($a,$v,$fail)=>SchoolPortalSettings::validSoapPath($v)?:$fail('Gebruik een Webservices-versie, bv. /Webservices/V3?wsdl.')],
+            'smartschool_sender'=>'nullable|string|max:120','modules'=>'nullable|array','modules.*'=>['string','distinct',Rule::in(array_keys(SchoolPortalSettings::MODULES))],
+        ]);
+        if ($validator->fails()) return back()->withErrors($validator)->withInput($request->except(['oauth_client_secret','soap_accesscode']));
+        $data=$validator->validated();
+        $mapped=SchoolContext::resolveHost($data['portal_host'],(string)config('portal_tenancy.hosts_json'));
+        $currentHost=parse_url((string)config('app.url'),PHP_URL_HOST);
+        if (($mapped!==null && $mapped!==$school) || strcasecmp((string)$currentHost,$data['portal_host'])===0) return back()->withErrors(['portal_host'=>'Deze hostnaam behoort tot een andere school.'])->withInput($request->except(['oauth_client_secret','soap_accesscode']));
+        DB::transaction(function()use($data,$school,$actor){
+            // Lock the legacy school row so parallel first-time updates serialize.
+            abort_unless(DB::table('scholen')->where('id',$school)->lockForUpdate()->exists(),404);
+            $old=DB::table('school_portal_settings')->where('school_id',$school)->lockForUpdate()->first();
+            $values=array_intersect_key($data,array_flip(['portal_host','school_name','campus','city','portal_name','smartschool_host','oauth_client_id','soap_path','smartschool_sender']));
+            $values+=['campus'=>null,'oauth_client_id'=>null,'soap_path'=>null,'smartschool_sender'=>null];
+            $values['modules']=json_encode(array_values($data['modules']??[]),JSON_THROW_ON_ERROR);
+            $changed=[];
+            foreach($values as $key=>$value) if (!$old || $old->$key!==$value) $changed[]=$key;
+            // Do not retain credentials when the platform or client ID changes.
+            $platformChanged=$old && $old->smartschool_host!==$values['smartschool_host'];
+            $clientChanged=$old && $old->oauth_client_id!==$values['oauth_client_id'];
+            foreach(['oauth_client_secret','soap_accesscode'] as $field){
+                if (!empty($data[$field])) {$values[$field]=Crypt::encryptString($data[$field]);$changed[]=$field;}
+                elseif ($platformChanged || ($field==='oauth_client_secret' && $clientChanged)) {$values[$field]=null;$changed[]=$field;}
+            }
+            $values['external_messages_enabled']=false;
+            $values['updated_by']=$actor;$values['updated_at']=now();
+            if ($old) DB::table('school_portal_settings')->where('school_id',$school)->update($values);
+            else DB::table('school_portal_settings')->insert($values+['school_id'=>$school,'created_at'=>now()]);
+            DB::table('school_portal_audit')->insert(['school_id'=>$school,'actor_id'=>$actor,'event'=>'configuration_saved','changed_fields'=>json_encode(array_unique($changed),JSON_THROW_ON_ERROR),'created_at'=>now()]);
+        },3);
+        return redirect()->route('platform.schools.index')->with('success','Schoolinstellingen opgeslagen. De school blijft geblokkeerd tot de technische vrijgave.');
     }
 }

@@ -15,6 +15,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->scoped(\App\Services\SchoolContext::class,fn()=>new \App\Services\SchoolContext());
+        $this->app->scoped(\App\Services\SchoolPortalSettings::class,fn()=>new \App\Services\SchoolPortalSettings());
     }
 
     /**

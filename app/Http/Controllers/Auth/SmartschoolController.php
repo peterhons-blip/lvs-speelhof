@@ -17,16 +17,16 @@ class SmartschoolController extends Controller
     private $redirectUri;
     private $oauthUrl;
 
-    public function __construct()
+    private function loadSchoolOAuth(): void
     {
-        $this->clientId = config('services.smartschool.client_id');
-        $this->clientSecret = config('services.smartschool.client_secret');
-        $this->redirectUri = config('services.smartschool.redirect_uri');
-        $this->oauthUrl = config('services.smartschool.url');
+        $oauth=app(\App\Services\SchoolPortalSettings::class)->oauth();
+        $this->clientId=$oauth['client_id'];$this->clientSecret=$oauth['client_secret'];
+        $this->redirectUri=$oauth['redirect_uri'];$this->oauthUrl=$oauth['url'];
     }
 
     public function redirect(Request $request)
     {
+        $this->loadSchoolOAuth();
         abort_unless($this->clientId && $this->clientSecret && $this->redirectUri && filter_var($this->oauthUrl, FILTER_VALIDATE_URL) && parse_url($this->oauthUrl, PHP_URL_SCHEME) === 'https', 503, 'Smartschool-aanmelding is tijdelijk niet beschikbaar.');
         $state = Str::random(64);
         $request->session()->put('smartschool_oauth_state',$state);
@@ -46,6 +46,7 @@ class SmartschoolController extends Controller
     // 🔹 Callback van Smartschool
     public function callback(Request $request)
     {
+        $this->loadSchoolOAuth();
         $state=$request->session()->pull('smartschool_oauth_state');
         $school=$request->session()->pull('smartschool_oauth_school');
         if ($school!==\App\Services\SchoolContext::id() || !is_string($state) || !is_string($request->query('state')) || !hash_equals($state,$request->query('state'))) {
@@ -145,7 +146,7 @@ class SmartschoolController extends Controller
         // 3) Nu pas: groepnaam ophalen
         $dbUser = User::query()
             ->leftJoin('groups', 'users.groupId', '=', 'groups.id')
-            ->where('users.id', $baseUser->id)
+            ->where('users.schoolid',\App\Services\SchoolContext::id())->where('users.id', $baseUser->id)
             ->first([
                 'users.*',
                 'groups.groupname as groupname',
