@@ -17,16 +17,16 @@ class LvsSettingsController extends Controller
         $access->requirePermission($request, 'lvs.settings.manage');
         $ready = Schema::hasTable('lvs_followup_rules') &&
             Schema::hasTable('lvs_followup_events');
-        $rules = $ready ? DB::table('lvs_followup_rules')->orderBy('threshold')
+        $rules = $ready ? \App\Services\SchoolData::table('lvs_followup_rules')->orderBy('threshold')
             ->orderBy('id')->get() : collect();
-        $events = $ready ? DB::table('lvs_followup_events as e')
-            ->whereIn('e.melding_id',\App\Services\LvsIncidentVisibility::apply(DB::table('meldingen'))->select('meldingen.id'))
-            ->leftJoin('lvs_followup_rules as r', 'r.id', '=', 'e.rule_id')
-            ->leftJoin('leerlingen as l', 'l.id', '=', 'e.leerling_id')
+        $events = $ready ? \App\Services\SchoolData::table('lvs_followup_events as e')
+            ->whereIn('e.melding_id',\App\Services\LvsIncidentVisibility::apply(\App\Services\SchoolData::table('meldingen'))->select('meldingen.id'))
+            ->leftJoin('lvs_followup_rules as r',fn($join)=>\App\Services\SchoolData::joinOn($join,'lvs_followup_rules as r','r.id','=','e.rule_id'))
+            ->leftJoin('leerlingen as l',fn($join)=>$join->on('l.id','=','e.leerling_id')->where('l.schoolid',\App\Services\SchoolContext::id()))
             ->select('e.*', 'r.title as rule_title', 'l.voornaam', 'l.naam')
             ->orderByDesc('e.id')->limit(80)->get() : collect();
-        $categories = DB::table('meldingscategorien')->orderBy('naam')->get();
-        $types = DB::table('meldingssoorten')->orderBy('naam')->get();
+        $categories = \App\Services\SchoolData::table('meldingscategorien')->orderBy('naam')->get();
+        $types = \App\Services\SchoolData::table('meldingssoorten')->orderBy('naam')->get();
         $staffOptions = $this->activeStaffOptions();
 
 
@@ -42,8 +42,8 @@ class LvsSettingsController extends Controller
             'id' => ['nullable', 'integer', 'min:1'],
             'title' => ['required', 'string', 'min:3', 'max:160'],
             'enabled' => ['required', Rule::in(['0', '1'])],
-            'category_id' => ['nullable', 'integer', 'exists:meldingscategorien,id'],
-            'type_id' => ['nullable', 'integer', 'exists:meldingssoorten,id'],
+            'category_id' => ['nullable', 'integer', \App\Services\SchoolData::exists('meldingscategorien','id')],
+            'type_id' => ['nullable', 'integer', \App\Services\SchoolData::exists('meldingssoorten','id')],
             'threshold' => ['required', 'integer', 'between:1,500'],
             'window_days' => ['required', 'integer', 'between:0,365'],
             'action' => ['required', Rule::in(['review', 'sanction_proposal', 'smartschool'])],
@@ -60,7 +60,7 @@ class LvsSettingsController extends Controller
         ]);
 
         if (!empty($data['type_id'])) {
-            $type = DB::table('meldingssoorten')->where('id', $data['type_id'])->first();
+            $type = \App\Services\SchoolData::table('meldingssoorten')->where('id', $data['type_id'])->first();
             if (!$type || (!empty($data['category_id']) &&
                 (int) $type->meldingscategorieId !== (int) $data['category_id'])) {
                 return back()->withInput()->withErrors([
@@ -135,12 +135,12 @@ class LvsSettingsController extends Controller
         ];
         $id = (int) ($data['id'] ?? 0);
         if ($id > 0) {
-            abort_unless(DB::table('lvs_followup_rules')->where('id', $id)->exists(), 404);
-            DB::table('lvs_followup_rules')->where('id', $id)->update($values);
+            abort_unless(\App\Services\SchoolData::table('lvs_followup_rules')->where('id', $id)->exists(), 404);
+            \App\Services\SchoolData::table('lvs_followup_rules')->where('id', $id)->update($values);
         } else {
             $values['created_by'] = $user;
             $values['created_at'] = now();
-            DB::table('lvs_followup_rules')->insert($values);
+            \App\Services\SchoolData::insert('lvs_followup_rules',$values);
         }
 
         return redirect()->route('lvs.settings.index')
@@ -152,7 +152,7 @@ class LvsSettingsController extends Controller
         $access->requirePermission($request, 'lvs.settings.manage');
         $request->validate(['enabled' => ['required', 'in:0,1']]);
         abort_unless(Schema::hasTable('lvs_followup_rules'), 503);
-        $row = DB::table('lvs_followup_rules')->where('id', $rule)->first();
+        $row = \App\Services\SchoolData::table('lvs_followup_rules')->where('id', $rule)->first();
         abort_unless($row, 404);
         // Automatic Smartschool sending cannot be switched on without deliberate
         // confirmation at the full edit form, including validated recipients/text.
@@ -160,7 +160,7 @@ class LvsSettingsController extends Controller
             return back()->withErrors(['enabled' =>
                 'Bewerk de regel en bevestig de Smartschool-verzending om deze te activeren.']);
         }
-        DB::table('lvs_followup_rules')->where('id', $rule)->update([
+        \App\Services\SchoolData::table('lvs_followup_rules')->where('id', $rule)->update([
             'enabled' => (int) $request->input('enabled'),
             'updated_by' => $access->username($request), 'updated_at' => now(),
         ]);
@@ -168,7 +168,7 @@ class LvsSettingsController extends Controller
     }
     private function activeStaffOptions(): \Illuminate\Support\Collection
     {
-        return DB::table('users')
+        return DB::table('users')->where('schoolid',\App\Services\SchoolContext::id())
             ->whereNotNull('smartschool_gebruikersnaam')
             ->where('smartschool_gebruikersnaam', '<>', '')
             ->where(function ($query) {

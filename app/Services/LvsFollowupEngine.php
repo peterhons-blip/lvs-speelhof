@@ -21,12 +21,12 @@ class LvsFollowupEngine
             if (! Schema::hasTable('lvs_followup_rules') ||
                 ! Schema::hasTable('lvs_followup_events')) return;
 
-            $type = DB::table('meldingssoorten')->where('id', $incident->meldingssoortId)->first();
+            $type = \App\Services\SchoolData::table('meldingssoorten')->where('id', $incident->meldingssoortId)->first();
             if (! $type) return;
-            $student = DB::table('leerlingen')->where('id', $incident->leerlingId)->first();
+            $student = DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())->where('id', $incident->leerlingId)->first();
             if (! $student) return;
 
-            $rules = DB::table('lvs_followup_rules')->where('enabled', 1)
+            $rules = \App\Services\SchoolData::table('lvs_followup_rules')->where('enabled', 1)
                 ->where(function ($query) use ($type) {
                     $query->whereNull('category_id')->orWhere('category_id', $type->meldingscategorieId);
                 })
@@ -35,8 +35,8 @@ class LvsFollowupEngine
                 })->get();
 
             foreach ($rules as $rule) {
-                $query = DB::table('meldingen as m')
-                    ->join('meldingssoorten as s', 's.id', '=', 'm.meldingssoortId')
+                $query = \App\Services\SchoolData::table('meldingen as m')
+                    ->join('meldingssoorten as s',fn($join)=>\App\Services\SchoolData::joinOn($join,'meldingssoorten as s','s.id','=','m.meldingssoortId'))
                     ->where('m.vertrouwelijk',0)
                     ->where('m.comment','not like','[TESTMODUS]%')
                     ->where('m.leerlingId', $incident->leerlingId)
@@ -71,6 +71,7 @@ class LvsFollowupEngine
 
     private function sendSmartschool(object $rule, Melding $incident, object $student): void
     {
+        if (!app(SchoolPortalSettings::class)->externalMessagesAllowed()) return;
         $username = trim((string) ($student->gebruikersnaam ?? ''));
         $recipients = [];
         if ((int) $rule->recipient_student === 1 && $username !== '') {
@@ -82,7 +83,7 @@ class LvsFollowupEngine
             $isAdult = !empty($student->geboortedatum)
                 && \Illuminate\Support\Carbon::parse($student->geboortedatum)
                     ->addYears(18)->startOfDay()->lte(now('Europe/Brussels'));
-            if (!$isAdult) {
+            if (!$isAdult && !empty($student->geboortedatum)) {
                 // The API result of each co-account is individually audited.
                 for ($i = 1; $i <= 6; $i++) $recipients[] = [$username, $i, 'ouder/voogd'];
             } else {
@@ -107,7 +108,7 @@ class LvsFollowupEngine
             '{voornaam}' => (string) $student->voornaam,
             '{naam}' => (string) $student->naam,
             '{aantal}' => (string) $rule->threshold,
-            '{categorie}' => (string) (DB::table('meldingscategorien')
+            '{categorie}' => (string) (\App\Services\SchoolData::table('meldingscategorien')
                 ->where('id', $rule->category_id)->value('naam') ?: 'meldingen'),
         ];
         // Never include the incident's free-text comment automatically.
@@ -117,6 +118,7 @@ class LvsFollowupEngine
 
         foreach ($recipients as [$recipient, $coaccount, $label]) {
             if ($recipient === '') continue;
+            if (in_array($label,['leerlingbegeleiding','klastitularis'],true) && !DB::table('users')->where('schoolid',\App\Services\SchoolContext::id())->where('smartschool_gebruikersnaam',$recipient)->where(fn($q)=>$q->whereNull('smartschool_active')->orWhere('smartschool_active',1))->exists()) continue;
             $id = $this->record((int) $rule->id, $incident, 'smartschool',
                 $recipient, $coaccount, 'processing');
             if (! $id) continue; // Already claimed: no duplicate messages on retries.
@@ -138,7 +140,7 @@ class LvsFollowupEngine
     private function record(int $ruleId, Melding $incident, string $action,
         string $recipient, ?int $coaccount, string $status, ?string $error = null): ?int
     {
-        $inserted = DB::table('lvs_followup_events')->insertOrIgnore([
+        $inserted = \App\Services\SchoolData::insertOrIgnore('lvs_followup_events',[
             'rule_id' => $ruleId, 'melding_id' => $incident->id,
             'leerling_id' => $incident->leerlingId,
             'action' => $action, 'recipient' => $recipient,
@@ -146,7 +148,7 @@ class LvsFollowupEngine
             'error_message' => $error, 'created_at' => now(), 'updated_at' => now(),
         ]);
         if (!$inserted) return null;
-        return (int) DB::table('lvs_followup_events')
+        return (int) \App\Services\SchoolData::table('lvs_followup_events')
             ->where('rule_id', $ruleId)->where('melding_id', $incident->id)
             ->where('recipient', $recipient)->where('coaccount', $coaccount ?? 0)
             ->value('id');
@@ -154,7 +156,7 @@ class LvsFollowupEngine
 
     private function finish(int $eventId, string $status, ?string $error = null): void
     {
-        DB::table('lvs_followup_events')->where('id', $eventId)->update([
+        \App\Services\SchoolData::table('lvs_followup_events')->where('id', $eventId)->update([
             'status' => $status,
             'error_message' => $error ? mb_substr($error, 0, 1800) : null,
             'updated_at' => now(),

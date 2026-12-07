@@ -32,7 +32,7 @@ class DashboardController extends Controller
         }
 
         if ($canSeeLvs && $access->has(request(),'lvs.meldingen.view') && Schema::hasTable('meldingen')) {
-            $counts = \App\Services\LvsIncidentVisibility::apply(DB::table('meldingen'))
+            $counts = \App\Services\LvsIncidentVisibility::apply(\App\Services\SchoolData::table('meldingen'))
                 ->selectRaw('COUNT(*) AS total')
                 ->selectRaw('COUNT(CASE WHEN gebeurdop BETWEEN ? AND ? THEN 1 END) AS this_month', [
                     now()->startOfMonth()->toDateString(), now()->endOfMonth()->toDateString(),

@@ -16,12 +16,12 @@ class LvsFollowupsController extends Controller
         $access->requirePermission($request, 'lvs.followups.view');
         $ready = Schema::hasTable('lvs_followup_events');
         $showAll = $request->boolean('alles');
-        $events = $ready ? DB::table('lvs_followup_events as e')
-            ->join('meldingen as m','m.id','=','e.melding_id')
-            ->whereIn('m.id',\App\Services\LvsIncidentVisibility::apply(DB::table('meldingen'))->select('meldingen.id'))
-            ->leftJoin('lvs_followup_rules as r', 'r.id', '=', 'e.rule_id')
-            ->leftJoin('leerlingen as l', 'l.id', '=', 'e.leerling_id')
-            ->leftJoin('klassen as k', 'k.id', '=', 'l.klasid')
+        $events = $ready ? \App\Services\SchoolData::table('lvs_followup_events as e')
+            ->join('meldingen as m',fn($join)=>\App\Services\SchoolData::joinOn($join,'meldingen as m','m.id','=','e.melding_id'))
+            ->whereIn('m.id',\App\Services\LvsIncidentVisibility::apply(\App\Services\SchoolData::table('meldingen'))->select('meldingen.id'))
+            ->leftJoin('lvs_followup_rules as r',fn($join)=>\App\Services\SchoolData::joinOn($join,'lvs_followup_rules as r','r.id','=','e.rule_id'))
+            ->leftJoin('leerlingen as l',fn($join)=>$join->on('l.id','=','e.leerling_id')->where('l.schoolid',\App\Services\SchoolContext::id()))
+            ->leftJoin('klassen as k',fn($join)=>$join->on('k.id','=','l.klasid')->where('k.schoolid',\App\Services\SchoolContext::id()))
             ->select('e.*', 'r.title as rule_title', 'l.voornaam', 'l.naam',
                 'k.klasnaam')
             ->whereIn('e.action', ['review', 'sanction_proposal'])
@@ -40,9 +40,9 @@ class LvsFollowupsController extends Controller
             'decision' => ['required', 'in:resolved,dismissed'],
             'note' => ['required', 'string', 'min:5', 'max:1000'],
         ]);
-        $changed = DB::table('lvs_followup_events')
+        $changed = \App\Services\SchoolData::table('lvs_followup_events')
             ->where('id', $event)->where('status', 'pending')
-            ->whereIn('melding_id',\App\Services\LvsIncidentVisibility::apply(DB::table('meldingen'))->select('meldingen.id'))
+            ->whereIn('melding_id',\App\Services\LvsIncidentVisibility::apply(\App\Services\SchoolData::table('meldingen'))->select('meldingen.id'))
             ->whereIn('action', ['review', 'sanction_proposal'])
             ->update([
                 'status' => $data['decision'],

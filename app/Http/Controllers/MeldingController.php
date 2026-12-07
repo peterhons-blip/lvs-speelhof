@@ -22,11 +22,11 @@ class MeldingController extends Controller
             'tot' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:van'],
         ]);
 
-        $query = \Illuminate\Support\Facades\DB::table('meldingen as m')
-            ->join('leerlingen as l', 'l.id', '=', 'm.leerlingId')
+        $query = \App\Services\SchoolData::table('meldingen as m')
+            ->join('leerlingen as l',fn($join)=>$join->on('l.id','=','m.leerlingId')->where('l.schoolid',\App\Services\SchoolContext::id()))
             ->leftJoin('klassen as k',fn($join)=>$join->on('k.id','=','l.klasid')->on('k.schoolid','=','l.schoolid'))
-            ->leftJoin('meldingssoorten as s', 's.id', '=', 'm.meldingssoortId')
-            ->leftJoin('meldingscategorien as c', 'c.id', '=', 's.meldingscategorieId')
+            ->leftJoin('meldingssoorten as s',fn($join)=>\App\Services\SchoolData::joinOn($join,'meldingssoorten as s','s.id','=','m.meldingssoortId'))
+            ->leftJoin('meldingscategorien as c',fn($join)=>\App\Services\SchoolData::joinOn($join,'meldingscategorien as c','c.id','=','s.meldingscategorieId'))
             ->select('m.id', 'm.leerlingId', 'm.comment', 'm.vertrouwelijk', 'm.gebeurdop', 'm.created_at',
                 'l.naam', 'l.voornaam', 'k.klasnaam', 's.naam as soort', 'c.naam as categorie');
 
@@ -102,8 +102,8 @@ class MeldingController extends Controller
         }
 
         $validated = $request->validate([
-            'categorie_id' => ['required','exists:meldingscategorien,id'],
-            'soort_id'     => ['required','exists:meldingssoorten,id'],
+            'categorie_id' => ['required',\App\Services\SchoolData::exists('meldingscategorien','id')],
+            'soort_id'     => ['required',\App\Services\SchoolData::exists('meldingssoorten','id')],
             'gebeurdop'    => ['required','date','before_or_equal:today'],
             'comment'      => ['required','min:5'],
             'vertrouwelijk' => ['nullable','boolean'],

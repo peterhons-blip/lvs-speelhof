@@ -20,11 +20,11 @@ class LvsReportsController extends Controller
         $start = $data['start'] ?? now('Europe/Brussels')->startOfMonth()->toDateString();
         $end = $data['end'] ?? now('Europe/Brussels')->toDateString();
 
-        $base = \App\Services\LvsIncidentVisibility::apply(DB::table('meldingen as m'),'m.vertrouwelijk')
-            ->join('leerlingen as l', 'l.id', '=', 'm.leerlingId')
-            ->leftJoin('klassen as k', 'k.id', '=', 'l.klasid')
-            ->join('meldingssoorten as s', 's.id', '=', 'm.meldingssoortId')
-            ->join('meldingscategorien as c', 'c.id', '=', 's.meldingscategorieId')
+        $base = \App\Services\LvsIncidentVisibility::apply(\App\Services\SchoolData::table('meldingen as m'),'m.vertrouwelijk')
+            ->join('leerlingen as l',fn($join)=>$join->on('l.id','=','m.leerlingId')->where('l.schoolid',\App\Services\SchoolContext::id()))
+            ->leftJoin('klassen as k',fn($join)=>$join->on('k.id','=','l.klasid')->where('k.schoolid',\App\Services\SchoolContext::id()))
+            ->join('meldingssoorten as s',fn($join)=>\App\Services\SchoolData::joinOn($join,'meldingssoorten as s','s.id','=','m.meldingssoortId'))
+            ->join('meldingscategorien as c',fn($join)=>\App\Services\SchoolData::joinOn($join,'meldingscategorien as c','c.id','=','s.meldingscategorieId'))
             ->whereBetween('m.gebeurdop', [$start, $end]);
         if (!empty($data['klas'])) {
             $base->where('k.klasnaam', 'like', '%'.addcslashes($data['klas'], '%_\\').'%');
@@ -59,11 +59,11 @@ class LvsReportsController extends Controller
         $start = $data['start'] ?? now('Europe/Brussels')->startOfMonth()->toDateString();
         $end = $data['end'] ?? now('Europe/Brussels')->toDateString();
 
-        $rows = \App\Services\LvsIncidentVisibility::apply(DB::table('meldingen as m'),'m.vertrouwelijk')
-            ->join('leerlingen as l', 'l.id', '=', 'm.leerlingId')
-            ->leftJoin('klassen as k', 'k.id', '=', 'l.klasid')
-            ->join('meldingssoorten as s', 's.id', '=', 'm.meldingssoortId')
-            ->join('meldingscategorien as c', 'c.id', '=', 's.meldingscategorieId')
+        $rows = \App\Services\LvsIncidentVisibility::apply(\App\Services\SchoolData::table('meldingen as m'),'m.vertrouwelijk')
+            ->join('leerlingen as l',fn($join)=>$join->on('l.id','=','m.leerlingId')->where('l.schoolid',\App\Services\SchoolContext::id()))
+            ->leftJoin('klassen as k',fn($join)=>$join->on('k.id','=','l.klasid')->where('k.schoolid',\App\Services\SchoolContext::id()))
+            ->join('meldingssoorten as s',fn($join)=>\App\Services\SchoolData::joinOn($join,'meldingssoorten as s','s.id','=','m.meldingssoortId'))
+            ->join('meldingscategorien as c',fn($join)=>\App\Services\SchoolData::joinOn($join,'meldingscategorien as c','c.id','=','s.meldingscategorieId'))
             ->whereBetween('m.gebeurdop', [$start, $end])
             ->when(!empty($data['klas']), fn ($query) =>
                 $query->where('k.klasnaam', 'like', '%'.addcslashes($data['klas'], '%_\\').'%'))

@@ -35,7 +35,7 @@ class ExternalPortalController extends Controller
         if ($section==='requests') return redirect()->route($portalRoute,['section'=>$can('library.reserve')?'reservations':'renewals']);
         $profile=$can('profile.view') ? DB::table('klassen')->where('schoolid',\App\Services\SchoolContext::id())->where('id',$student->klasid)->value('klasnaam') : null;
         $catalogFilters=[]; $book=null; $books=null; $loans=null; $history=null; $incidents=null;
-        if ($section==='incidents' && $can('lvs.view') && $can('incidents.view')) $incidents=DB::table('meldingen as m')->leftJoin('meldingssoorten as s','s.id','=','m.meldingssoortId')->where('m.leerlingId',$student->id)->where(function($q){
+        if ($section==='incidents' && $can('lvs.view') && $can('incidents.view')) $incidents=\App\Services\SchoolData::table('meldingen as m')->leftJoin('meldingssoorten as s',fn($join)=>\App\Services\SchoolData::joinOn($join,'meldingssoorten as s','s.id','=','m.meldingssoortId'))->where('m.leerlingId',$student->id)->where(function($q){
             $q->where('m.vertrouwelijk',0);
             if(\App\Support\LegacyDatabaseSchema::hasColumn('meldingen','confidential_release'))$q->orWhere(fn($v)=>$v->where('m.vertrouwelijk',1)->where('m.confidential_release',1));
         })->where($role==='leerling'?'m.visible_student':'m.visible_coaccount',1)->select('m.gebeurdop','m.comment','s.naam as soort')->orderByDesc('m.gebeurdop')->paginate(20,['*'],'meldingen')->withQueryString();
