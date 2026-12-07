@@ -232,47 +232,67 @@ $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccoun
                         @if(request()->routeIs('beheer.*'))
                         <nav class="portal-nav-submenu" aria-label="Portaalbeheer">
                                 <a href="{{ route('beheer.dashboard') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.dashboard') ? 'is-active' : '' }}">Overzicht</a>
-                                @if(app(\App\Services\LibraryAccess::class)->role(request()) === 'ict_coordinator' && !session()->has('portal_preview'))
-                                <a href="{{ route('beheer.performance.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.performance.*') ? 'is-active' : '' }}">Systeemprestaties</a>
-                                @if(\Illuminate\Support\Facades\Route::has('beheer.backups.index'))
-                                <a href="{{ route('beheer.backups.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.backups.*') ? 'is-active' : '' }}">Back-ups</a>
+                                @if((app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.classes.manage')) || (app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.students.manage')) || (Route::has('beheer.coaccounts.index') && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.view')) || (app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.student_sync.manage')))
+                                <div role="group" aria-label="Leerlingen en klassen" style="margin-top:9px">
+                                    <div aria-hidden="true" style="padding:5px 10px 3px;color:#64748b;font-size:10px;font-weight:700;letter-spacing:.055em;text-transform:uppercase">Leerlingen en klassen</div>
+                                    @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.classes.manage'))
+                                    <a href="{{ route('beheer.classes.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.classes.*') ? 'is-active' : '' }}">Klassenbeheer</a>
+                                    @endif
+                                    @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.students.manage'))
+                                    <a href="{{ route('beheer.students.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.students.*') ? 'is-active' : '' }}">Leerlingenbeheer</a>
+                                    @endif
+                                    @if(Route::has('beheer.coaccounts.index') && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.view'))
+                                    <a href="{{ route('beheer.coaccounts.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.coaccounts.*') ? 'is-active' : '' }}">Co-accountbeheer</a>
+                                    @endif
+                                    @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.student_sync.manage'))
+                                    <a href="{{ route('beheer.smartschool-sync.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.smartschool-sync.*') ? 'is-active' : '' }}">Leerlingensynchronisatie</a>
+                                    @endif
+                                </div>
                                 @endif
+                                @if((app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.staff.manage')) || (Route::has('beheer.subject-groups.index') && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.subject_groups.manage')) || (app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.staff_sync.manage')) || (app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.permissions.manage')))
+                                <div role="group" aria-label="Personeel en rechten" style="margin-top:9px">
+                                    <div aria-hidden="true" style="padding:5px 10px 3px;color:#64748b;font-size:10px;font-weight:700;letter-spacing:.055em;text-transform:uppercase">Personeel en rechten</div>
+                                    @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.staff.manage'))
+                                    <a href="{{ route('beheer.users.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.users.*') ? 'is-active' : '' }}">Personeelsbeheer</a>
+                                    @endif
+                                    @if(Route::has('beheer.subject-groups.index') && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.subject_groups.manage'))
+                                    <a href="{{ route('beheer.subject-groups.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.subject-groups.*')?'is-active':'' }}">Vakgroepenbeheer</a>
+                                    @endif
+                                    @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.staff_sync.manage'))
+                                    <a href="{{ route('beheer.staff-sync.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.staff-sync.*') ? 'is-active' : '' }}">Personeelssynchronisatie</a>
+                                    @endif
+                                    @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.permissions.manage'))
+                                    <a href="{{ route('beheer.permissions.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.permissions.*') ? 'is-active' : '' }}">Rollen en rechten</a>
+                                    @endif
+                                </div>
                                 @endif
-                                @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.scheduled_tasks.view'))
-                                <a href="{{ route('beheer.scheduled-tasks.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.scheduled-tasks.*') ? 'is-active' : '' }}">Geplande taken</a>
+                                @if((app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.birthdays.manage')) || (app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.smartschool_test.send')) || (app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.sent_items.view') && (!\Illuminate\Support\Facades\Route::has('logs.index') || app(\App\Services\LibraryAccess::class)->role(request()) !== 'ict_coordinator' || session()->has('portal_preview'))))
+                                <div role="group" aria-label="Communicatie" style="margin-top:9px">
+                                    <div aria-hidden="true" style="padding:5px 10px 3px;color:#64748b;font-size:10px;font-weight:700;letter-spacing:.055em;text-transform:uppercase">Communicatie</div>
+                                    @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.birthdays.manage'))
+                                    <a href="{{ route('beheer.birthdays.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.birthdays.*') ? 'is-active' : '' }}" @if(request()->routeIs('beheer.birthdays.*')) aria-current="page" @endif>Verjaardagsberichten</a>
+                                    @endif
+                                    @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.smartschool_test.send'))
+                                    <a href="{{ route('beheer.smartschool-test.create') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.smartschool-test.*') ? 'is-active' : '' }}">Smartschool-testbericht</a>
+                                    @endif
+                                    @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.sent_items.view') && (!\Illuminate\Support\Facades\Route::has('logs.index') || app(\App\Services\LibraryAccess::class)->role(request()) !== 'ict_coordinator' || session()->has('portal_preview')))
+                                    <a href="{{ route('beheer.sent-items.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.sent-items.*') ? 'is-active' : '' }}" @if(request()->routeIs('beheer.sent-items.*')) aria-current="page" @endif>Verzonden items</a>
+                                    @endif
+                                </div>
                                 @endif
-                                @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.classes.manage'))
-                                <a href="{{ route('beheer.classes.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.classes.*') ? 'is-active' : '' }}">Klassenbeheer</a>
-                                @endif
-                                @if(Route::has('beheer.subject-groups.index') && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.subject_groups.manage'))
-                                <a href="{{ route('beheer.subject-groups.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.subject-groups.*')?'is-active':'' }}">Vakgroepenbeheer</a>
-                                @endif
-                                @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.students.manage'))
-                                <a href="{{ route('beheer.students.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.students.*') ? 'is-active' : '' }}">Leerlingenbeheer</a>
-                                @endif
-                                @if(Route::has('beheer.coaccounts.index') && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.view'))
-                                <a href="{{ route('beheer.coaccounts.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.coaccounts.*') ? 'is-active' : '' }}">Co-accountbeheer</a>
-                                @endif
-                                @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.student_sync.manage'))
-                                <a href="{{ route('beheer.smartschool-sync.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.smartschool-sync.*') ? 'is-active' : '' }}">Leerlingensynchronisatie</a>
-                                @endif
-                                @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.staff.manage'))
-                                <a href="{{ route('beheer.users.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.users.*') ? 'is-active' : '' }}">Personeelsbeheer</a>
-                                @endif
-                                @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.staff_sync.manage'))
-                                <a href="{{ route('beheer.staff-sync.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.staff-sync.*') ? 'is-active' : '' }}">Personeelssynchronisatie</a>
-                                @endif
-                                @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.permissions.manage'))
-                                <a href="{{ route('beheer.permissions.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.permissions.*') ? 'is-active' : '' }}">Rollen en rechten</a>
-                                @endif
-                                @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.smartschool_test.send'))
-                                <a href="{{ route('beheer.smartschool-test.create') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.smartschool-test.*') ? 'is-active' : '' }}">Smartschool-testbericht</a>
-                                @endif
-                                @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.birthdays.manage'))
-                                <a href="{{ route('beheer.birthdays.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.birthdays.*') ? 'is-active' : '' }}" @if(request()->routeIs('beheer.birthdays.*')) aria-current="page" @endif>Verjaardagsberichten</a>
-                                @endif
-                                @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.sent_items.view') && (!\Illuminate\Support\Facades\Route::has('logs.index') || app(\App\Services\LibraryAccess::class)->role(request()) !== 'ict_coordinator' || session()->has('portal_preview')))
-                                <a href="{{ route('beheer.sent-items.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.sent-items.*') ? 'is-active' : '' }}" @if(request()->routeIs('beheer.sent-items.*')) aria-current="page" @endif>Verzonden items</a>
+                                @if((app(\App\Services\LibraryAccess::class)->role(request()) === 'ict_coordinator' && !session()->has('portal_preview')) || (app(\App\Services\LibraryAccess::class)->role(request()) === 'ict_coordinator' && !session()->has('portal_preview') && \Illuminate\Support\Facades\Route::has('beheer.backups.index')) || (app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.scheduled_tasks.view')))
+                                <div role="group" aria-label="Systeembeheer" style="margin-top:9px">
+                                    <div aria-hidden="true" style="padding:5px 10px 3px;color:#64748b;font-size:10px;font-weight:700;letter-spacing:.055em;text-transform:uppercase">Systeembeheer</div>
+                                    @if(app(\App\Services\LibraryAccess::class)->role(request()) === 'ict_coordinator' && !session()->has('portal_preview'))
+                                    <a href="{{ route('beheer.performance.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.performance.*') ? 'is-active' : '' }}">Systeemprestaties</a>
+                                    @endif
+                                    @if(app(\App\Services\LibraryAccess::class)->role(request()) === 'ict_coordinator' && !session()->has('portal_preview') && \Illuminate\Support\Facades\Route::has('beheer.backups.index'))
+                                    <a href="{{ route('beheer.backups.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.backups.*') ? 'is-active' : '' }}">Back-ups</a>
+                                    @endif
+                                    @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.scheduled_tasks.view'))
+                                    <a href="{{ route('beheer.scheduled-tasks.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.scheduled-tasks.*') ? 'is-active' : '' }}">Geplande taken</a>
+                                    @endif
+                                </div>
                                 @endif
                             </nav>
                         @endif
