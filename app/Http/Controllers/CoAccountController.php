@@ -11,14 +11,15 @@ class CoAccountController extends Controller
 {
     private function authorizeStaff(Request $request, LibraryAccess $access): void
     {
+        abort_unless(\App\Services\SchoolContext::canRunSchool(\App\Services\SchoolContext::id()),403,'Co-accountbeheer is nog niet vrijgegeven voor deze school.');
         abort_unless(!$request->session()->has('portal_preview') && $access->staffId($request)!==null,403);
         $access->requirePermission($request,'beheer.coaccounts.view');
     }
 
     private function students()
     {
-        return DB::table('leerlingen')->leftJoin('klassen','klassen.id','=','leerlingen.klasid')
-            ->where('leerlingen.schoolid',1)->where('leerlingen.active',1)
+        return DB::table('leerlingen')->leftJoin('klassen',fn($join)=>$join->on('klassen.id','=','leerlingen.klasid')->on('klassen.schoolid','=','leerlingen.schoolid'))
+            ->where('leerlingen.schoolid',\App\Services\SchoolContext::id())->where('leerlingen.active',1)
             ->select('leerlingen.id','leerlingen.voornaam','leerlingen.naam','leerlingen.gebruikersnaam','leerlingen.geboortedatum','klassen.klasnaam');
     }
 
@@ -28,7 +29,7 @@ class CoAccountController extends Controller
         $data=$request->validate(['zoek'=>'nullable|string|max:100','klas'=>'nullable|integer|min:1']);
         $search=trim($data['zoek']??'');
         $classId=(int)($data['klas']??0);
-        $classes=DB::table('klassen')->whereIn('id',DB::table('leerlingen')->where('schoolid',1)->where('active',1)->select('klasid'))->orderBy('klasnaam')->get(['id','klasnaam']);
+        $classes=DB::table('klassen')->where('schoolid',\App\Services\SchoolContext::id())->whereIn('id',DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())->where('active',1)->select('klasid'))->orderBy('klasnaam')->get(['id','klasnaam']);
         $students=$this->students()->when($classId,fn($q)=>$q->where('leerlingen.klasid',$classId))
             ->when($search!=='',function($q)use($search){
                 foreach(preg_split('/\s+/',$search) as $part){
@@ -90,7 +91,7 @@ class CoAccountController extends Controller
     {
         $adult=!$student->geboortedatum || \Illuminate\Support\Carbon::parse($student->geboortedatum)->addYears(18)->startOfDay()->lte(now('Europe/Brussels'));
         $username=trim((string)$student->gebruikersnaam);
-        if($username==='' || DB::table('leerlingen')->where('schoolid',1)->where('gebruikersnaam',$username)->count()!==1) throw new \RuntimeException('Ambiguous account');
+        if($username==='' || DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())->where('gebruikersnaam',$username)->count()!==1) throw new \RuntimeException('Ambiguous account');
         $raw=app(SmartschoolSoap::class)->getUserDetails($username);
         $details=is_string($raw)?json_decode($raw,true,512,JSON_THROW_ON_ERROR):$raw;
         if(!is_array($details) || mb_strtolower(trim((string)($details['gebruikersnaam']??'')))!==mb_strtolower($username) || !array_key_exists('status1',$details) || ($details['status']??'')!=='actief') throw new \RuntimeException('Unexpected response');
@@ -112,6 +113,7 @@ class CoAccountController extends Controller
 
     private function writeAction(Request $request,LibraryAccess $access,int $student,int $account,string $action)
     {
+        abort_unless(app(\App\Services\SchoolPortalSettings::class)->externalMessagesAllowed(),403,'Accountwijzigingen zijn nog niet vrijgegeven voor deze school.');
         $this->authorizeStaff($request,$access);
         $access->requirePermission($request,match($action){'create'=>'beheer.coaccounts.create','email'=>'beheer.coaccounts.email.edit','reset'=>'beheer.coaccounts.password.reset'});
         abort_unless($access->role($request)==='ict_coordinator',403);
@@ -125,7 +127,7 @@ class CoAccountController extends Controller
         abort_if($request->boolean('cc_ict') && $access->username($request)!=='peter.hons',403);
         $redirect=fn()=>redirect()->route('beheer.coaccounts.show',$student->id);
         if(!\Illuminate\Support\Facades\Schema::hasTable('portal_sent_items')) return $redirect()->withErrors(['action'=>'Historiek ontbreekt; geen actie uitgevoerd.']);
-        $lock=\Illuminate\Support\Facades\Cache::lock('coaccount-write:'.$student->id.':'.$account,180);
+        $lock=\Illuminate\Support\Facades\Cache::lock('coaccount-write:'.\App\Services\SchoolContext::id().':'.$student->id.':'.$account,180);
         if(!$lock->get()) return $redirect()->withErrors(['action'=>'Er loopt al een wijziging.']);
         $id=null;
         $password=null;
@@ -227,7 +229,7 @@ class CoAccountController extends Controller
             $default['subject']='Smartschool – nieuwe aanmeldgegevens';
             $default['body']="Beste {voornaam},\n\nHet wachtwoord van jouw Smartschool-co-account werd opnieuw ingesteld.\n\nLeerling: {leerling}\nGebruikersnaam: {gebruikersnaam}\nCo-account: {coaccount}\nTijdelijk wachtwoord: {wachtwoord}\n\nBij de eerstvolgende aanmelding moet je dit tijdelijke wachtwoord wijzigen.\n\nSmartschool via de browser: https://atheneumsinttruiden.smartschool.be/\nSmartschool-app — Platform: atheneumsinttruiden.smartschool.be\n\nMet vriendelijke groeten\nGO! Atheneum Sint-Truiden — campus Speelhof";
         }
-        $path=storage_path('app/private/coaccount-'.$kind.'-template.json');
+        $path=storage_path('app/private/'.(\App\Services\SchoolContext::id()===1?'':'school-'.\App\Services\SchoolContext::id().'-').'coaccount-'.$kind.'-template.json');
         if(!is_file($path)) return $default;
         $data=json_decode(file_get_contents($path),true);
         if(!is_array($data)||!is_string($data['subject']??null)||!is_string($data['body']??null)) return $default;
@@ -259,7 +261,7 @@ class CoAccountController extends Controller
         $data=$request->validate(['subject'=>'required|string|max:150|not_regex:/[\r\n]/','body'=>'required|string|max:5000']);
         $kind=$request->validate(['kind'=>'required|in:recovery,reset'])['kind'];
         if($kind==='reset' && !self::validResetTemplate($data['body'])) return back()->withInput()->withErrors(['body'=>'Het resetsjabloon moet {gebruikersnaam} en {wachtwoord} bevatten.']);
-        $path=storage_path('app/private/coaccount-'.$kind.'-template.json');
+        $path=storage_path('app/private/'.(\App\Services\SchoolContext::id()===1?'':'school-'.\App\Services\SchoolContext::id().'-').'coaccount-'.$kind.'-template.json');
         \Illuminate\Support\Facades\File::ensureDirectoryExists(dirname($path));
         \Illuminate\Support\Facades\File::replace($path,json_encode($data,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE));
         return back()->with('success','Sjabloon opgeslagen.');

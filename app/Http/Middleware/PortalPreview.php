@@ -17,7 +17,7 @@ class PortalPreview
         if ($request->routeIs('portal-preview.stop')) return $next($request);
         $access = app(LibraryAccess::class);
         $actor = $request->session()->get('ss_user');
-        $valid = $actor && $access->role($request)==='ict_coordinator'
+        $valid = $actor && (int)($preview['school_id']??0)===\App\Services\SchoolContext::id() && $access->role($request)==='ict_coordinator'
             && $access->username($request) === $preview['actor'] && time() < $preview['expires_at'];
         if (isset($preview['target_role'])) {
             $role=$preview['target_role'];
@@ -32,7 +32,7 @@ class PortalPreview
             $simulate=$request->isMethod('POST') && $request->routeIs('external.requests.submit');
             if (!$simulate && !in_array($request->method(),['GET','HEAD'],true)) return redirect()->route('external.dashboard')->with('preview_warning','Deze actie is niet toegestaan in testmodus. Er werd niets opgeslagen.');
             if (!$request->routeIs('external.dashboard','home','bibliotheek.*','external.requests.submit')) abort(403);
-            $request->session()->put('ss_user',['id'=>$student->id,'voornaam'=>$role==='leerling'?$student->voornaam:'Co-account','naam'=>$role==='leerling'?$student->naam:'(testmodus)','gebruikersnaam'=>$student->gebruikersnaam,'principal_type'=>$role,'leerling_id'=>$student->id,'platform'=>$actor['platform']??null,'groupname'=>$role]);
+            $request->session()->put('ss_user',['school_id'=>\App\Services\SchoolContext::id(),'id'=>$student->id,'voornaam'=>$role==='leerling'?$student->voornaam:'Co-account','naam'=>$role==='leerling'?$student->naam:'(testmodus)','gebruikersnaam'=>$student->gebruikersnaam,'principal_type'=>$role,'leerling_id'=>$student->id,'platform'=>$actor['platform']??null,'groupname'=>$role]);
             try {
                 $response=$next($request);
                 $response->headers->set('Cache-Control','private, no-store');
@@ -58,7 +58,7 @@ class PortalPreview
             return redirect()->route('home')->with('preview_warning','Testmodus is alleen-lezen. Er werd niets opgeslagen.');
         }
         $request->session()->put('ss_user',[
-            'id'=>$target->id,'voornaam'=>$target->voornaam,'naam'=>$target->name,
+            'school_id'=>\App\Services\SchoolContext::id(),'principal_type'=>'staff','id'=>$target->id,'voornaam'=>$target->voornaam,'naam'=>$target->name,
             'gebruikersnaam'=>$target->smartschool_gebruikersnaam,'platform'=>$actor['platform']??null,
             'groupId'=>$target->groupId,'groupname'=>$target->groupname,
         ]);

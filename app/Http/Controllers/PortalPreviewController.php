@@ -21,7 +21,7 @@ class PortalPreviewController extends Controller
         $actor = $access->username($request);
         Log::notice('Portal staff preview started',['actor'=>$actor,'target'=>$staff]);
         $request->session()->regenerate();
-        $request->session()->put('portal_preview',['target_id'=>$staff,'actor'=>$actor,'expires_at'=>time()+1800]);
+        $request->session()->put('portal_preview',['school_id'=>\App\Services\SchoolContext::id(),'target_id'=>$staff,'actor'=>$actor,'expires_at'=>time()+1800]);
         return redirect()->route('home');
     }
 
@@ -36,7 +36,7 @@ class PortalPreviewController extends Controller
         $actor=$access->username($request);
         Log::notice('External portal preview started',['actor'=>$actor,'target'=>$student,'role'=>$role]);
         $request->session()->regenerate();
-        $request->session()->put('portal_preview',['target_id'=>$student,'target_role'=>$role,'actor'=>$actor,'expires_at'=>time()+1800]);
+        $request->session()->put('portal_preview',['school_id'=>\App\Services\SchoolContext::id(),'target_id'=>$student,'target_role'=>$role,'actor'=>$actor,'expires_at'=>time()+1800]);
         return redirect()->route('external.dashboard');
     }
 

@@ -143,7 +143,7 @@ final class EmaWorkflow
             ->where(fn($q)=>$q->whereNull('u.smartschool_active')->orWhere('u.smartschool_active',1))
             ->whereNotNull('u.smartschool_gebruikersnaam')
             ->whereIn('g.groupname',array_values(LibraryAccess::ROLES))
-            ->get(['u.id','u.voornaam','u.name','u.smartschool_gebruikersnaam as username','g.groupname'])
+            ->get(['u.id','u.schoolid','u.voornaam','u.name','u.smartschool_gebruikersnaam as username','g.groupname'])
             ->groupBy(fn($u)=>mb_strtolower(trim((string)$u->username)))
             ->filter(fn($rows,$name)=>$name!=='' && $rows->count()===1)
             ->map(fn($rows)=>$rows->first())->sortBy(fn($u)=>mb_strtolower($u->name.' '.$u->voornaam))->keyBy('id');
@@ -218,6 +218,7 @@ final class EmaWorkflow
     /** Match the portal's role/individual permission precedence for recipients. */
     public function staffCan(object $staff,string $permission): bool
     {
+        if ((int)($staff->schoolid??0)!==SchoolContext::id() || !app(SchoolPortalSettings::class)->moduleEnabled(strtok($permission,'.'))) return false;
         $role=array_search(mb_strtolower($staff->groupname),array_map('mb_strtolower',LibraryAccess::ROLES),true);
         if ($role===false) return false;
         if ($role==='ict_coordinator') return true;

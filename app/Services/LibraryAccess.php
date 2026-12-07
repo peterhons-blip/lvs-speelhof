@@ -139,6 +139,7 @@ class LibraryAccess
         if (!app(SchoolPortalSettings::class)->moduleEnabled($module)) return false;
         $principal=$request->session()->get('ss_user.principal_type');
         if ($principal==='leerling') {
+            if (!app(SchoolPortalSettings::class)->moduleEnabled('leerling')) return false;
             if (!array_key_exists($permission,config('portal_permissions.bibliotheek.permissions',[]))) return false;
             $student=app(ExternalPortalAccess::class)->current($request);
             if (!$student) return false;
@@ -168,7 +169,7 @@ class LibraryAccess
             if ($override !== null) return (bool)$override;
         }
         // Alle overige rechten worden per schoolrol toegekend.
-        if (!$this->tableExists($request,'portal_role_permissions')) return false;
+        if (!$this->tableExists($request,SchoolContext::id()===1?'portal_role_permissions':'school_portal_role_permissions')) return false;
 
         if ($request->isMethodSafe()) {
             return $this->once($request,'rolePermissions:'.$role,fn()=>SchoolContext::roles()->where('role',$role)->pluck('permission'))->containsStrict($permission);

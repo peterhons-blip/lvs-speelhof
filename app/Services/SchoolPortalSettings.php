@@ -17,6 +17,10 @@ final class SchoolPortalSettings
         'leerling'=>'Leerlingportaal',
         'coaccount'=>'Ouderportaal',
         'logs'=>'Logs',
+        'bestellingen'=>'Bestellingen',
+        'edbi'=>'EDBI',
+        'onboarding'=>'Onboarding',
+        'nascholingen'=>'Nascholingen',
     ];
 
     private ?object $loaded=null;
@@ -89,8 +93,12 @@ final class SchoolPortalSettings
 
     public function moduleEnabled(string $module): bool
     {
-        if (SchoolContext::id()===1 || !array_key_exists($module,self::MODULES)) return true;
-        return in_array($module,json_decode($this->row()->modules,true,512,JSON_THROW_ON_ERROR),true);
+        if (SchoolContext::id()===1) return true;
+        if (in_array($module,['dashboard','beheer'],true)) return true;
+        if (!array_key_exists($module,self::MODULES)) return false;
+        $enabled=json_decode($this->row()->modules,true,512,JSON_THROW_ON_ERROR);
+        if (!is_array($enabled) || !in_array($module,$enabled,true)) return false;
+        return $module!=='persoonlijke_bibliotheek' || in_array('bibliotheek',$enabled,true);
     }
 
     /** Read the legacy school-1 endpoint from its school record for existing sync jobs. */

@@ -58,6 +58,7 @@ class ExternalPortalAccess
     public function has(string $role,string $permission,?int $studentId=null): bool
     {
         if (!in_array($role,['leerling','coaccount'],true)) return false;
+        if ($studentId!==null && !$this->once('student-school:'.$studentId,fn()=>DB::table('leerlingen')->where('id',$studentId)->where('schoolid',SchoolContext::id())->where('active',1)->exists())) return false;
         $settings=app(SchoolPortalSettings::class);
         if (!$settings->moduleEnabled($role)) return false;
         if (str_starts_with($permission,'library.') && !$settings->moduleEnabled('bibliotheek')) return false;

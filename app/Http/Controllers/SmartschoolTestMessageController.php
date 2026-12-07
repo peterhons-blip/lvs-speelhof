@@ -29,7 +29,7 @@ class SmartschoolTestMessageController extends Controller
         $term = trim($data['q']);
         if (mb_strlen($term) < 2) return response()->json([]);
 
-        $students = DB::table('leerlingen')
+        $students = DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())
             ->where('active', 1)
             ->whereNotNull('gebruikersnaam')
             ->where(function ($query) use ($term) {
@@ -45,18 +45,18 @@ class SmartschoolTestMessageController extends Controller
                 'type' => 'Leerling',
             ]);
 
-        $staff = DB::table('users')
-            ->where('allowed_login', 1)
-            ->whereNotNull('gebruikersnaam')
+        $staff = DB::table('users')->where('schoolid',\App\Services\SchoolContext::id())
+            ->where('allowed_login', 1)->where(fn($q)=>$q->whereNull('smartschool_active')->orWhere('smartschool_active',1))
+            ->whereNotNull('smartschool_gebruikersnaam')
             ->where(function ($query) use ($term) {
                 $query->where('voornaam', 'like', '%'.$term.'%')
                     ->orWhere('name', 'like', '%'.$term.'%')
-                    ->orWhere('gebruikersnaam', 'like', '%'.$term.'%');
+                    ->orWhere('smartschool_gebruikersnaam', 'like', '%'.$term.'%');
             })
-            ->select('gebruikersnaam', 'voornaam', 'name')
+            ->select('smartschool_gebruikersnaam', 'voornaam', 'name')
             ->orderBy('name')->orderBy('voornaam')->limit(10)->get()
             ->map(fn ($person) => [
-                'username' => $person->gebruikersnaam,
+                'username' => $person->smartschool_gebruikersnaam,
                 'name' => trim(($person->voornaam ?? '').' '.($person->name ?? '')),
                 'type' => 'Personeel',
             ]);
@@ -66,6 +66,7 @@ class SmartschoolTestMessageController extends Controller
 
     public function send(Request $request, LibraryAccess $access): RedirectResponse
     {
+        abort_unless(app(\App\Services\SchoolPortalSettings::class)->externalMessagesAllowed(),403,'Verzenden is nog niet vrijgegeven voor deze school.');
         $access->requirePermission($request, 'beheer.smartschool_test.send');
 
         $data = $request->validate([
@@ -77,9 +78,9 @@ class SmartschoolTestMessageController extends Controller
         ]);
 
         // Only known, active Smartschool-linked LVS accounts are eligible for this manual test.
-        $knownRecipient = DB::table('users')->where('gebruikersnaam', $data['recipient'])
-            ->where('allowed_login', 1)->exists()
-            || DB::table('leerlingen')->where('gebruikersnaam', $data['recipient'])
+        $knownRecipient = DB::table('users')->where('schoolid',\App\Services\SchoolContext::id())->where('smartschool_gebruikersnaam', $data['recipient'])
+            ->where('allowed_login', 1)->where(fn($q)=>$q->whereNull('smartschool_active')->orWhere('smartschool_active',1))->exists()
+            || DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())->where('gebruikersnaam', $data['recipient'])
                 ->where('active', 1)->exists();
 
         if (! $knownRecipient) {
