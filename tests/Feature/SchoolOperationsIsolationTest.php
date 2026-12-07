@@ -1,0 +1,134 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Services\BirthdaySettings;
+use App\Services\SchoolAudit;
+use App\Services\SchoolContext;
+use App\Services\SchoolPortalSettings;
+use App\Services\SchoolTaskPlan;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Tests\TestCase;
+
+final class SchoolOperationsIsolationTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config([
+            'database.default'=>'sqlite',
+            'database.connections.sqlite.database'=>':memory:',
+            'database.connections.sqlite.url'=>null,
+            'portal_tenancy.enabled'=>true,
+            'session.driver'=>'array',
+            'mail.default'=>'array',
+        ]);
+        DB::purge('sqlite');
+        self::assertSame(':memory:',DB::connection()->getDatabaseName());
+        Schema::create('birthday_settings',function(Blueprint $t){
+            $t->string('setting_key')->primary(); $t->text('setting_value');
+        });
+        Schema::create('school_birthday_settings',function(Blueprint $t){
+            $t->unsignedBigInteger('school_id'); $t->string('setting_key'); $t->text('setting_value');
+            $t->primary(['school_id','setting_key']);
+        });
+        Schema::create('portal_sent_items',function(Blueprint $t){
+            $t->id(); $t->unsignedBigInteger('school_id')->nullable(); $t->string('subject');
+        });
+        Schema::create('school_task_settings',function(Blueprint $t){
+            $t->unsignedBigInteger('school_id'); $t->string('task_key'); $t->boolean('enabled');
+            $t->string('run_at')->nullable(); $t->primary(['school_id','task_key']);
+        });
+        Schema::create('school_portal_settings',function(Blueprint $t){
+            $t->unsignedBigInteger('school_id')->primary(); $t->text('modules');
+        });
+        Schema::create('portal_role_permissions',function(Blueprint $t){
+            $t->string('role'); $t->string('permission');
+        });
+        Schema::create('school_portal_role_permissions',function(Blueprint $t){
+            $t->unsignedBigInteger('school_id'); $t->string('role'); $t->string('permission');
+        });
+        $this->school(1);
+    }
+
+    private function school(int $id): void
+    {
+        $context=new SchoolContext();
+        $context->bind($id);
+        $this->app->instance(SchoolContext::class,$context);
+        $this->app->forgetInstance(SchoolPortalSettings::class);
+    }
+
+    public function test_birthday_and_privacy_settings_are_independent(): void
+    {
+        BirthdaySettings::put('subject_students','School A');
+        $this->school(2);
+        $settings=app(BirthdaySettings::class)->all();
+        self::assertSame('0',$settings['enabled']);
+        self::assertSame('0',$settings['adult_disable_coaccounts']);
+        self::assertSame('2',$settings['school_id']);
+        BirthdaySettings::put('subject_students','School B');
+        BirthdaySettings::put('warning_days','10');
+        self::assertSame('School B',app(BirthdaySettings::class)->all()['subject_students']);
+        $this->school(1);
+        self::assertSame('School A',app(BirthdaySettings::class)->all()['subject_students']);
+        self::assertSame('7',app(BirthdaySettings::class)->all()['warning_days']);
+    }
+
+    public function test_audit_entries_cannot_cross_school_and_unclassified_rows_remain_hidden(): void
+    {
+        DB::table('portal_sent_items')->insert(['school_id'=>null,'subject'=>'Legacy unknown']);
+        SchoolAudit::insert('portal_sent_items',['subject'=>'A']);
+        $this->school(2);
+        SchoolAudit::insert('portal_sent_items',['subject'=>'B']);
+        self::assertSame(['B'],SchoolAudit::table('portal_sent_items')->pluck('subject')->all());
+        $this->school(1);
+        self::assertSame(['A'],SchoolAudit::table('portal_sent_items')->pluck('subject')->all());
+        config(['portal_tenancy.enabled'=>false]);
+        self::assertEqualsCanonicalizing(['A','Legacy unknown'],SchoolAudit::table('portal_sent_items')->pluck('subject')->all());
+    }
+
+    public function test_new_school_roles_and_modules_do_not_inherit_school_one(): void
+    {
+        DB::table('portal_role_permissions')->insert(['role'=>'leerkracht','permission'=>'ema.approve']);
+        DB::table('school_portal_role_permissions')->insert(['school_id'=>2,'role'=>'leerkracht','permission'=>'ema.view']);
+        DB::table('school_portal_settings')->insert(['school_id'=>2,'modules'=>json_encode(['ema','persoonlijke_bibliotheek'])]);
+        $this->school(2);
+        $settings=app(SchoolPortalSettings::class);
+        self::assertTrue($settings->moduleEnabled('ema'));
+        self::assertFalse($settings->moduleEnabled('lvs'));
+        self::assertFalse($settings->moduleEnabled('persoonlijke_bibliotheek'));
+        self::assertFalse($settings->moduleEnabled('unknown_module'));
+        self::assertFalse($settings->externalMessagesAllowed());
+        self::assertSame(['ema.view'],SchoolContext::roles()->where('role','leerkracht')->pluck('permission')->all());
+        $this->school(1);
+        self::assertSame(['ema.approve'],SchoolContext::roles()->where('role','leerkracht')->pluck('permission')->all());
+    }
+
+    public function test_task_plan_is_school_specific_but_configuration_does_not_release_execution(): void
+    {
+        DB::table('school_task_settings')->insert(['school_id'=>2,'task_key'=>'birthdays','enabled'=>true,'run_at'=>'06:30']);
+        $plan=SchoolTaskPlan::forSchool(2);
+        self::assertTrue($plan['birthdays']['enabled']);
+        self::assertSame('06:30',$plan['birthdays']['time']);
+        self::assertFalse($plan['birthdays']['released']);
+        self::assertFalse($plan['student_sync']['enabled']);
+        self::assertFalse(SchoolTaskPlan::mayExecute(2,'birthdays'));
+        self::assertSame('02:00',SchoolTaskPlan::forSchool(1)['birthdays']['time']);
+        self::assertTrue(SchoolTaskPlan::mayExecute(1,'birthdays'));
+    }
+
+    public function test_unreleased_school_commands_fail_before_sending_or_syncing(): void
+    {
+        foreach ([
+            ['monitor:scheduled',['task'=>'birthdays','--schoolid'=>2]],
+            ['verjaardagen:check',['--schoolid'=>2]],
+            ['leerlingen:check-18',['--schoolid'=>2]],
+            ['ema:send-notifications',['--schoolid'=>2]],
+        ] as [$command,$parameters]) {
+            $this->artisan($command,$parameters)->assertFailed();
+        }
+    }
+}
