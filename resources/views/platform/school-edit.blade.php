@@ -19,6 +19,18 @@
 <label>WSDL-pad<input name="soap_path" value="{{ old('soap_path',$settings->soap_path??'/Webservices/V3?wsdl') }}" maxlength="200"></label>
 <label>Standaardverzender<input name="smartschool_sender" maxlength="120" value="{{ old('smartschool_sender',$settings->smartschool_sender??'') }}"></label>
 </div><p>Bij wijziging van de Smartschool-host worden oude geheimen verwijderd tenzij je nieuwe invoert. De callback-URL is https://&lt;portaalhost&gt;/auth/smartschool/callback.</p><p>Automatische externe berichten blijven uit voor deze school.</p></section>
+@if($syncReady)
+<section class="library-form-card"><h2>Synchronisaties</h2><p>Gebruik de exacte Smartschool-groepsnamen en klascodes van deze school. Een onvolledige respons mag nooit leiden tot massale uitschakeling.</p><div class="platform-fields">
+<label>Groep leerkrachten<input name="teacher_group" maxlength="200" value="{{ old('teacher_group',$sync->teacher_group??'') }}"></label>
+<label>Groep administratie<input name="administration_group" maxlength="200" value="{{ old('administration_group',$sync->administration_group??'') }}"></label>
+@foreach(['min_teachers'=>'Minimum leerkrachten','min_administration'=>'Minimum administratie','min_total'=>'Minimum unieke accounts'] as $key=>$label)
+<label>{{ $label }}<input type="number" min="1" max="100000" name="{{ $key }}" value="{{ old($key,$sync->$key??'') }}"></label>
+@endforeach
+<label>E-maildomein leerlingen (optioneel)<input name="student_email_domain" maxlength="253" value="{{ old('student_email_domain',$sync->student_email_domain??'') }}"><small>Leeg: enkel een geldig door Smartschool geleverd adres gebruiken.</small></label>
+<label>Officiële klascodes (één per regel)<textarea name="student_class_codes" rows="6" style="width:100%">{{ old('student_class_codes',$sync->student_class_codes??'') }}</textarea><small>Verplicht voor bijkomende scholen. Alle opgegeven codes moeten betrouwbaar aanwezig zijn.</small></label>
+<label>Technische accounts uitsluiten (één per regel)<textarea name="service_accounts" rows="6" style="width:100%">{{ old('service_accounts',$sync->service_accounts??"ict\nlvs\nbib\nbeleid") }}</textarea></label>
+</div></section>
+@endif
 <section class="library-form-card"><h2>Gewenste modules</h2><p>Deze selectie wordt voorbereid; ze geeft nog geen toegang tot de modules.</p><div class="platform-fields">
 @foreach($modules as $key=>$label)<label><input type="checkbox" name="modules[]" value="{{ $key }}" @checked(in_array($key,old('modules',$selected),true))> {{ $label }}</label>@endforeach
 </div></section>

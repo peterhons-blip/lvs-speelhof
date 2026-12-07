@@ -27,6 +27,8 @@ class SmartschoolSyncStaff extends Command
     public function handle(): int
     {
         $schoolId = (int) $this->option('schoolid');
+        if (!\App\Services\SchoolContext::canRunSchool($schoolId)) { $this->error('School niet vrijgegeven voor synchronisatie.'); return self::FAILURE; }
+        app(\App\Services\SchoolContext::class)->bind($schoolId);
         $apply = (bool) $this->option('apply');
         $lock = Cache::lock('smartschool:sync-personeel:'.$schoolId, 1200);
         if (! $lock->get()) {
@@ -50,23 +52,24 @@ class SmartschoolSyncStaff extends Command
         }
 
         $school = School::find($schoolId);
-        if (! $school || ! trim((string) $school->smartschool_wsdl)
-            || ! trim((string) $school->smartschool_accesscode)) {
+        if (!$school) {
             $this->error('De Smartschool-configuratie voor deze school ontbreekt.');
             return self::FAILURE;
         }
 
-        $soap = new SmartschoolSoap($school->smartschool_wsdl, $school->smartschool_accesscode);
+        $settings=app(\App\Services\SchoolPortalSettings::class);
+        $connection=$settings->syncSoap($school);$sync=$settings->sync();$serviceAccounts=$sync['service_accounts'];
+        $soap = new SmartschoolSoap($connection['wsdl'],$connection['accesscode']);
         $accounts = [];
         $totals = [];
-        foreach (self::GROUPS as $group => $role) {
+        foreach ($sync['groups'] as $group => $role) {
             try {
                 $rows = $soap->getAllAccountsExtended($group, true);
             } catch (\Throwable $e) {
                 $this->error('Smartschool-groep kon niet worden opgehaald: '.$group);
                 return self::FAILURE;
             }
-            if (! array_is_list($rows) || count($rows) < 5) {
+            if (! array_is_list($rows) || count($rows) < ($role==='leerkracht'?$sync['min_teachers']:$sync['min_administration'])) {
                 $this->error('Onverwacht lege/onvolledige Smartschool-groep: '.$group.'. Niets gewijzigd.');
                 return self::FAILURE;
             }
@@ -104,8 +107,8 @@ class SmartschoolSyncStaff extends Command
 
         // De test in Smartschool gaf ca. 135 unieke accounts terug. Een sterk afwijkende
         // respons kan betekenen dat de groepsboom of de webservice tijdelijk onvolledig is.
-        if (count($accounts) < 100 || ($totals['leerkracht'] ?? 0) < 80
-            || ($totals['administratie'] ?? 0) < 10) {
+        if (count($accounts) < $sync['min_total'] || ($totals['leerkracht'] ?? 0) < $sync['min_teachers']
+            || ($totals['administratie'] ?? 0) < $sync['min_administration']) {
             $this->error('Onverwacht weinig personeelsaccounts. Niets gewijzigd.');
             return self::FAILURE;
         }
@@ -120,11 +123,13 @@ class SmartschoolSyncStaff extends Command
         // Smartschool-gebruikersnaam is de matchsleutel voor de sync en de login.
         // users.gebruikersnaam is een afzonderlijk legacy veld en mag niet overschreven worden.
         // Legacy LVS-accounts kunnen schoolid=null hebben.
-        $allUsers = DB::table('users')->get();
-        $existing = $allUsers->filter(fn ($user) => trim((string) $user->smartschool_gebruikersnaam) !== '')
-            ->keyBy(fn ($user) => mb_strtolower(trim((string) $user->smartschool_gebruikersnaam)));
-        $localSchool = $allUsers->filter(fn ($user) =>
-            $user->schoolid === null || (int) $user->schoolid === $schoolId);
+        $allUsers = DB::table('users')->where('schoolid',$schoolId)->get();
+        $identities=$allUsers->filter(fn ($user) => trim((string) $user->smartschool_gebruikersnaam) !== '')
+            ->groupBy(fn ($user) => mb_strtolower(trim((string) $user->smartschool_gebruikersnaam)));
+        if ($identities->contains(fn($group)=>$group->count()!==1)) { $this->error('Dubbele lokale personeelsidentiteit. Niets gewijzigd.'); return self::FAILURE; }
+        $existing=$identities->map(fn($group)=>$group->first());
+        $localSchool=$allUsers;
+        // Accounts with NULL schoolid need an explicit migration, never automatic adoption.
         $this->line('Bestaande users: '.$allUsers->count().' | schoolid='.$schoolId
             .': '.$allUsers->where('schoolid', $schoolId)->count()
             .' | zonder schoolid: '.$allUsers->whereNull('schoolid')->count().'.');
@@ -142,7 +147,7 @@ class SmartschoolSyncStaff extends Command
         // ook wanneer ze een handmatig toegekende bijzondere schoolrol hebben.
         foreach ($localSchool as $user) {
             $username = mb_strtolower(trim((string) $user->smartschool_gebruikersnaam));
-            if ($username !== '' && ! in_array($username, self::SERVICE_ACCOUNTS, true)) {
+            if ($username !== '' && ! in_array($username, $serviceAccounts, true)) {
                 $managed[] = $username;
             }
         }
@@ -150,7 +155,7 @@ class SmartschoolSyncStaff extends Command
         foreach ($managed as $username) {
             if (! isset($accounts[$username]) && isset($existing[$username])
                 && ($existing[$username]->schoolid === null || (int) $existing[$username]->schoolid === $schoolId)
-                && ! in_array($username, self::SERVICE_ACCOUNTS, true)
+                && ! in_array($username, $serviceAccounts, true)
                 && ($existing[$username]->smartschool_active === null
                     || (int) $existing[$username]->smartschool_active !== 0)) {
                 $disable[] = $username;
@@ -161,7 +166,7 @@ class SmartschoolSyncStaff extends Command
             $ictId = DB::table('groups')->where('groupname', 'ICT-coördinator')->value('id');
             if ($ictId !== null) {
                 $activeIct = DB::table('users')->where(function ($q) use ($schoolId) {
-                        $q->where('schoolid', $schoolId)->orWhereNull('schoolid');
+                        $q->where('schoolid', $schoolId);
                     })
                     ->where('groupId', $ictId)->where('allowed_login', 1)->count();
                 $affectedIct = collect($disable)->filter(fn ($name) =>
@@ -182,7 +187,7 @@ class SmartschoolSyncStaff extends Command
         }
 
         foreach ($accounts as $username => $row) {
-            if (in_array($username, self::SERVICE_ACCOUNTS, true)) {
+            if (in_array($username, $serviceAccounts, true)) {
                 $skippedService++;
                 continue;
             }
@@ -220,18 +225,18 @@ class SmartschoolSyncStaff extends Command
             return self::SUCCESS;
         }
 
-        DB::transaction(function () use ($schoolId, $accounts, $existing, $groupIds, $disable) {
+        DB::transaction(function () use ($schoolId, $accounts, $existing, $groupIds, $disable,$serviceAccounts) {
             foreach ($accounts as $username => $row) {
-                if (in_array($username, self::SERVICE_ACCOUNTS, true)) continue;
+                if (in_array($username, $serviceAccounts, true)) continue;
                 $current = $existing[$username] ?? null;
                 if ($current) {
                     $fields = $this->updatedFields($current, $row, $groupIds);
                     $fields['smartschool_active'] = 1;
                     // Handmatige loginblokkeringen blijven behouden.
-                    DB::table('users')->where('id', $current->id)->update($fields);
+                    DB::table('users')->where('schoolid',$schoolId)->where('id', $current->id)->update($fields);
                 } else {
                     $email = filter_var($row['email'], FILTER_VALIDATE_EMAIL)
-                        ? $row['email'] : $username.'@staff.invalid';
+                        ? $row['email'] : 'staff-'.$schoolId.'-'.substr(hash('sha256',$username),0,40).'@staff.invalid';
                     // Een bestaande e-mail kan al bij een ander account horen: nooit accounts samenvoegen op e-mail.
                     if (DB::table('users')->where('email', $email)->exists()) {
                         $email = 'staff-'.$schoolId.'-'.hash('sha256', $username).'@staff.invalid';
@@ -259,7 +264,7 @@ class SmartschoolSyncStaff extends Command
                 );
             }
             if ($disable) {
-                DB::table('users')->whereIn('id', collect($disable)
+                DB::table('users')->where('schoolid',$schoolId)->whereIn('id', collect($disable)
                     ->map(fn ($name) => (int) $existing[$name]->id)->all())
                     ->update(['allowed_login' => 0, 'smartschool_active' => 0, 'updated_at' => now()]);
             }

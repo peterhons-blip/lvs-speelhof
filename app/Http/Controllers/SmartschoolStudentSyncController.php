@@ -19,7 +19,7 @@ class SmartschoolStudentSyncController extends Controller
             && \App\Support\LegacyDatabaseSchema::hasColumn('leerlingen', 'scannable_code');
 
         $runs = $ready
-            ? DB::table('smartschool_sync_runs')->where('school_id', 1)
+            ? DB::table('smartschool_sync_runs')->where('school_id', \App\Services\SchoolContext::id())
                 ->orderByDesc('id')->limit(12)->get()
                 ->map(function ($run) {
                     $run->display_summary = $this->formatStudentSyncSummary($run->summary);
@@ -41,9 +41,9 @@ class SmartschoolStudentSyncController extends Controller
                 })
             : collect();
 
-        $pupils = DB::table('leerlingen')->where('schoolid', 1)->where('active', 1)->count();
+        $pupils = DB::table('leerlingen')->where('schoolid', \App\Services\SchoolContext::id())->where('active', 1)->count();
         $codes = \App\Support\LegacyDatabaseSchema::hasColumn('leerlingen', 'scannable_code')
-            ? DB::table('leerlingen')->where('schoolid', 1)->where('active', 1)
+            ? DB::table('leerlingen')->where('schoolid', \App\Services\SchoolContext::id())->where('active', 1)
                 ->whereNotNull('scannable_code')->count() : 0;
 
         return view('beheer.smartschool-sync', compact('ready', 'runs', 'pupils', 'codes'));
@@ -61,13 +61,13 @@ class SmartschoolStudentSyncController extends Controller
             return back()->withErrors(['sync' => 'De migraties voor QR-codes en sync-status zijn nog niet uitgevoerd.']);
         }
 
-        $active = DB::table('smartschool_sync_runs')->where('school_id', 1)
+        $active = DB::table('smartschool_sync_runs')->where('school_id', \App\Services\SchoolContext::id())
             ->whereIn('status', ['waiting', 'running'])->exists();
         if ($active) return back()->withErrors(['sync' =>
             'Er staat al een handmatige synchronisatie gepland of deze is bezig.']);
 
         $id = DB::table('smartschool_sync_runs')->insertGetId([
-            'school_id' => 1,
+            'school_id' => \App\Services\SchoolContext::id(),
             'requested_by' => $access->username($request),
             'status' => 'waiting',
             'refresh_scancodes' => (int) ($data['refresh_scancodes'] ?? 0),
@@ -76,9 +76,9 @@ class SmartschoolStudentSyncController extends Controller
         ]);
 
         try {
-            RunSmartschoolStudentSync::dispatch($id);
+            RunSmartschoolStudentSync::dispatch($id,\App\Services\SchoolContext::id());
         } catch (\Throwable $e) {
-            DB::table('smartschool_sync_runs')->where('id', $id)->update([
+            DB::table('smartschool_sync_runs')->where('school_id',\App\Services\SchoolContext::id())->where('id', $id)->update([
                 'status' => 'failed', 'summary' => 'Kon opdracht niet in de wachtrij plaatsen.',
                 'finished_at' => now(), 'updated_at' => now(),
             ]);

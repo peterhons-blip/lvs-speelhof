@@ -8,16 +8,19 @@ use Illuminate\Support\Facades\Schema;
 
 class SmartschoolSyncClassStaff extends Command
 {
-    protected $signature='smartschool:sync-klaskoppelingen {--apply : Schrijf gecontroleerde koppelingen naar de databank}';
+    protected $signature='smartschool:sync-klaskoppelingen {--apply : Schrijf gecontroleerde koppelingen naar de databank} {--schoolid=1 : School ID}';
     protected $description='Synchroniseer leerkrachten en klastitularissen uit Smartschool';
 
     public function handle(ClassStaffLinks $links): int
     {
+        $school=(int)$this->option('schoolid');
+        if (!\App\Services\SchoolContext::canRunSchool($school)) { $this->error('School niet vrijgegeven voor synchronisatie.'); return self::FAILURE; }
+        app(\App\Services\SchoolContext::class)->bind($school);
         if(!Schema::hasTable('class_staff_links')){
             $this->error('Migratie class_staff_links ontbreekt.');
             return self::FAILURE;
         }
-        $lock=Cache::lock('class-staff-apply:1',1800);
+        $lock=Cache::lock('class-staff-apply:'.$school,1800);
         if(!$lock->get()){
             $this->error('Klaskoppeling wordt al uitgevoerd.');
             return self::FAILURE;

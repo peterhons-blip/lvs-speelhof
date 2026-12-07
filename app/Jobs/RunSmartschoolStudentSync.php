@@ -15,21 +15,27 @@ class RunSmartschoolStudentSync implements ShouldQueue
     public int $tries = 1;
     public int $timeout = 1800;
 
-    public function __construct(public int $runId)
+    public int $schoolId=1;
+
+    public function __construct(public int $runId,int $schoolId=1)
     {
+        $this->schoolId=$schoolId;
         $this->onConnection('smartschool_sync');
         $this->onQueue('smartschool-sync');
     }
 
     public function handle(): void
     {
-        $run = DB::table('smartschool_sync_runs')->where('id', $this->runId)->first();
+        if (!\App\Services\SchoolContext::canRunSchool($this->schoolId)) throw new \RuntimeException('School niet vrijgegeven voor synchronisatie.');
+        app(\App\Services\SchoolContext::class)->bind($this->schoolId);
+        $run = DB::table('smartschool_sync_runs')->where('school_id',$this->schoolId)->where('id', $this->runId)->first();
         if (! $run || $run->status !== 'waiting') return;
 
-        DB::table('smartschool_sync_runs')->where('id', $this->runId)
+        $claimed=DB::table('smartschool_sync_runs')->where('school_id',$this->schoolId)->where('id', $this->runId)
             ->where('status', 'waiting')->update([
                 'status' => 'running', 'started_at' => now(), 'updated_at' => now(),
             ]);
+        if (!$claimed) return;
 
         try {
             $parameters = ['--schoolid' => (int) $run->school_id];
@@ -43,7 +49,7 @@ class RunSmartschoolStudentSync implements ShouldQueue
             )->last();
             $hasSummary = (bool) $summary && str_contains($summary, 'Klaar.');
             $hasPartial = $hasSummary && preg_match('/\b(?:failed_classes|scancodes_conflicts)=[1-9][0-9]*/', $summary);
-            DB::table('smartschool_sync_runs')->where('id', $this->runId)->update([
+            DB::table('smartschool_sync_runs')->where('school_id',$this->schoolId)->where('id', $this->runId)->update([
                 'status' => $code === 0 ? ($hasPartial ? 'warning' : 'completed') : 'failed',
                 'summary' => mb_substr((string) ($summary ?: ($code === 0
                     ? 'Synchronisatie voltooid.' : 'Synchronisatie niet geslaagd; zie Laravel-log.')), 0, 1000),
@@ -58,7 +64,7 @@ class RunSmartschoolStudentSync implements ShouldQueue
 
     public function failed(?\Throwable $exception): void
     {
-        DB::table('smartschool_sync_runs')->where('id', $this->runId)->update([
+        DB::table('smartschool_sync_runs')->where('school_id',$this->schoolId)->where('id', $this->runId)->update([
             'status' => 'failed',
             'summary' => 'Technische fout. Controleer het Laravel-log.',
             'finished_at' => now(), 'updated_at' => now(),

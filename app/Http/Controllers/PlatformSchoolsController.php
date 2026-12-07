@@ -45,7 +45,9 @@ final class PlatformSchoolsController extends Controller
         ]);
         $modules=SchoolPortalSettings::MODULES;
         $selected=$settings?json_decode($settings->modules,true,512,JSON_THROW_ON_ERROR):[];
-        return response()->view('platform.school-edit',compact('record','settings','modules','selected'))->header('Cache-Control','private, no-store');
+        $sync=Schema::hasTable('school_sync_settings')?DB::table('school_sync_settings')->where('school_id',$school)->first():null;
+        $syncReady=Schema::hasTable('school_sync_settings');
+        return response()->view('platform.school-edit',compact('record','settings','modules','selected','sync','syncReady'))->header('Cache-Control','private, no-store');
     }
 
     public function update(Request $request,LibraryAccess $access,int $school)
@@ -62,10 +64,18 @@ final class PlatformSchoolsController extends Controller
             'oauth_client_id'=>'nullable|string|max:200','oauth_client_secret'=>'nullable|string|max:2000',
             'soap_accesscode'=>'nullable|string|max:2000',
             'soap_path'=>['nullable','string','max:200',fn($a,$v,$fail)=>SchoolPortalSettings::validSoapPath($v)?:$fail('Gebruik een Webservices-versie, bv. /Webservices/V3?wsdl.')],
+            'teacher_group'=>'nullable|string|max:200','administration_group'=>'nullable|string|max:200|different:teacher_group',
+            'min_teachers'=>'nullable|integer|between:1,100000','min_administration'=>'nullable|integer|between:1,100000','min_total'=>'nullable|integer|between:1,200000',
+            'student_class_codes'=>'nullable|string|max:30000','student_email_domain'=>['nullable','string','max:253',fn($a,$v,$fail)=>SchoolPortalSettings::validPortalHost($v)?:$fail('Ongeldig e-maildomein.')],
+            'service_accounts'=>'nullable|string|max:3000',
             'smartschool_sender'=>'nullable|string|max:120','modules'=>'nullable|array','modules.*'=>['string','distinct',Rule::in(array_keys(SchoolPortalSettings::MODULES))],
         ]);
         if ($validator->fails()) return back()->withErrors($validator)->withInput($request->except(['oauth_client_secret','soap_accesscode']));
         $data=$validator->validated();
+        if (!empty($data['teacher_group']) || !empty($data['administration_group']) || !empty($data['student_class_codes'])) {
+            if (!Schema::hasTable('school_sync_settings') || empty($data['teacher_group']) || empty($data['administration_group']) || !SchoolPortalSettings::splitIdentifiers($data['student_class_codes']??null) || empty($data['min_teachers']) || empty($data['min_administration']) || empty($data['min_total'])) return back()->withErrors(['teacher_group'=>'Vul beide groepen, de drie minimumaantallen en de gecontroleerde klascodes in.'])->withInput($request->except(['oauth_client_secret','soap_accesscode']));
+            foreach (SchoolPortalSettings::splitIdentifiers($data['student_class_codes']) as $code) if(mb_strlen($code)>200 || preg_match('/[\x00-\x1f\x7f]/',$code)) return back()->withErrors(['student_class_codes'=>'Een klascode is ongeldig.'])->withInput($request->except(['oauth_client_secret','soap_accesscode']));
+        }
         $mapped=SchoolContext::resolveHost($data['portal_host'],(string)config('portal_tenancy.hosts_json'));
         $currentHost=parse_url((string)config('app.url'),PHP_URL_HOST);
         if (($mapped!==null && $mapped!==$school) || strcasecmp((string)$currentHost,$data['portal_host'])===0) return back()->withErrors(['portal_host'=>'Deze hostnaam behoort tot een andere school.'])->withInput($request->except(['oauth_client_secret','soap_accesscode']));
@@ -84,6 +94,20 @@ final class PlatformSchoolsController extends Controller
             foreach(['oauth_client_secret','soap_accesscode'] as $field){
                 if (!empty($data[$field])) {$values[$field]=Crypt::encryptString($data[$field]);$changed[]=$field;}
                 elseif ($platformChanged || ($field==='oauth_client_secret' && $clientChanged)) {$values[$field]=null;$changed[]=$field;}
+            }
+            if (Schema::hasTable('school_sync_settings') && !empty($data['teacher_group']) && !empty($data['administration_group'])) {
+                $sync=array_intersect_key($data,array_flip(['teacher_group','administration_group','min_teachers','min_administration','min_total','student_class_codes','student_email_domain','service_accounts']));
+                $sync+=['student_email_domain'=>null,'service_accounts'=>''];
+                $sync['service_accounts']=$sync['service_accounts']??'';
+                $sync['student_class_codes']=implode("\n",SchoolPortalSettings::splitIdentifiers($sync['student_class_codes']));
+                $sync['updated_at']=now();
+                $syncOld=DB::table('school_sync_settings')->where('school_id',$school)->first();
+                if ($syncOld) DB::table('school_sync_settings')->where('school_id',$school)->update($sync);
+                else DB::table('school_sync_settings')->insert($sync+['school_id'=>$school,'created_at'=>now()]);
+                $changed[]='sync_settings';
+            } elseif ($platformChanged && Schema::hasTable('school_sync_settings')) {
+                DB::table('school_sync_settings')->where('school_id',$school)->delete();
+                $changed[]='sync_settings_cleared';
             }
             $values['external_messages_enabled']=false;
             $values['updated_by']=$actor;$values['updated_at']=now();

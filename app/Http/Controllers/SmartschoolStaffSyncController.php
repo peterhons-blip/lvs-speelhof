@@ -21,7 +21,7 @@ class SmartschoolStaffSyncController extends Controller
             && DB::table('groups')->where('groupname', 'administratie')->exists()
             && \App\Support\LegacyDatabaseSchema::hasColumn('users', 'smartschool_active');
         $runs = $ready ? DB::table('smartschool_staff_sync_runs')
-            ->where('school_id', 1)->orderByDesc('id')->limit(15)->get() : collect();
+            ->where('school_id', \App\Services\SchoolContext::id())->orderByDesc('id')->limit(15)->get() : collect();
         return view('beheer.staff-sync', compact('ready', 'runs'));
     }
 
@@ -37,22 +37,22 @@ class SmartschoolStaffSyncController extends Controller
             || ! \App\Support\LegacyDatabaseSchema::hasColumn('users', 'smartschool_active')) {
             return back()->withErrors(['sync' => 'Voer eerst de migratie voor personeelssynchronisatie uit.']);
         }
-        if (DB::table('smartschool_staff_sync_runs')->where('school_id', 1)
+        if (DB::table('smartschool_staff_sync_runs')->where('school_id', \App\Services\SchoolContext::id())
             ->whereIn('status', ['waiting', 'running'])->exists()) {
             return back()->withErrors(['sync' => 'Er loopt al een personeelssynchronisatie.']);
         }
 
         $id = DB::table('smartschool_staff_sync_runs')->insertGetId([
-            'school_id' => 1,
+            'school_id' => \App\Services\SchoolContext::id(),
             'requested_by' => $access->username($request),
             'status' => 'waiting',
             'apply_changes' => (int) ($data['apply_changes'] ?? 0),
             'created_at' => now(), 'updated_at' => now(),
         ]);
         try {
-            RunSmartschoolStaffSync::dispatch($id);
+            RunSmartschoolStaffSync::dispatch($id,\App\Services\SchoolContext::id());
         } catch (\Throwable $e) {
-            DB::table('smartschool_staff_sync_runs')->where('id', $id)->update([
+            DB::table('smartschool_staff_sync_runs')->where('school_id',\App\Services\SchoolContext::id())->where('id', $id)->update([
                 'status' => 'failed', 'summary' => 'Wachtrij niet beschikbaar.',
                 'finished_at' => now(), 'updated_at' => now(),
             ]);

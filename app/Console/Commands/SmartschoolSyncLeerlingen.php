@@ -24,7 +24,9 @@ class SmartschoolSyncLeerlingen extends Command
 
     public function handle(): int
     {
-        $schoolId = (int) ($this->option('schoolid') ?: 1);
+        $schoolId = (int) ($this->option('schoolid') ?? 1);
+        if (!\App\Services\SchoolContext::canRunSchool($schoolId)) { $this->error('School niet vrijgegeven voor synchronisatie.'); return self::FAILURE; }
+        app(\App\Services\SchoolContext::class)->bind($schoolId);
         $lock = \Illuminate\Support\Facades\Cache::lock('smartschool:sync-leerlingen:school:'.$schoolId, 3600);
         if (! $lock->get()) {
             $this->error('Sync reeds actief voor deze school. Probeer later opnieuw.');
@@ -40,7 +42,8 @@ class SmartschoolSyncLeerlingen extends Command
 
     private function runSync(): int
     {
-        $schoolId = (int) ($this->option('schoolid') ?: 1);
+        $schoolId = \App\Services\SchoolContext::id();
+        $sync=app(\App\Services\SchoolPortalSettings::class)->sync();
         $dryRun = $this->option('dry-run') === true;
         $limit = (int) ($this->option('limit') ?: 0);
         $onlyCode = trim((string) ($this->option('only-class') ?: ''));
@@ -71,8 +74,9 @@ class SmartschoolSyncLeerlingen extends Command
             return self::FAILURE;
         }
 
-        $wsdl = trim((string) $school->smartschool_wsdl);
-        $accesscode = trim((string) $school->smartschool_accesscode);
+        $soapConfiguration=app(\App\Services\SchoolPortalSettings::class)->syncSoap($school);
+        $wsdl = $soapConfiguration['wsdl'];
+        $accesscode = $soapConfiguration['accesscode'];
 
         if ($wsdl === '') {
             $this->error("School {$schoolId}: smartschool_wsdl ontbreekt in tabel scholen.");
@@ -100,6 +104,16 @@ class SmartschoolSyncLeerlingen extends Command
             return self::FAILURE;
         }
 
+        if ($sync['class_codes']) {
+            $official=[];
+            foreach ($smartschoolClasses as $row) {
+                if (!is_array($row) || !$this->toBool($row['isKlas']??$row['isClass']??null) || !$this->toBool($row['isOfficial']??$row['official']??null)) continue;
+                $code=$this->firstValue($row,['code','classCode','groupCode','smartschool_code','id']);
+                if ($code!==null && in_array($code,$sync['class_codes'],true)) $official[$code][]=$row;
+            }
+            foreach ($sync['class_codes'] as $code) if (count($official[$code]??[])!==1) { $this->error('Niet alle geconfigureerde klascodes werden eenduidig teruggevonden. Niets gewijzigd.'); return self::FAILURE; }
+            $smartschoolClasses=array_map(fn($code)=>$official[$code][0],$sync['class_codes']);
+        }
         $seenUsernames = [];
         $processed = 0;
         $created = 0;
@@ -251,7 +265,8 @@ class SmartschoolSyncLeerlingen extends Command
                     $identifiers[$column]=$value;
                 }
 
-                $email = strtolower($username) . '@atheneumsinttruiden.be';
+                $email = $sync['student_email_domain'] ? strtolower($username).'@'.$sync['student_email_domain'] : trim((string)($row['emailadres']??$row['email']??''));
+                if (!filter_var($email,FILTER_VALIDATE_EMAIL)) $email=null;
 
                 $seenUsernames[] = $username;
                 $processed++;
@@ -271,7 +286,9 @@ class SmartschoolSyncLeerlingen extends Command
                 $existing = Leerling::query()
                     ->where('schoolid', $schoolId)
                     ->where('gebruikersnaam', $username)
-                    ->first();
+                    ->limit(2)->get();
+                if ($existing->count()>1) { $failedClasses++; $this->warn('Dubbele lokale leerlingidentiteit; record overgeslagen.'); continue; }
+                $existing=$existing->first();
 
                 // Never assign one QR code to multiple student records (also across schools).
                 if ($scannableCode !== null) {
@@ -343,7 +360,7 @@ class SmartschoolSyncLeerlingen extends Command
                     $dirty = true;
                 }
 
-                if ((string) ($existing->{'e-mailadres'} ?? '') !== $email) {
+                if ($email!==null && (string) ($existing->{'e-mailadres'} ?? '') !== $email) {
                     $existing->{'e-mailadres'} = $email;
                     $dirty = true;
                 }

@@ -15,19 +15,24 @@ class RunSmartschoolStaffSync implements ShouldQueue
     public int $tries = 1;
     public int $timeout = 1800;
 
-    public function __construct(public int $runId)
+    public int $schoolId=1;
+
+    public function __construct(public int $runId,int $schoolId=1)
     {
+        $this->schoolId=$schoolId;
         $this->onConnection('smartschool_sync');
         $this->onQueue('smartschool-sync');
     }
 
     public function handle(): void
     {
-        $run = DB::table('smartschool_staff_sync_runs')->where('id', $this->runId)->first();
+        if (!\App\Services\SchoolContext::canRunSchool($this->schoolId)) throw new \RuntimeException('School niet vrijgegeven voor synchronisatie.');
+        app(\App\Services\SchoolContext::class)->bind($this->schoolId);
+        $run = DB::table('smartschool_staff_sync_runs')->where('school_id',$this->schoolId)->where('id', $this->runId)->first();
         if (! $run || $run->status !== 'waiting') return;
 
         $claimed = DB::table('smartschool_staff_sync_runs')
-            ->where('id', $this->runId)->where('status', 'waiting')
+            ->where('school_id',$this->schoolId)->where('id', $this->runId)->where('status', 'waiting')
             ->update(['status' => 'running', 'started_at' => now(), 'updated_at' => now()]);
         if (! $claimed) return;
 
@@ -39,7 +44,7 @@ class RunSmartschoolStaffSync implements ShouldQueue
             $lines = preg_split('/\R/', $output) ?: [];
             $counts = collect($lines)->first(fn ($line) => str_contains($line, 'Nieuw:'));
             $summary = $counts ?: ($code === 0 ? 'Preview uitgevoerd.' : 'Synchronisatie niet geslaagd; controleer Laravel-log.');
-            DB::table('smartschool_staff_sync_runs')->where('id', $this->runId)->update([
+            DB::table('smartschool_staff_sync_runs')->where('school_id',$this->schoolId)->where('id', $this->runId)->update([
                 'status' => $code === 0 ? 'completed' : 'failed',
                 'summary' => mb_substr($summary, 0, 800),
                 'finished_at' => now(), 'updated_at' => now(),
@@ -55,7 +60,7 @@ class RunSmartschoolStaffSync implements ShouldQueue
 
     public function failed(?\Throwable $exception): void
     {
-        DB::table('smartschool_staff_sync_runs')->where('id', $this->runId)->update([
+        DB::table('smartschool_staff_sync_runs')->where('school_id',$this->schoolId)->where('id', $this->runId)->update([
             'status' => 'failed',
             'summary' => 'Technische fout. Controleer het Laravel-log.',
             'finished_at' => now(), 'updated_at' => now(),

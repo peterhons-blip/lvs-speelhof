@@ -28,17 +28,18 @@ class ClassStaffLinks
 
     private function staff()
     {
+        $excluded=array_merge(app(SchoolPortalSettings::class)->sync()['service_accounts'],['']);
         return DB::table('users')->where('schoolid',\App\Services\SchoolContext::id())->where(fn($q)=>$q->whereNull('smartschool_active')->orWhere('smartschool_active',1))
             ->whereNotNull('smartschool_gebruikersnaam')->get()
-            ->reject(fn($u)=>in_array($this->normalize($u->smartschool_gebruikersnaam),['ict','lvs','bib','beleid',''],true))
+            ->reject(fn($u)=>in_array($this->normalize($u->smartschool_gebruikersnaam),$excluded,true))
             ->groupBy(fn($u)=>$this->normalize($u->smartschool_gebruikersnaam));
     }
 
     public function teacherPreview(): array
     {
         $school=School::findOrFail(\App\Services\SchoolContext::id());
-        if (!trim((string)$school->smartschool_wsdl)||!trim((string)$school->smartschool_accesscode)) throw new RuntimeException('Smartschool-configuratie ontbreekt.');
-        $soap=new SmartschoolSoap($school->smartschool_wsdl,$school->smartschool_accesscode);
+        $connection=app(SchoolPortalSettings::class)->syncSoap($school);
+        $soap=new SmartschoolSoap($connection['wsdl'],$connection['accesscode']);
         $relations=$soap->getSkoreRelations();
         $classes=$this->classes();
         $byName=$classes->groupBy(fn($c)=>$this->normalize($c->klasnaam));
@@ -98,8 +99,8 @@ class ClassStaffLinks
     public function groupTeacherPreview(): array
     {
         $school=School::findOrFail(\App\Services\SchoolContext::id());
-        if (!trim((string)$school->smartschool_wsdl)||!trim((string)$school->smartschool_accesscode)) throw new RuntimeException('Smartschool-configuratie ontbreekt.');
-        $soap=new SmartschoolSoap($school->smartschool_wsdl,$school->smartschool_accesscode);
+        $connection=app(SchoolPortalSettings::class)->syncSoap($school);
+        $soap=new SmartschoolSoap($connection['wsdl'],$connection['accesscode']);
         // Group names are also accepted by getAllAccountsExtended (as in staff sync).
         // Prefer a uniquely discovered code; tolerate differences in whitespace.
         try { $groups=$soap->getAllGroupsAndClasses(); } catch (\Throwable $e) { $groups=[]; }
@@ -108,6 +109,7 @@ class ClassStaffLinks
             $key=preg_replace('/\s+/u','',$this->normalize((string)$groupName));
             $byName[$key][]=(string)$code;
         }
+        $excluded=app(SchoolPortalSettings::class)->sync()['service_accounts'];
         $staff=$this->staff(); $rows=[]; $errors=[]; $covered=[]; $notes=[]; $accountCache=[];
         foreach($this->classes() as $class){
             $name='Lkr '.$class->klasnaam;
@@ -152,7 +154,7 @@ class ClassStaffLinks
                 foreach($accounts as $account){
                     if(!is_array($account)){$valid=false;break;}
                     $username=$this->normalize((string)($account['gebruikersnaam']??$account['username']??''));
-                    if(in_array($username,['ict','lvs','bib','beleid'],true)) continue;
+                    if(in_array($username,$excluded,true)) continue;
                     if(in_array((string)($account['basisrol']??''),['1','leerling','student'],true)||$username===''||!isset($staff[$username])||$staff[$username]->count()!==1){
                         $errors[]=$name.': onbekend of ongeldig personeelsaccount '.$username;
                         $valid=false;continue;
@@ -174,8 +176,8 @@ class ClassStaffLinks
     public function smartschoolMentorPreview(): array
     {
         $school=School::findOrFail(\App\Services\SchoolContext::id());
-        if (!trim((string)$school->smartschool_wsdl)||!trim((string)$school->smartschool_accesscode)) throw new RuntimeException('Smartschool-configuratie ontbreekt.');
-        $soap=new SmartschoolSoap($school->smartschool_wsdl,$school->smartschool_accesscode);
+        $connection=app(SchoolPortalSettings::class)->syncSoap($school);
+        $soap=new SmartschoolSoap($connection['wsdl'],$connection['accesscode']);
         $accounts=$soap->getClassTeachers();
         if (!array_is_list($accounts)||!$accounts) throw new RuntimeException('Geen geldige titularissenlijst ontvangen.');
         $classes=$this->classes();

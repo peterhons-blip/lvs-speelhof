@@ -93,6 +93,42 @@ final class SchoolPortalSettings
         return in_array($module,json_decode($this->row()->modules,true,512,JSON_THROW_ON_ERROR),true);
     }
 
+    /** Read the legacy school-1 endpoint from its school record for existing sync jobs. */
+    public function syncSoap(object $school): array
+    {
+        if ((int)$school->id!==SchoolContext::id()) throw new RuntimeException('Schoolcontext komt niet overeen.');
+        if (SchoolContext::id()!==1) return $this->soap();
+        $wsdl=trim((string)$school->smartschool_wsdl);
+        $accesscode=trim((string)$school->smartschool_accesscode);
+        if ($wsdl==='' || $accesscode==='') throw new RuntimeException('Smartschool-configuratie ontbreekt.');
+        return ['wsdl'=>$wsdl,'accesscode'=>$accesscode,'sender'=>config('services.smartschool.sender')];
+    }
+
+    public static function splitIdentifiers(?string $value): array
+    {
+        $parts=preg_split('/[\r\n,;]+/',(string)$value)?:[];
+        return array_values(array_unique(array_filter(array_map('trim',$parts),fn($v)=>$v!=='')));
+    }
+
+    public function sync(): array
+    {
+        if (SchoolContext::id()===1) return [
+            'groups'=>['Leerkrachten Atheneum Sint-Truiden'=>'leerkracht','Administratie Campus Speelhof'=>'administratie'],
+            'min_teachers'=>80,'min_administration'=>10,'min_total'=>100,'class_codes'=>[],
+            'student_email_domain'=>'atheneumsinttruiden.be','service_accounts'=>['ict','lvs','bib','beleid'],
+        ];
+        $row=DB::table('school_sync_settings')->where('school_id',SchoolContext::id())->first();
+        if (!$row || !$row->teacher_group || !$row->administration_group || $row->teacher_group===$row->administration_group) throw new RuntimeException('Personeelsgroepen zijn niet eenduidig geconfigureerd.');
+        $classes=self::splitIdentifiers($row->student_class_codes);
+        if (!$classes) throw new RuntimeException('Geen gecontroleerde lijst met leerlingklassen voor deze school.');
+        return [
+            'groups'=>[$row->teacher_group=>'leerkracht',$row->administration_group=>'administratie'],
+            'min_teachers'=>(int)$row->min_teachers,'min_administration'=>(int)$row->min_administration,'min_total'=>(int)$row->min_total,
+            'class_codes'=>$classes,'student_email_domain'=>$row->student_email_domain,
+            'service_accounts'=>array_map('mb_strtolower',self::splitIdentifiers($row->service_accounts)),
+        ];
+    }
+
     public function externalMessagesAllowed(): bool
     {
         if (SchoolContext::id()===1) return true; // Existing module-specific switches continue to apply.
