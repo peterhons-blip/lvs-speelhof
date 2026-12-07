@@ -33,3 +33,6 @@ Schoolkalender, rechtenaudit, meldingscategorieën, -soorten, opvolgregels en LV
 
 ## Eerste isolatietests
 `php artisan test --filter=SchoolDataIsolationTest` gebruikt uitsluitend een eigen SQLite-databank in het geheugen. Fictieve school-ID's 1 en 2 testen dubbele ISBN/barcodes, Eloquent-relaties, queryfilters, validatie, instellingen, geweigerde writes, onbekende hosts, de vrijgavegate en sessie-isolatie. De test is toegevoegd maar nog niet uitgevoerd. Dit is geen vervanging voor MariaDB-migratie- en integratietests van alle routes, exports, achtergrondtaken en koppelingen. Geen productie- of leerlinggegevens gebruiken.
+
+## Audit- en taakisolatie
+Nieuwe auditregistraties voor verzonden items en geplande taken bevatten het actieve school-ID. Historische rijen zonder aantoonbaar school-ID blijven NULL; alleen het bestaande portaal zonder tenancy toont de ongescopeerde oude historiek. Login/beheerslogs worden per school opgeslagen. Ruwe serverlogs, algemene back-ups en systeemprestaties zijn bij tenancy uitsluitend zichtbaar voor expliciete platformbeheerders. `monitor:scheduled --schoolid=1 <taak>` bindt expliciet schoolcontext; andere scholen blijven geblokkeerd. Geen migratie uitgevoerd.

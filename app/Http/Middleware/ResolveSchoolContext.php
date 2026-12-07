@@ -16,7 +16,7 @@ final class ResolveSchoolContext
         abort_if($school===null,404);
         app(SchoolContext::class)->bind($school);
         // Safety gate, not a feature flag that administrators can bypass.
-        abort_unless($school===1,503,'Dit schoolportaal is nog niet vrijgegeven.');
+        abort_unless(SchoolContext::canRunSchool($school),503,'Dit schoolportaal is nog niet vrijgegeven.');
         return $next($request);
     }
 }

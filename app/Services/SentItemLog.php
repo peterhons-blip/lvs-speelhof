@@ -18,7 +18,7 @@ class SentItemLog
     {
         try {
             if (! Schema::hasTable('portal_sent_items')) return;
-            DB::table('portal_sent_items')->insert([
+            SchoolAudit::insert('portal_sent_items',[
                 'channel' => mb_substr($channel, 0, 20),
                 'source' => mb_substr($source, 0, 100),
                 'sender' => $sender !== null ? mb_substr($sender, 0, 255) : null,

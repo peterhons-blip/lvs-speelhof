@@ -54,7 +54,7 @@ class CoAccountController extends Controller
         $canHistory=$access->has($request,'beheer.coaccounts.history.view');
         $history=[];
         if($canHistory && \Illuminate\Support\Facades\Schema::hasTable('portal_sent_items')){
-            $history=DB::table('portal_sent_items')->whereIn('source',['Co-account herstel '.$student->id,'Co-account beheer '.$student->id,'Co-account resetmail '.$student->id])->orderByDesc('id')->limit(30)->get(['created_at','coaccount','status','sender','subject','channel']);
+            $history=\App\Services\SchoolAudit::table('portal_sent_items')->whereIn('source',['Co-account herstel '.$student->id,'Co-account beheer '.$student->id,'Co-account resetmail '.$student->id])->orderByDesc('id')->limit(30)->get(['created_at','coaccount','status','sender','subject','channel']);
         }
         return response()->view('beheer.coaccounts.show',compact('student','accounts','error','adult','contactWarning','canSend','canHistory','history'))->header('Cache-Control','private, no-store');
     }
@@ -140,7 +140,7 @@ class CoAccountController extends Controller
                 if(config('mail.mailers.'.config('mail.default').'.transport')!=='smtp') return $redirect()->withErrors(['action'=>'Voor resetmails moet een echte SMTP-mailer ingesteld zijn. Reset niet uitgevoerd.']);
             }
             $source='Co-account beheer '.$student->id;
-            $id=DB::table('portal_sent_items')->insertGetId(['channel'=>'smartschool','source'=>$source,'sender'=>$access->username($request),'recipient'=>$student->gebruikersnaam,'recipient_type'=>'coaccount','subject'=>$action,'coaccount'=>$account,'status'=>'pending','created_at'=>now()]);
+            $id=\App\Services\SchoolAudit::insertGetId('portal_sent_items',['channel'=>'smartschool','source'=>$source,'sender'=>$access->username($request),'recipient'=>$student->gebruikersnaam,'recipient_type'=>'coaccount','subject'=>$action,'coaccount'=>$account,'status'=>'pending','created_at'=>now()]);
             $soap=app(SmartschoolSoap::class);
             $username=$student->gebruikersnaam;
             if($action==='create'){
@@ -166,7 +166,7 @@ class CoAccountController extends Controller
                 $soap->resetCoAccountPassword($username,$account,$password);
                 $resetConfirmed=true;
             }
-            DB::table('portal_sent_items')->where('id',$id)->update(['status'=>'sent']);
+            \App\Services\SchoolAudit::table('portal_sent_items')->where('id',$id)->update(['status'=>'sent']);
             if($resetConfirmed){
                 try {
                     [$fresh]=$this->readAccounts($student);
@@ -179,7 +179,7 @@ class CoAccountController extends Controller
                 return $redirect()->with('success','Wachtwoordreset bevestigd en nieuwe aanmeldgegevens per e-mail verstuurd.');
             }
         } catch(\Throwable){
-            if($id!==null) DB::table('portal_sent_items')->where('id',$id)->update(['status'=>'failed']);
+            if($id!==null) \App\Services\SchoolAudit::table('portal_sent_items')->where('id',$id)->update(['status'=>'failed']);
             return $redirect()->withErrors(['action'=>'Smartschool-wijziging niet volledig bevestigd. Er kunnen deelwijzigingen zijn uitgevoerd. Controleer Smartschool; niet blind opnieuw proberen.']);
         } finally { unset($password); $lock->release(); }
         return $redirect()->with('success',match($action){'create'=>'Co-account aangemaakt. Gebruik de officiële wachtwoordherstelfunctie voor toegang.','email'=>'E-mailadres bijgewerkt en gecontroleerd in Smartschool.','reset'=>'Wachtwoordreset door Smartschool bevestigd. Gebruik de officiële wachtwoordherstelfunctie voor toegang.'});
@@ -200,7 +200,7 @@ class CoAccountController extends Controller
             '{coaccount}'=>(string)$target['number'],
             '{wachtwoord}'=>$password,
         ]);
-        $id=DB::table('portal_sent_items')->insertGetId([
+        $id=\App\Services\SchoolAudit::insertGetId('portal_sent_items',[
             'channel'=>'email','source'=>'Co-account resetmail '.$student->id,'sender'=>$actor,
             'recipient'=>$target['email'],'recipient_type'=>'coaccount','subject'=>'Smartschool – nieuwe aanmeldgegevens',
             'coaccount'=>$target['number'],'status'=>'pending','created_at'=>now(),
@@ -213,10 +213,10 @@ class CoAccountController extends Controller
             });
             if($sent===null) throw new \RuntimeException('Delivery not confirmed');
         } catch(\Throwable){
-            DB::table('portal_sent_items')->where('id',$id)->update(['status'=>'failed']);
+            \App\Services\SchoolAudit::table('portal_sent_items')->where('id',$id)->update(['status'=>'failed']);
             throw new \RuntimeException('Reset mail not confirmed');
         } finally { unset($body,$password); }
-        DB::table('portal_sent_items')->where('id',$id)->update(['status'=>'sent']);
+        \App\Services\SchoolAudit::table('portal_sent_items')->where('id',$id)->update(['status'=>'sent']);
     }
 
     private function recoveryTemplate(string $kind='recovery'): array
@@ -300,14 +300,14 @@ class CoAccountController extends Controller
         try {
             $actor=$access->username($request);
             // Persist an attempt before external delivery, with no body or credentials.
-            $id=DB::table('portal_sent_items')->insertGetId(['channel'=>'email','source'=>$source,'sender'=>$actor,'recipient'=>$target['email'],'recipient_type'=>'coaccount','subject'=>$subject,'coaccount'=>$account,'status'=>'pending','created_at'=>now()]);
+            $id=\App\Services\SchoolAudit::insertGetId('portal_sent_items',['channel'=>'email','source'=>$source,'sender'=>$actor,'recipient'=>$target['email'],'recipient_type'=>'coaccount','subject'=>$subject,'coaccount'=>$account,'status'=>'pending','created_at'=>now()]);
             try {
                 \Illuminate\Support\Facades\Mail::raw($body,function($message)use($target,$subject,$cc){$message->to($target['email'])->subject($subject); if($cc) $message->cc('peter.hons@atheneumsinttruiden.be');});
             } catch(\Throwable) {
-                DB::table('portal_sent_items')->where('id',$id)->update(['status'=>'failed']);
+                \App\Services\SchoolAudit::table('portal_sent_items')->where('id',$id)->update(['status'=>'failed']);
                 return back()->withErrors(['recovery'=>'Verzending niet bevestigd. Controleer de verzendhistoriek voordat je opnieuw probeert.']);
             }
-            DB::table('portal_sent_items')->where('id',$id)->update(['status'=>'sent']);
+            \App\Services\SchoolAudit::table('portal_sent_items')->where('id',$id)->update(['status'=>'sent']);
             return back()->with('success','Herstelinstructies verstuurd.'.($cc?' CC naar ICT aangevraagd.':'').' Het wachtwoord is niet gewijzigd.');
         } finally { $lock->release(); }
     }

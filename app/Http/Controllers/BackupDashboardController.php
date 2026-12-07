@@ -10,7 +10,7 @@ class BackupDashboardController extends Controller
 {
     public function index(Request $request, LibraryAccess $access, WindowsOperationsStatus $operations)
     {
-        abort_unless($access->role($request) === 'ict_coordinator' && !$request->session()->has('portal_preview'), 403);
+        abort_unless($access->role($request) === 'ict_coordinator' && !$request->session()->has('portal_preview') && \App\Services\SchoolContext::mayViewPlatformOperations($access->staffId($request)??0), 403);
         $backup = $operations->backup();
         $history = $operations->backupHistory();
         $successful = count(array_filter($history, fn($row) => $row['local'] === 'ok' && $row['external'] === 'ok'));

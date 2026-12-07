@@ -12,7 +12,7 @@ class SystemPerformanceController extends Controller
 {
     public function index(Request $request, LibraryAccess $access, PerformanceLogReader $reader, DatabaseIndexAudit $audit)
     {
-        abort_unless($access->role($request) === 'ict_coordinator' && !$request->session()->has('portal_preview'), 403);
+        abort_unless($access->role($request) === 'ict_coordinator' && !$request->session()->has('portal_preview') && \App\Services\SchoolContext::mayViewPlatformOperations($access->staffId($request)??0), 403);
         $rows = $reader->read(storage_path('logs/laravel.log'));
         // Support the standard daily Laravel log channel as well.
         $daily = storage_path('logs/laravel-'.now()->format('Y-m-d').'.log');

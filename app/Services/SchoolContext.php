@@ -53,6 +53,18 @@ final class SchoolContext
         return DB::table('school_portal_role_permissions')->where('school_id',self::id());
     }
 
+    public static function canRunSchool(int $school): bool
+    {
+        // Release gate applies to both web and command entry points.
+        return $school===1;
+    }
+
+    public static function mayViewPlatformOperations(int $staffId): bool
+    {
+        if (self::id()!==1 || $staffId<1) return false;
+        return !config('portal_tenancy.enabled') || self::mayManagePlatform($staffId);
+    }
+
     public static function mayManagePlatform(int $staffId): bool
     {
         if (self::id()!==1 || $staffId<1) return false;

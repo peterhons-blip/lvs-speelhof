@@ -43,7 +43,7 @@ class ScheduledTasksController extends Controller
 
         $taskMonitoringEnabled = Schema::hasTable('scheduled_task_runs');
         $taskHistory = $taskMonitoringEnabled
-            ? DB::table('scheduled_task_runs')->orderByDesc('id')->limit(50)->get()
+            ? \App\Services\SchoolAudit::table('scheduled_task_runs')->orderByDesc('id')->limit(50)->get()
             : collect();
         $lastTaskRuns = $taskHistory->unique('task_key')->keyBy('task_key');
 
@@ -55,6 +55,8 @@ class ScheduledTasksController extends Controller
     {
         $access->requirePermission($request, 'beheer.scheduled_tasks.view');
         abort_unless(array_key_exists($task, self::LOG_FILES), 404);
+        // Old raw files may include mixed-school records. New tenants only see scoped run summaries.
+        abort_unless(\App\Services\SchoolContext::mayViewPlatformOperations($access->staffId($request)??0),403);
         $path = storage_path('logs/'.self::LOG_FILES[$task]);
         if (! is_file($path) || ! is_readable($path)) {
             return response('Nog geen leesbaar logbestand beschikbaar voor deze taak.', 200)

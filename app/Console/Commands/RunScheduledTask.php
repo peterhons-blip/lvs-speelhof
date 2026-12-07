@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Schema;
 
 class RunScheduledTask extends Command
 {
-    protected $signature = 'monitor:scheduled {task : Configured scheduled task key}';
+    protected $signature = 'monitor:scheduled {task : Configured scheduled task key} {--schoolid=1 : School ID}';
     protected $description = 'Execute a registered nightly task and persist its real status';
 
     private const TASKS = [
@@ -25,6 +25,12 @@ class RunScheduledTask extends Command
 
     public function handle(): int
     {
+        $schoolId=(int)$this->option('schoolid');
+        if (!\App\Services\SchoolContext::canRunSchool($schoolId)) {
+            $this->error('Deze school is nog niet vrijgegeven voor geplande taken.');
+            return self::FAILURE;
+        }
+        app(\App\Services\SchoolContext::class)->bind($schoolId);
         $key = (string) $this->argument('task');
         if (! array_key_exists($key, self::TASKS)) {
             $this->error('Onbekende geplande taak.');
@@ -49,7 +55,7 @@ class RunScheduledTask extends Command
             }
         }
 
-        $runId = DB::table('scheduled_task_runs')->insertGetId([
+        $runId = \App\Services\SchoolAudit::insertGetId('scheduled_task_runs',[
             'task_key' => $key, 'status' => 'running', 'started_at' => now(),
             'created_at' => now(), 'updated_at' => now(),
         ]);
@@ -64,14 +70,14 @@ class RunScheduledTask extends Command
             $warning = $this->hasWarning($key, $output);
             $status = $code === 0 ? ($warning ? 'warning' : 'completed') : 'failed';
 
-            DB::table('scheduled_task_runs')->where('id', $runId)->update([
+            \App\Services\SchoolAudit::table('scheduled_task_runs')->where('id', $runId)->update([
                 'status' => $status,
                 'summary' => $summary,
                 'finished_at' => now(), 'updated_at' => now(),
             ]);
             return $code === 0 ? self::SUCCESS : self::FAILURE;
         } catch (\Throwable $e) {
-            DB::table('scheduled_task_runs')->where('id', $runId)->update([
+            \App\Services\SchoolAudit::table('scheduled_task_runs')->where('id', $runId)->update([
                 'status' => 'failed', 'summary' => 'Technische fout; raadpleeg het Laravel-log.',
                 'finished_at' => now(), 'updated_at' => now(),
             ]);

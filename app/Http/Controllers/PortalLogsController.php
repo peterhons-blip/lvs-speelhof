@@ -35,7 +35,7 @@ class PortalLogsController extends Controller
     {
         if (!self::canOpen($request, $access)) return [];
         return array_filter(self::SECTIONS, fn($key) =>
-            $access->has($request, self::SECTION_PERMISSIONS[$key]), ARRAY_FILTER_USE_KEY);
+            $access->has($request, self::SECTION_PERMISSIONS[$key]) && ($key!=='systeemfouten' || \App\Services\SchoolContext::mayViewPlatformOperations($access->staffId($request)??0)), ARRAY_FILTER_USE_KEY);
     }
 
     private function authorizeLogs(Request $request, LibraryAccess $access): void
@@ -88,7 +88,7 @@ class PortalLogsController extends Controller
         foreach ($sources as [$table,$date,$filter,$value]) {
             if (!Schema::hasTable($table)) continue;
             $available++;
-            $query=in_array($table,\App\Services\SchoolData::LIBRARY_TABLES,true)?\App\Services\SchoolData::table($table):DB::table($table);
+            $query=in_array($table,['portal_sent_items','scheduled_task_runs'],true)?\App\Services\SchoolAudit::table($table):(in_array($table,\App\Services\SchoolData::LIBRARY_TABLES,true)?\App\Services\SchoolData::table($table):DB::table($table));
             if ($filter!==null) $query->where($filter,$value);
             $summary=(clone $query)->selectRaw("COUNT(*) as total, MAX($date) as latest")->first();
             $count+=(int)$summary->total;
@@ -119,6 +119,7 @@ class PortalLogsController extends Controller
         $this->authorizeLogs($request,$access);
         abort_unless(isset(self::SECTIONS[$section]),404);
         $access->requirePermission($request, self::SECTION_PERMISSIONS[$section]);
+        abort_if($section==='systeemfouten' && !\App\Services\SchoolContext::mayViewPlatformOperations($access->staffId($request)??0),403);
         $title=self::SECTIONS[$section];
         $headers=[]; $rows=[]; $note=''; $pagination=null;
         if (in_array($section,['aanmeldingen','beheer'],true)) {
@@ -129,7 +130,7 @@ class PortalLogsController extends Controller
             $headers=['Tijdstip','Module','Afzender','Ontvanger','Onderwerp','Status'];
             $note='Bestaande centrale verzendhistoriek. Aangeboden betekent niet gelezen of gegarandeerd bezorgd.';
             if (Schema::hasTable('portal_sent_items')) {
-                $pagination=DB::table('portal_sent_items')->where('channel',$section)->orderByDesc('id')->paginate(50,['created_at','source','sender','recipient','subject','status'])->withQueryString();
+                $pagination=\App\Services\SchoolAudit::table('portal_sent_items')->where('channel',$section)->orderByDesc('id')->paginate(50,['created_at','source','sender','recipient','subject','status'])->withQueryString();
                 foreach ($pagination as $item) $rows[]=[$item->created_at,$item->source,$item->sender,$item->recipient,$item->subject,$item->status==='sent'?'Aangeboden':'Mislukt'];
             }
         } elseif ($section==='synchronisaties') {
@@ -144,7 +145,7 @@ class PortalLogsController extends Controller
             foreach ($types as $task=>[$label,$table]) {
                 $history=[];
                 if ($scheduledAvailable) {
-                    foreach (DB::table('scheduled_task_runs')->where('task_key',$task)->orderByDesc('started_at')->orderByDesc('id')->limit(100)->get(['started_at','status','finished_at']) as $item) {
+                    foreach (\App\Services\SchoolAudit::table('scheduled_task_runs')->where('task_key',$task)->orderByDesc('started_at')->orderByDesc('id')->limit(100)->get(['started_at','status','finished_at']) as $item) {
                         $history[]=[$item->started_at,$label,'Geplande taak',$statusLabels[$item->status]??$item->status,$item->finished_at];
                     }
                 }
@@ -164,7 +165,7 @@ class PortalLogsController extends Controller
         } elseif ($section==='taken') {
             $headers=['Gestart','Taak','Status','Afgerond'];
             if (Schema::hasTable('scheduled_task_runs')) {
-                $pagination=DB::table('scheduled_task_runs')->orderByDesc('id')->paginate(50,['started_at','task_key','status','finished_at'])->withQueryString();
+                $pagination=\App\Services\SchoolAudit::table('scheduled_task_runs')->orderByDesc('id')->paginate(50,['started_at','task_key','status','finished_at'])->withQueryString();
                 foreach($pagination as $item) $rows[]=[$item->started_at,$item->task_key,$item->status,$item->finished_at];
             }
             $note='Bestaande uitvoeringshistoriek. Gedetailleerde taaklogs blijven onder Beheer.';

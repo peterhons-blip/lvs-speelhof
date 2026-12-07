@@ -36,7 +36,7 @@ class ManagementDashboardController extends Controller
         $sections = array_values(array_filter($sections,
             fn ($section) => $access->has($request, $section['permission'])));
 
-        if ($access->role($request) === 'ict_coordinator' && !$request->session()->has('portal_preview')) {
+        if ($access->role($request) === 'ict_coordinator' && !$request->session()->has('portal_preview') && \App\Services\SchoolContext::mayViewPlatformOperations($access->staffId($request)??0)) {
             $sections[] = ['route'=>'beheer.performance.index','title'=>'Systeemprestaties','description'=>'Responstijden, SQL-belasting en databankindexen analyseren.','icon'=>'activity'];
             if (\Illuminate\Support\Facades\Route::has('beheer.backups.index')) {
                 $sections[] = ['route'=>'beheer.backups.index','title'=>'Back-ups','description'=>'Lokale en externe databankback-ups, status en historiek.','icon'=>'shield-check'];
@@ -45,6 +45,10 @@ class ManagementDashboardController extends Controller
 
         if ($access->role($request) === 'ict_coordinator' && !$request->session()->has('portal_preview') && \Illuminate\Support\Facades\Route::has('logs.index')) {
             $sections = array_values(array_filter($sections, fn($section) => $section['route'] !== 'beheer.sent-items.index'));
+        }
+
+        if (!$request->session()->has('portal_preview') && $access->role($request)==='ict_coordinator' && \App\Services\SchoolContext::mayManagePlatform($access->staffId($request)??0)) {
+            $sections[]=['route'=>'platform.schools.index','title'=>'Platformbeheer · Scholen','description'=>'Schoolconfiguratie, modules en koppelingen voorbereiden.','icon'=>'settings'];
         }
 
         $stats = [];
@@ -74,7 +78,7 @@ class ManagementDashboardController extends Controller
                 'staff_sync' => 'Personeelssynchronisatie',
                 'library_reminders' => 'Bibliotheekherinneringen',
             ];
-            $recentTasks = DB::table('scheduled_task_runs')->orderByDesc('id')->limit(50)->get()
+            $recentTasks = \App\Services\SchoolAudit::table('scheduled_task_runs')->orderByDesc('id')->limit(50)->get()
                 ->unique('task_key')->take(5)
                 ->map(function ($run) use ($titles) {
                     $run->title = $titles[$run->task_key] ?? $run->task_key;

@@ -25,7 +25,7 @@ class SentItemsController extends Controller
         $items = null;
         $totals = collect();
         if ($hasHistory) {
-            $query = DB::table('portal_sent_items');
+            $query = \App\Services\SchoolAudit::table('portal_sent_items');
 
             if (! empty($data['channel'])) $query->where('channel', $data['channel']);
             if (! empty($data['status'])) $query->where('status', $data['status']);
