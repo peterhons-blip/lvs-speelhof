@@ -68,6 +68,35 @@ class SubjectGroupsController extends Controller
         return redirect()->route('beheer.subject-groups.index',['group'=>$name])->with('success','Groep opgeslagen. EMA gebruikt de personeelsindeling bij nieuwe indieningen.');
     }
 
+    public function assignResponsibleRoles(Request $request)
+    {
+        $actor=$this->actor($request);
+        $data=$request->validate([
+            'version'=>'required|string|size:64',
+            'role_staff'=>'nullable|array:adjunct,tac,pedagogisch',
+            'role_staff.*'=>'nullable|integer|min:1',
+        ]);
+        $selected=array_filter($data['role_staff']??[],fn($id)=>$id!==null && $id!=='');
+        if (!$selected) throw ValidationException::withMessages(['role_staff'=>'Selecteer minstens één verantwoordelijke.']);
+        $changed=0;
+        SchoolSubjectGroups::change(self::SCHOOL,$actor,$data['version'],function($current)use($selected,&$changed){
+            $changed=0;
+            $staff=SchoolSubjectGroups::staff(self::SCHOOL);
+            foreach ($selected as $id) {
+                if (!$staff->has((int)$id) || !SchoolSubjectGroups::active($staff->get((int)$id))) throw ValidationException::withMessages(['role_staff'=>'Kies een actief personeelslid voor elke functie.']);
+            }
+            foreach ($current as &$group) {
+                $role=$group['responsible_role']??'';
+                if (($group['kind']??'vakgroep')!=='vakgroep' || !empty($group['responsible_id']) || !isset($selected[$role])) continue;
+                $group['responsible_id']=(int)$selected[$role];
+                $changed++;
+            }
+            unset($group);
+            return $current;
+        });
+        return redirect()->route('beheer.subject-groups.index')->with('success',$changed.' vakgroepverantwoordelijken toegewezen. Bestaande toewijzingen blijven behouden.');
+    }
+
     public function destroy(Request $request)
     {
         $actor=$this->actor($request);

@@ -38,7 +38,7 @@ class EmaSettingsController extends Controller
         DB::transaction(function()use($actor,$change){
             DB::table('ema_settings')->insertOrIgnore(['school_id'=>EmaWorkflow::SCHOOL,'configuration'=>EmaWorkflow::encode(EmaWorkflow::defaults()),'created_at'=>now(),'updated_at'=>now()]);
             $row=DB::table('ema_settings')->where('school_id',EmaWorkflow::SCHOOL)->lockForUpdate()->first();
-            $config=array_replace(EmaWorkflow::defaults(),EmaWorkflow::decode($row->configuration));
+            $config=EmaWorkflow::mergeSettings(EmaWorkflow::decode($row->configuration));
             $config['groups']=SchoolSubjectGroups::groups(EmaWorkflow::SCHOOL,$config['groups'],true);
             $config=$change($config);
             if (SchoolSubjectGroups::installed()) unset($config['groups']);
@@ -48,7 +48,7 @@ class EmaSettingsController extends Controller
 
     private function fingerprint(array $config): string
     {
-        return hash('sha256',EmaWorkflow::encode(array_intersect_key($config,array_flip(['steps','groups','approval_rules','recipient_rules','enabled']))));
+        return hash('sha256',EmaWorkflow::encode(array_intersect_key($config,array_flip(['steps','groups','approval_rules','recipient_rules','enabled','approval_rules_configured']))));
     }
 
     public function index(Request $request)
@@ -67,6 +67,24 @@ class EmaSettingsController extends Controller
             $data['groupStaff']=SchoolSubjectGroups::installed()?SchoolSubjectGroups::staff(EmaWorkflow::SCHOOL):collect();
         } elseif (in_array($tab,['approvals','recipients'],true)) {
             $data=array_merge($data,$this->ema->choices($actor));
+            if ($tab==='approvals') {
+                $groupStaff=SchoolSubjectGroups::installed()?SchoolSubjectGroups::staff(EmaWorkflow::SCHOOL):collect();
+                $rights=[];
+                $data['groupReviewStatus']=[];
+                foreach ($settings['groups'] as $name=>$group) {
+                    if (($group['kind']??'vakgroep')!=='vakgroep') continue;
+                    $id=(int)($group['responsible_id']??0);
+                    $person=$groupStaff->get($id);
+                    if (!$id) $status='Nog toe te wijzen';
+                    elseif (!$person || !SchoolSubjectGroups::active($person)) $status='Account niet actief';
+                    elseif (!$data['staff']->has($id)) $status='Geen actieve portaaltoegang';
+                    else {
+                        if (!array_key_exists($id,$rights)) $rights[$id]=$this->ema->staffCan($data['staff']->get($id),'ema.view') && $this->ema->staffCan($data['staff']->get($id),'ema.approve');
+                        $status=$rights[$id]?'Klaar voor beoordeling':'EMA-rechten ontbreken';
+                    }
+                    $data['groupReviewStatus'][$name]=['person'=>$person?EmaWorkflow::name($person):'—','role'=>SchoolSubjectGroups::RESPONSIBLE_ROLES[$group['responsible_role']??'']??'—','status'=>$status];
+                }
+            }
         }
         return response()->view('ema.settings',$data)->header('Cache-Control','private, no-store');
     }
@@ -155,6 +173,7 @@ class EmaSettingsController extends Controller
                     break;
                 case 'approvals':
                     $config['approval_rules']=$this->rules($data['approval_rules']??[],'approval_rules',$config['steps'],$config['groups']);
+                    $config['approval_rules_configured']=true;
                     break;
                 case 'recipients':
                     $config['recipient_rules']=$this->rules($data['recipient_rules']??[],'recipient_rules',$config['steps'],$config['groups']);

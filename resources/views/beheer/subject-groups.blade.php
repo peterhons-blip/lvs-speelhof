@@ -28,6 +28,29 @@ $pendingCount=array_sum(array_map(fn($g)=>count($g['pending']??[]),$groups));
 <div class="ema-kpi"><strong>{{ $pendingCount }}</strong><span>Importvermeldingen te controleren</span></div>
 </div>
 <section class="library-form-card ema-card">
+<h2>Verantwoordelijken per functie</h2>
+<p class="ema-help">Wijs in één keer de adjunct-directeur, TAC en pedagogisch coördinator toe aan de vakgroepen met die functiekleur uit het overzicht. Alleen nog niet toegewezen vakgroepen worden ingevuld; bestaande keuzes blijven behouden.</p>
+<form method="post" action="{{ route('beheer.subject-groups.responsibles') }}" style="margin-top:14px!important">
+@csrf
+<input type="hidden" name="version" value="{{ $version }}">
+<div class="ema-responsible-grid">
+@foreach(\App\Services\SchoolSubjectGroups::RESPONSIBLE_ROLES as $role=>$label)
+@php
+$roleGroups=array_filter($groups,fn($group)=>($group['kind']??'vakgroep')==='vakgroep' && ($group['responsible_role']??'')===$role);
+$missing=count(array_filter($roleGroups,fn($group)=>empty($group['responsible_id'])));
+@endphp
+<div class="ema-field"><label for="role-staff-{{ $role }}">{{ $label }}</label><select id="role-staff-{{ $role }}" name="role_staff[{{ $role }}]" @disabled(!$missing)>
+<option value="">Niet wijzigen</option>
+@foreach($activeStaff as $person)
+<option value="{{ $person->id }}" @selected((int)old('role_staff.'.$role,0)===(int)$person->id)>{{ \App\Services\EmaWorkflow::name($person) }}{{ !$person->allowed_login?' (portaal nog niet actief)':'' }}</option>
+@endforeach
+</select><p class="ema-help">{{ $missing }} van {{ count($roleGroups) }} vakgroepen nog toe te wijzen</p></div>
+@endforeach
+</div>
+<div class="ema-actions" style="margin-top:14px"><button class="library-button library-button-primary">Ontbrekende verantwoordelijken invullen</button></div>
+</form>
+</section>
+<section class="library-form-card ema-card">
 <h2>Excel-overzicht importeren</h2>
 <p class="ema-help">Gebruik het originele Excel-bestand Samenstelling Vakwerkgroep. Je krijgt eerst een controleoverzicht. De import voegt lidmaatschappen toe, verwijdert niets en wijzigt geen eerder ingestelde verantwoordelijken.</p>
 <form method="post" enctype="multipart/form-data" action="{{ route('beheer.subject-groups.import.preview') }}" class="ema-actions" style="margin-top:12px!important">

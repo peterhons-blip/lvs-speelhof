@@ -59,6 +59,20 @@ final class EmaWorkflowTest extends TestCase
         self::assertStringContainsString('{vervoerlink}',$config['templates']['transport']['body']);
     }
 
+    public function test_standard_group_approval_rules_and_legacy_defaults(): void
+    {
+        $defaults=EmaWorkflow::defaults();
+        self::assertSame('group_responsible',$defaults['approval_rules'][0]['target']);
+        self::assertSame('directie',$defaults['approval_rules'][1]['value']);
+        $legacy=['approval_rules'=>[$defaults['approval_rules'][1]]];
+        self::assertSame($defaults['approval_rules'],EmaWorkflow::mergeSettings($legacy)['approval_rules']);
+        $legacy['approval_rules_configured']=true;
+        self::assertSame($legacy['approval_rules'],EmaWorkflow::mergeSettings($legacy)['approval_rules']);
+        $custom=['approval_rules'=>[['step'=>1,'target'=>'user','value'=>'5']]];
+        self::assertSame($custom['approval_rules'],EmaWorkflow::mergeSettings($custom)['approval_rules']);
+        self::assertSame([],EmaWorkflow::mergeSettings(['approval_rules'=>[]])['approval_rules']);
+    }
+
     public function test_group_choice_uses_staff_membership_not_subjects(): void
     {
         $groups=[

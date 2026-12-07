@@ -31,6 +31,33 @@ final class EmaWorkflow
         return json_encode($value,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
     }
 
+    /** Standard school flow: group lead first, director second. */
+    public static function standardApprovalRules(): array
+    {
+        $base=['ema_category'=>'','subject'=>'','group'=>'','class_id'=>0,'transport'=>''];
+        return [
+            $base+['step'=>1,'target'=>'group_responsible','value'=>''],
+            $base+['step'=>2,'target'=>'role','value'=>'directie'],
+        ];
+    }
+
+    /** Only extend the original, untouched two-step configuration. */
+    public static function mergeSettings(array $stored): array
+    {
+        $config=array_replace(self::defaults(),$stored);
+        $rules=$stored['approval_rules']??null;
+        $steps=$config['steps'];
+        if (!empty($stored['approval_rules_configured']) || !is_array($rules) || count($rules)!==1 || count($steps)!==2) return $config;
+        $rule=array_values($rules)[0];
+        if ((int)($rule['step']??0)===2 && ($rule['target']??'')==='role' && ($rule['value']??'')==='directie'
+            && self::specificity($rule)===0
+            && preg_match('/vakgroep|pedagog|tac/i',(string)($steps[0]['name']??''))
+            && preg_match('/directie/i',(string)($steps[1]['name']??''))) {
+            $config['approval_rules']=self::standardApprovalRules();
+        }
+        return $config;
+    }
+
     public static function defaults(): array
     {
         $templates=[];
@@ -43,7 +70,8 @@ final class EmaWorkflow
         return [
             'enabled'=>false,
             'steps'=>[['name'=>'Vakgroep / pedagogische goedkeuring','mode'=>'any'],['name'=>'Directie','mode'=>'any']],
-            'approval_rules'=>[['step'=>2,'subject'=>'','group'=>'','class_id'=>0,'transport'=>'','target'=>'role','value'=>'directie']],
+            'approval_rules'=>self::standardApprovalRules(),
+            'approval_rules_configured'=>false,
             'recipient_rules'=>[
                 ['event'=>'approved','subject'=>'','group'=>'','class_id'=>0,'transport'=>'','target'=>'role','value'=>'secretariaat'],
                 ['event'=>'approved','subject'=>'','group'=>'','class_id'=>0,'transport'=>'','target'=>'team','value'=>''],
@@ -61,7 +89,7 @@ final class EmaWorkflow
     public function settings(): array
     {
         $raw=DB::table('ema_settings')->where('school_id',self::SCHOOL)->value('configuration');
-        $config=$raw ? array_replace(self::defaults(),self::decode($raw)) : self::defaults();
+        $config=self::mergeSettings(self::decode($raw));
         $config['groups']=SchoolSubjectGroups::groups(self::SCHOOL,$config['groups']);
         return $config;
     }
@@ -167,7 +195,12 @@ final class EmaWorkflow
                 $matched=[];
                 foreach ($rules as $rule) if (self::specificity($rule)===$specificity) $matched=array_merge($matched,$this->resolve($rule,$row,$details,$staff,$settings['groups']??[]));
                 $matched=array_values(array_filter(array_diff(array_unique($matched),[(int)$row->applicant_id]),fn($id)=>$this->staffCan($staff->get($id),'ema.view') && $this->staffCan($staff->get($id),'ema.approve')));
-                if (!$matched) throw ValidationException::withMessages(['workflow'=>'Geen actieve, onafhankelijke beoordelaar met EMA-rechten voor stap '.$number.' ('.$step['name'].').']);
+                if (!$matched) {
+                    $usesGroup=false;
+                    foreach ($rules as $rule) if (self::specificity($rule)===$specificity && $rule['target']==='group_responsible') {$usesGroup=true;break;}
+                    $hint=$usesGroup?' Controleer de vakgroep van de aanvrager en de verantwoordelijke in Vakgroepenbeheer (ook EMA-inzage, beoordelingsrecht en geen zelfgoedkeuring).':'';
+                    throw ValidationException::withMessages(['workflow'=>'Geen actieve, onafhankelijke beoordelaar met EMA-rechten voor stap '.$number.' ('.$step['name'].').'.$hint]);
+                }
                 $ids=array_merge($ids,$matched);
             }
             $result[$number]=array_map(fn($id)=>['id'=>$id,'name'=>self::name($staff->get($id))],array_values(array_unique($ids)));
