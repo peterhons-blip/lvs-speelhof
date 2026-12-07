@@ -8,6 +8,24 @@
 ]])
 @endsection
 @section('content')
+<style>
+.portal-users-page .staff-compact-table { min-width: 1030px; }
+.portal-users-page .staff-compact-table th,
+.portal-users-page .staff-compact-table td { padding: 10px 8px; vertical-align: middle; }
+.portal-users-page .staff-compact-table th:nth-child(2) { min-width: 135px; }
+.portal-users-page .staff-compact-table th:nth-child(3) { min-width: 155px; }
+.portal-users-page .staff-compact-table th:nth-child(5) { min-width: 165px; }
+.portal-users-page .staff-compact-table th:nth-child(6) { min-width: 230px; }
+.portal-users-page .staff-compact-table th:nth-child(7) { min-width: 195px; }
+.portal-users-page .staff-compact-table .portal-user-role-form,
+.portal-users-page .staff-compact-table .portal-login-toggle-form { display:flex; flex-direction:row; align-items:center; flex-wrap:nowrap; gap:6px; margin:0; }
+.portal-users-page .staff-compact-table .portal-user-role-form select { flex:1 1 140px; width:140px; min-width:0; height:34px; min-height:34px; padding:4px 8px; font-size:13px; margin:0; }
+.portal-users-page .staff-compact-table .library-button { flex:0 0 auto; width:auto; min-width:0; min-height:34px; padding:6px 10px; white-space:nowrap; font-size:12px; line-height:1.2; margin:0; }
+.portal-users-page .staff-compact-table .portal-login-status { white-space:nowrap; font-size:11px; }
+.portal-users-page .staff-function-labels { display:flex; flex-direction:column; gap:2px; font-size:13px; line-height:1.35; }
+.portal-users-page .staff-function-empty { color:#64748b; }
+.portal-users-page .staff-function-edit { display:inline-block; margin-top:3px; font-size:12px; font-weight:600; color:inherit; text-decoration:underline; text-underline-offset:2px; }
+</style>
 <main class="library-page portal-users-page">
     <div class="library-page-head">
         <div>
@@ -71,7 +89,7 @@
         </form>
         <div data-management-results>
         <div class="library-table-wrap">
-            <table class="library-table">
+            <table class="library-table staff-compact-table">
                 <thead><tr><th><input type="checkbox" data-select-all aria-label="Selecteer alle personen op deze pagina"></th><th><a href="{{ route('beheer.users.index', array_merge(request()->except(['sort', 'richting', 'page']), ['sort' => 'medewerker', 'richting' => request('sort', 'groep') === 'medewerker' && request('richting', 'asc') === 'asc' ? 'desc' : 'asc'])) }}" class="portal-column-sort" @if(request('sort', 'groep') === 'medewerker') aria-label="Medewerker, gesorteerd {{ request('richting', 'asc') === 'desc' ? 'aflopend' : 'oplopend' }}; klik om om te keren" @endif>Medewerker <span aria-hidden="true">{{ request('sort', 'groep') === 'medewerker' ? (request('richting', 'asc') === 'desc' ? '▼' : '▲') : '↕' }}</span></a></th><th><a href="{{ route('beheer.users.index', array_merge(request()->except(['sort', 'richting', 'page']), ['sort' => 'account', 'richting' => request('sort', 'groep') === 'account' && request('richting', 'asc') === 'asc' ? 'desc' : 'asc'])) }}" class="portal-column-sort" @if(request('sort', 'groep') === 'account') aria-label="Smartschool-account, gesorteerd {{ request('richting', 'asc') === 'desc' ? 'aflopend' : 'oplopend' }}; klik om om te keren" @endif>Smartschool-account <span aria-hidden="true">{{ request('sort', 'groep') === 'account' ? (request('richting', 'asc') === 'desc' ? '▼' : '▲') : '↕' }}</span></a></th><th><a href="{{ route('beheer.users.index', array_merge(request()->except(['sort', 'richting', 'page']), ['sort' => 'groep', 'richting' => request('sort', 'groep') === 'groep' && request('richting', 'asc') === 'asc' ? 'desc' : 'asc'])) }}" class="portal-column-sort" @if(request('sort', 'groep') === 'groep') aria-label="Huidige groep, gesorteerd {{ request('richting', 'asc') === 'desc' ? 'aflopend' : 'oplopend' }}; klik om om te keren" @endif>Huidige groep <span aria-hidden="true">{{ request('sort', 'groep') === 'groep' ? (request('richting', 'asc') === 'desc' ? '▼' : '▲') : '↕' }}</span></a></th><th>Functies</th><th>Nieuwe rol</th><th><a href="{{ route('beheer.users.index', array_merge(request()->except(['sort', 'richting', 'page']), ['sort' => 'aanmelden', 'richting' => request('sort', 'groep') === 'aanmelden' && request('richting', 'asc') === 'asc' ? 'desc' : 'asc'])) }}" class="portal-column-sort" @if(request('sort', 'groep') === 'aanmelden') aria-label="Aanmelden, gesorteerd {{ request('richting', 'asc') === 'desc' ? 'aflopend' : 'oplopend' }}; klik om om te keren" @endif>Aanmelden <span aria-hidden="true">{{ request('sort', 'groep') === 'aanmelden' ? (request('richting', 'asc') === 'desc' ? '▼' : '▲') : '↕' }}</span></a></th></tr></thead>
                 <tbody>
                 @forelse($users as $user)
@@ -83,12 +101,15 @@
                         </td>
                         <td><strong>{{ $user->smartschool_gebruikersnaam ?: $user->gebruikersnaam }}</strong></td>
                         <td>{{ $user->groupname ?: 'Geen groep' }}</td>
-                        <td>
+                        <td class="staff-functions-cell">
                             @if($functionsInstalled && (int)$user->schoolid===1 && !session()->has('portal_preview'))
-                            @foreach(\App\Services\StaffFunctions::forUser($staffFunctions,(int)$user->id) as $key)
-                            <div>{{ $functionLabels[$key] }}</div>
-                            @endforeach
-                            <a class="library-button library-button-secondary" href="{{ route('beheer.staff-functions.edit',$user->id) }}">Functies bewerken</a>
+                            <div class="staff-function-labels">
+                            @forelse(\App\Services\StaffFunctions::forUser($staffFunctions,(int)$user->id) as $key)
+                            <span>{{ $functionLabels[$key] }}</span>
+                            @empty <span class="staff-function-empty">Geen functie</span>
+                            @endforelse
+                            </div>
+                            <a class="staff-function-edit" href="{{ route('beheer.staff-functions.edit',$user->id) }}" aria-label="Functies bewerken voor {{ $user->gebruikersnaam }}">Bewerken</a>
                             @else — @endif
                         </td>
                         <td>
