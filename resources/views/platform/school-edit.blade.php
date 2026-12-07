@@ -36,6 +36,22 @@
 </div></section>
 <div class="ema-actions"><button class="library-button library-button-primary">Instellingen bewaren</button></div>
 </form>
+@if($tasksReady)
+<section class="library-form-card">
+<h2>Geplande taken</h2>
+<p>Voorbereiding van de schoolplanning (Europe/Brussels). Alle taken blijven technisch geblokkeerd voor deze school.</p>
+<form method="post" action="{{ route('platform.schools.tasks.update',$record->id) }}">@csrf
+<div class="platform-fields">
+@foreach($tasks as $key=>$task)
+<div><label><input type="checkbox" name="tasks[{{ $key }}][enabled]" value="1" @checked($task['enabled'])> {{ $task['label'] }}</label>
+@if($task['time']!==null)<label>Dagelijks om <input type="time" name="tasks[{{ $key }}][time]" value="{{ $task['time'] }}" required></label>@else<input type="hidden" name="tasks[{{ $key }}][time]" value=""><small>Elke minuut; enkel wanneer vrijgegeven.</small>@endif
+</div>
+@endforeach
+</div>
+<button class="library-button library-button-secondary">Planning bewaren</button>
+</form>
+</section>
+@endif
 @if($settings)
 <section class="library-form-card"><h2>Schoollogo</h2>
 @if(\App\Services\SchoolBrand::hasLogo($record->id))<img src="{{ route('platform.schools.logo',$record->id) }}" alt="Schoollogo" style="max-width:180px;max-height:100px;object-fit:contain">@endif

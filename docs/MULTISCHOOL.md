@@ -42,3 +42,12 @@ Groepen, minimumaantallen, klascodes, leerlingmaildomein en technische accounts 
 
 ## Achtergrondtaken
 Alle zeven gemonitorde taken en de EMA-outbox accepteren expliciet `--schoolid`. De context wordt gebonden vóór opvraging, het school-ID wordt doorgegeven aan de onderliggende commandos en EMA-locks en wachtrijqueries zijn schoolgebonden. De EMA-links worden opgebouwd vanaf de vertrouwde schoolhost/APP_URL. Verjaardagen, 18-jarigen en secretariaatsherinneringen selecteren enkel de huidige school; de gewone 18-jarigenpreview opent geen SOAP-verbinding. School 2 blijft op alle echte commandopaden geblokkeerd. Geen berichten of synchronisaties uitgevoerd.
+
+## Verdere voorbereidingen (7 december 2026)
+
+- Schoolgebonden Smartschool synchronisatieconfiguratie, school-ID in wachtrijopdrachten en geplande taken.
+- Audit- en verzendhistorie gescheiden; globale serverlogs en back-ups blijven platformbeheer. Oude auditregels zonder school-ID worden niet automatisch overgenomen.
+- Verjaardagsinstellingen, 18-jarigenprivacy en secretariaatsbezoeken per school. Nieuwe school begint zonder automatische verzendingen of accountdeactivatie.
+- Module- en rechtenchecks, schoolgebonden voorvertoningen en ontvangers.
+- Platformbeheer: logo-upload (PNG, PHP GD vereist) en planning per school. De zeven bestaande nachtelijke jobs en EMA-outbox blijven alleen voor school 1 ingepland; nieuwe planningen zijn voorbereiding en voeren niets uit. School 1 behoudt de bestaande instellingen.
+- Een nieuwe school registreren/activeren blijft afhankelijk van de legacy schema-audit en integratietests. Geen migraties uitvoeren op productie voor die controle.

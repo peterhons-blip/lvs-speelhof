@@ -23,6 +23,7 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
     Route::get('/platform/scholen',[\App\Http\Controllers\PlatformSchoolsController::class,'index'])->name('platform.schools.index');
     Route::get('/platform/scholen/{school}/instellen',[\App\Http\Controllers\PlatformSchoolsController::class,'edit'])->whereNumber('school')->name('platform.schools.edit');
     Route::post('/platform/scholen/{school}/instellen',[\App\Http\Controllers\PlatformSchoolsController::class,'update'])->whereNumber('school')->middleware('throttle:10,1')->name('platform.schools.update');
+    Route::post('/platform/scholen/{school}/taken',[\App\Http\Controllers\PlatformSchoolsController::class,'updateTasks'])->whereNumber('school')->middleware('throttle:10,1')->name('platform.schools.tasks.update');
     Route::get('/platform/scholen/{school}/logo',[\App\Http\Controllers\PlatformSchoolsController::class,'logo'])->whereNumber('school')->name('platform.schools.logo');
     Route::post('/platform/scholen/{school}/logo',[\App\Http\Controllers\PlatformSchoolsController::class,'uploadLogo'])->whereNumber('school')->middleware('throttle:10,1')->name('platform.schools.logo.upload');
     Route::prefix('ema')->name('ema.')->group(function () {

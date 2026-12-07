@@ -47,7 +47,30 @@ final class PlatformSchoolsController extends Controller
         $selected=$settings?json_decode($settings->modules,true,512,JSON_THROW_ON_ERROR):[];
         $sync=Schema::hasTable('school_sync_settings')?DB::table('school_sync_settings')->where('school_id',$school)->first():null;
         $syncReady=Schema::hasTable('school_sync_settings');
-        return response()->view('platform.school-edit',compact('record','settings','modules','selected','sync','syncReady'))->header('Cache-Control','private, no-store');
+        $tasksReady=Schema::hasTable('school_task_settings');
+        $tasks=$tasksReady?\App\Services\SchoolTaskPlan::forSchool($school):[];
+        return response()->view('platform.school-edit',compact('record','settings','modules','selected','sync','syncReady','tasksReady','tasks'))->header('Cache-Control','private, no-store');
+    }
+
+    public function updateTasks(Request $request,LibraryAccess $access,int $school)
+    {
+        $actor=$this->authorizePlatform($request,$access);
+        abort_unless($school>1 && Schema::hasTable('school_task_settings') && Schema::hasTable('school_portal_audit') && DB::table('scholen')->where('id',$school)->exists(),409);
+        $data=$request->validate(['tasks'=>'required|array','tasks.*.enabled'=>'nullable|in:1','tasks.*.time'=>'nullable|date_format:H:i']);
+        abort_unless(!array_diff(array_keys($data['tasks']),array_keys(\App\Services\SchoolTaskPlan::TASKS)),422);
+        DB::transaction(function()use($data,$school,$actor){
+            DB::table('scholen')->where('id',$school)->lockForUpdate()->first();
+            foreach (\App\Services\SchoolTaskPlan::TASKS as $key=>$task) {
+                $values=$data['tasks'][$key]??[];
+                DB::table('school_task_settings')->upsert([[
+                    'school_id'=>$school,'task_key'=>$key,'enabled'=>!empty($values['enabled']),
+                    'run_at'=>$task['time']===null?null:($values['time']??$task['time']),
+                    'created_at'=>now(),'updated_at'=>now(),
+                ]],['school_id','task_key'],['enabled','run_at','updated_at']);
+            }
+            DB::table('school_portal_audit')->insert(['school_id'=>$school,'actor_id'=>$actor,'event'=>'task_plan_saved','changed_fields'=>'["task_plan"]','created_at'=>now()]);
+        });
+        return redirect()->route('platform.schools.edit',$school)->with('success','Taakplanning opgeslagen. Uitvoering blijft geblokkeerd tot vrijgave.');
     }
 
     public function logo(Request $request,LibraryAccess $access,int $school)
