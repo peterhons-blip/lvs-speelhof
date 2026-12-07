@@ -31,7 +31,7 @@ class ManagementDashboardController extends Controller
             $sections[]=['permission'=>'beheer.coaccounts.view','route'=>'beheer.coaccounts.index','title'=>'Co-accountbeheer','description'=>'Actuele ouderaccounts en contactgegevens in Smartschool raadplegen.','icon'=>'users'];
         }
         if (\Illuminate\Support\Facades\Route::has('beheer.subject-groups.index') && !$request->session()->has('portal_preview') && $access->staffId($request)!==null) {
-            $sections[]=['permission'=>'beheer.subject_groups.manage','route'=>'beheer.subject-groups.index','title'=>'Vakgroepenbeheer','description'=>'Centrale vakgroepen aanmaken en vakken koppelen voor EMA en andere modules.','icon'=>'graduation-cap'];
+            $sections[]=['permission'=>'beheer.subject_groups.manage','route'=>'beheer.subject-groups.index','title'=>'Vakgroepenbeheer','description'=>'Centrale vakgroepen, personeelsleden en verantwoordelijken beheren voor EMA en andere modules.','icon'=>'graduation-cap'];
         }
         $sections = array_values(array_filter($sections,
             fn ($section) => $access->has($request, $section['permission'])));

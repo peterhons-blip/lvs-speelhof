@@ -39,7 +39,23 @@ $ownStaff=app(\App\Services\LibraryAccess::class)->staffId(request());
 @endif
 </div>
 <div class="ema-field"><label for="type">Soort activiteit *</label><select id="type" name="type"><option value="">Kies...</option>@foreach(\App\Services\EmaWorkflow::TYPES as $type)<option @selected(old('type',$details['type']??'')===$type)>{{ $type }}</option>@endforeach</select></div>
-<div class="ema-field"><label for="subject">Vak *</label><input id="subject" name="subject" list="ema-subjects" value="{{ old('subject',$details['subject']??(count($subjects)===1?$subjects[0]:'')) }}" maxlength="150" placeholder="Kies of typ een vak"><datalist id="ema-subjects">@foreach(array_unique(array_merge($subjects,$allSubjects)) as $subject)<option value="{{ $subject }}">@endforeach</datalist><p class="ema-help">Eigen vakken staan eerst. De vakgroep wordt automatisch bepaald volgens de instellingen.</p></div>
+<div class="ema-field"><label for="subject">Vak (optioneel)</label><input id="subject" name="subject" list="ema-subjects" value="{{ old('subject',$details['subject']??(count($subjects)===1?$subjects[0]:'')) }}" maxlength="150" placeholder="Kies of typ een vak"><datalist id="ema-subjects">@foreach(array_unique(array_merge($subjects,$allSubjects)) as $subject)<option value="{{ $subject }}">@endforeach</datalist><p class="ema-help">Een vak is louter aanvullende informatie en bepaalt niet je vakgroep.</p></div>
+<div class="ema-field ema-full"><label for="ema-group">Vakgroep</label>
+@php
+$defaultGroup=$details['group']??'';
+if(!isset($ownGroups[$defaultGroup])) $defaultGroup=count($ownGroups)===1?array_key_first($ownGroups):'';
+@endphp
+@if(count($ownGroups)===1)
+<input id="ema-group" readonly value="{{ array_key_first($ownGroups) }}"><input type="hidden" name="group" value="{{ array_key_first($ownGroups) }}">
+<p class="ema-help">Automatisch ingevuld vanuit je personeelslidmaatschap.</p>
+@elseif(count($ownGroups)>1)
+<select id="ema-group" name="group"><option value="">Kies je vakgroep...</option>@foreach(array_keys($ownGroups) as $groupName)<option value="{{ $groupName }}" @selected(old('group',$defaultGroup)===$groupName)>{{ $groupName }}</option>@endforeach</select>
+<p class="ema-help">Je bent lid van meerdere vakgroepen. Kies de groep waarvoor je deze aanvraag indient.</p>
+@else
+<input id="ema-group" value="Geen vakgroep gekoppeld" readonly>
+<p class="ema-help">De aanvraag volgt de algemene ingestelde goedkeuringsregels. Laat je vakgroep indien nodig door Beheer koppelen.</p>
+@endif
+</div>
 <div class="ema-field ema-full"><label for="description">Omschrijving en programma *</label><textarea id="description" name="description" maxlength="5000" rows="4">{{ old('description',$details['description']??'') }}</textarea></div>
 <div class="ema-field ema-full"><label for="goals">Leerdoelen en pedagogische meerwaarde *</label><textarea id="goals" name="goals" maxlength="5000" rows="4">{{ old('goals',$details['goals']??'') }}</textarea></div>
 </div></section>

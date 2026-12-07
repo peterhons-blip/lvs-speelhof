@@ -5,6 +5,7 @@ namespace Tests\Unit;
 use App\Services\EmaWorkflow;
 use App\Services\EmaNumbering;
 use App\Services\EmaSchoolForm;
+use App\Services\SchoolSubjectGroups;
 use PHPUnit\Framework\TestCase;
 
 final class EmaWorkflowTest extends TestCase
@@ -58,11 +59,17 @@ final class EmaWorkflowTest extends TestCase
         self::assertStringContainsString('{vervoerlink}',$config['templates']['transport']['body']);
     }
 
-    public function test_group_lookup_is_case_insensitive_and_unknown_subject_has_no_group(): void
+    public function test_group_choice_uses_staff_membership_not_subjects(): void
     {
-        $groups=['Talen'=>['Frans','Nederlands'],'Techniek'=>['Elektriciteit']];
-        self::assertSame('Talen',EmaWorkflow::groupFor(' FRANS ',$groups));
-        self::assertSame('',EmaWorkflow::groupFor('Wiskunde',$groups));
+        $groups=[
+            'Talen'=>['kind'=>'vakgroep','members'=>[1,2]],
+            'Techniek'=>['kind'=>'vakgroep','members'=>[1,3]],
+            'Team'=>['kind'=>'team','members'=>[2]],
+        ];
+        self::assertSame(['Talen','Techniek'],array_keys(SchoolSubjectGroups::forStaff($groups,1)));
+        self::assertSame('Techniek',SchoolSubjectGroups::choose($groups,1,'Techniek',true));
+        self::assertSame('Talen',SchoolSubjectGroups::choose($groups,2,null,true));
+        self::assertSame('',SchoolSubjectGroups::choose($groups,4,null,true));
     }
 
     public function test_rules_match_subject_group_class_and_transport_together(): void

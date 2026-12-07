@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\EmaWorkflow;
 use App\Services\EmaNumbering;
 use App\Services\EmaSchoolForm;
+use App\Services\SchoolSubjectGroups;
 use App\Services\LibraryAccess;
 use App\Services\ClassStaffLinks;
 use Illuminate\Http\Request;
@@ -135,7 +136,8 @@ class EmaController extends Controller
         $applicant=EmaWorkflow::name($person);
         $attachments=$row?DB::table('ema_attachments')->where('request_id',$row->id)->whereNull('removed_at')->get():collect();
         $applicationDate=$row?$this->applicationDate($row):null;
-        return $this->page('form',array_merge($choices,compact('row','details','applicant','attachments','applicationDate')));
+        $ownGroups=SchoolSubjectGroups::forStaff(SchoolSubjectGroups::groups(EmaWorkflow::SCHOOL),$actor);
+        return $this->page('form',array_merge($choices,compact('row','details','applicant','attachments','applicationDate','ownGroups')));
     }
 
     public function create(Request $request)
@@ -159,7 +161,7 @@ class EmaController extends Controller
             'action'=>'required|in:draft,submit','revision'=>'nullable|integer|min:0','updated_at'=>'nullable|string|max:30',
             'ema_category'=>$required.'|in:'.implode(',',array_keys(EmaNumbering::CATEGORIES)),
             'title'=>'required|string|max:180','type'=>$required.'|in:'.implode(',',EmaWorkflow::TYPES),
-            'subject'=>$required.'|string|max:150','description'=>$required.'|string|max:5000','goals'=>$required.'|string|max:5000',
+            'subject'=>'nullable|string|max:150','group'=>'nullable|string|max:100','description'=>$required.'|string|max:5000','goals'=>$required.'|string|max:5000',
             'class_ids'=>$required.'|array|max:40','class_ids.*'=>'integer|distinct|min:1',
             'team_ids'=>'nullable|array|max:40','team_ids.*'=>'integer|distinct|min:1',
             'driver_ids'=>'nullable|array|max:40','driver_ids.*'=>'integer|distinct|min:1',
@@ -192,7 +194,7 @@ class EmaController extends Controller
         $details['team_names']=array_map(fn($id)=>EmaWorkflow::name($staff->get($id)),$teamIds);
         $details['driver_names']=array_map(fn($id)=>EmaWorkflow::name($staff->get($id)),$driverIds);
         $details['applicant_name']=EmaWorkflow::name($staff->get($actor));
-        $details['group']=EmaWorkflow::groupFor($data['subject']??'',$this->ema->settings()['groups']);
+        $details['group']=SchoolSubjectGroups::choose(SchoolSubjectGroups::groups(EmaWorkflow::SCHOOL),$actor,$data['group']??null,$submit);
         $values=['ema_category'=>$data['ema_category']??null,'title'=>$data['title'],'starts_at'=>empty($data['starts_at'])?null:Carbon::parse($data['starts_at'],'Europe/Brussels')->format('Y-m-d H:i:s'),'ends_at'=>empty($data['ends_at'])?null:Carbon::parse($data['ends_at'],'Europe/Brussels')->format('Y-m-d H:i:s'),'details'=>EmaWorkflow::encode($details),'updated_at'=>now()];
         return [$data,$values];
     }

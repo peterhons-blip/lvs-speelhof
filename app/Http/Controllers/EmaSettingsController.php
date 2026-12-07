@@ -63,6 +63,8 @@ class EmaSettingsController extends Controller
         if ($tab==='numbering') {
             $data['numbering']=EmaNumbering::overview();
             $data['currentYear']=ClassStaffLinks::year();
+        } elseif ($tab==='groups') {
+            $data['groupStaff']=SchoolSubjectGroups::installed()?SchoolSubjectGroups::staff(EmaWorkflow::SCHOOL):collect();
         } elseif (in_array($tab,['approvals','recipients'],true)) {
             $data=array_merge($data,$this->ema->choices($actor));
         }
@@ -103,7 +105,7 @@ class EmaSettingsController extends Controller
             $key.'.*.group'=>'nullable|string|max:100',
             $key.'.*.class_id'=>'nullable|integer|min:0',
             $key.'.*.transport'=>'nullable|in:'.implode(',',array_keys(EmaWorkflow::TRANSPORT)),
-            $key.'.*.target'=>'required|in:'.($key==='approval_rules'?'user,role':implode(',',array_keys(EmaWorkflow::TARGETS))),
+            $key.'.*.target'=>'required|in:'.($key==='approval_rules'?'user,role,group_responsible':implode(',',array_keys(EmaWorkflow::TARGETS))),
             $key.'.*.value'=>'nullable|string|max:100',
         ]+($key==='approval_rules'
             ?[$key.'.*.step'=>'required|integer|min:1|max:8']

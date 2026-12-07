@@ -11,12 +11,21 @@
 @endif
 <div class="ema-field"><label>EMA-categorie (optioneel)</label><select name="{{ $prefix }}[ema_category]"><option value="">Alle categorieën</option>@foreach(\App\Services\EmaNumbering::CATEGORIES as $key=>$label)<option value="{{ $key }}" @selected(($rule['ema_category']??'')===$key)>{{ $label }}</option>@endforeach</select></div>
 <div class="ema-field"><label>Vak (optioneel)</label><input name="{{ $prefix }}[subject]" list="ema-rule-subjects" value="{{ $rule['subject']??'' }}" maxlength="150" placeholder="Alle vakken"></div>
-<div class="ema-field"><label>Vakgroep (optioneel)</label><input name="{{ $prefix }}[group]" list="ema-rule-groups" value="{{ $rule['group']??'' }}" maxlength="100" placeholder="Alle vakgroepen"></div>
+<div class="ema-field"><label>Vakgroep van aanvrager (optioneel)</label><select name="{{ $prefix }}[group]"><option value="">Alle vakgroepen</option>
+@foreach($settings['groups'] as $groupName=>$groupRecord)
+@if(($groupRecord['kind']??'vakgroep')==='vakgroep' || ($rule['group']??'')===$groupName)
+<option value="{{ $groupName }}" @selected(($rule['group']??'')===$groupName)>{{ $groupName }}</option>
+@endif
+@endforeach
+@if(!empty($rule['group']) && !array_key_exists($rule['group'],$settings['groups']))
+<option value="{{ $rule['group'] }}" selected>{{ $rule['group'] }} (niet meer beschikbaar)</option>
+@endif
+</select></div>
 <div class="ema-field"><label>Klas (optioneel)</label><select name="{{ $prefix }}[class_id]"><option value="0">Alle klassen</option>@foreach($classes as $class)<option value="{{ $class->id }}" @selected((int)($rule['class_id']??0)===(int)$class->id)>{{ $class->klasnaam }}</option>@endforeach</select></div>
 <div class="ema-field"><label>Vervoer (optioneel)</label><select name="{{ $prefix }}[transport]"><option value="">Alle vervoer</option>@foreach(\App\Services\EmaWorkflow::TRANSPORT as $value=>$label)<option value="{{ $value }}" @selected(($rule['transport']??'')===$value)>{{ $label }}</option>@endforeach</select></div>
 <div class="ema-field"><label>Type ontvanger</label><select name="{{ $prefix }}[target]" data-ema-target>
 @foreach(\App\Services\EmaWorkflow::TARGETS as $value=>$label)
-@if($kind==='recipient_rules' || in_array($value,['user','role'],true))
+@if($kind==='recipient_rules' || in_array($value,['user','role','group_responsible'],true))
 <option value="{{ $value }}" @selected(($rule['target']??'user')===$value)>{{ $label }}</option>
 @endif
 @endforeach
