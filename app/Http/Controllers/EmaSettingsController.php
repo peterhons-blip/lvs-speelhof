@@ -52,7 +52,7 @@ class EmaSettingsController extends Controller
 
     private function fingerprint(array $config): string
     {
-        return hash('sha256',EmaWorkflow::encode(array_intersect_key($config,array_flip(['steps','groups','approval_rules','recipient_rules','enabled','approval_rules_configured','functions','planning_tasks','minimum_days','reminder_days','escalation_days']))));
+        return hash('sha256',EmaWorkflow::encode(array_intersect_key($config,array_flip(['steps','groups','approval_rules','recipient_rules','enabled','approval_rules_configured','functions','planning_tasks','minimum_days','reminder_days','escalation_days','school_periods']))));
     }
 
     public function index(Request $request)
@@ -176,7 +176,7 @@ class EmaSettingsController extends Controller
             'approvals'=>$this->ruleValidation('approval_rules'),
             'recipients'=>$this->ruleValidation('recipient_rules'),
             'smartschool'=>['enabled'=>'nullable|in:1'],
-            'planning'=>['planning_tasks'=>'nullable|array','planning_tasks.*'=>'array','planning_tasks.*.*'=>'in:'.implode(',',array_keys(EmaWorkflow::PLANNING_TASKS)),'minimum_days'=>'required|array','minimum_days.*'=>'required|integer|min:0|max:365','reminder_days'=>'required|integer|min:0|max:60','escalation_days'=>'required|integer|min:0|max:60'],
+            'planning'=>['planning_tasks'=>'nullable|array','planning_tasks.*'=>'array','planning_tasks.*.*'=>'in:'.implode(',',array_keys(EmaWorkflow::PLANNING_TASKS)),'minimum_days'=>'required|array','minimum_days.*'=>'required|integer|min:0|max:365','reminder_days'=>'required|integer|min:0|max:60','escalation_days'=>'required|integer|min:0|max:60','school_periods_text'=>'nullable|string|max:8000'],
         };
         $data=$request->validate($validation);
         $this->save($actor,function($config)use($data,$tab,$head,$request){
@@ -199,6 +199,16 @@ class EmaSettingsController extends Controller
                     }
                     $config['reminder_days']=(int)$data['reminder_days'];
                     $config['escalation_days']=(int)$data['escalation_days'];
+                    $periods=[];
+                    foreach (preg_split('/\\R/',trim($data['school_periods_text']??'')) as $line) {
+                        if (trim($line)==='') continue;
+                        $parts=array_map('trim',explode('|',$line,3));
+                        $valid=count($parts)===3 && preg_match('/^\\d{4}-\\d{2}-\\d{2}$/',$parts[0]) && preg_match('/^\\d{4}-\\d{2}-\\d{2}$/',$parts[1]);
+                        if ($valid) foreach ([$parts[0],$parts[1]] as $date) {[$y,$m,$d]=array_map('intval',explode('-',$date)); if (!checkdate($m,$d,$y)) $valid=false;}
+                        if (!$valid || $parts[0]>$parts[1] || $parts[2]==='' || mb_strlen($parts[2])>200) throw ValidationException::withMessages(['school_periods_text'=>'Ongeldige periode: gebruik JJJJ-MM-DD|JJJJ-MM-DD|Reden (max. 200 tekens).']);
+                        $periods[]=['from'=>$parts[0],'to'=>$parts[1],'label'=>$parts[2]];
+                    }
+                    $config['school_periods']=$periods;
                     break;
                 case 'smartschool':
                     $config['enabled']=$request->boolean('enabled');

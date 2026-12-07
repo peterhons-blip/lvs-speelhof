@@ -12,7 +12,7 @@ $ownStaff=app(\App\Services\LibraryAccess::class)->staffId(request());
 @endphp
 <div class="library-page-head"><div><p class="portal-eyebrow">EMA / AANVRAAG</p><h1>{{ $row?'EMA bewerken':'Nieuwe EMA aanvragen' }}</h1><p>Vul de activiteit in. Je kunt tussentijds bewaren en later indienen.</p></div><a class="library-button library-button-secondary" href="{{ $row?route('ema.show',$row->id):route('ema.index') }}">Terug</a></div>
 @if($row && $row->status==='rejected')<div class="ema-notice">Pas de aanvraag aan volgens de afkeuringsreden. Bij herindiening doorloopt de aanvraag opnieuw alle ingestelde stappen.</div>@endif
-<form method="post" action="{{ $row?route('ema.update',$row->id):route('ema.store') }}">
+<form id="ema-request-form" method="post" action="{{ $row?route('ema.update',$row->id):route('ema.store') }}">
 @csrf
 @if($row)
 @method('PUT')
@@ -90,6 +90,7 @@ if(!isset($ownGroups[$defaultGroup])) $defaultGroup=count($ownGroups)===1?array_
 @endforeach
 </div></section>
 <section class="library-form-card ema-card"><h2>4. Vervoer</h2><div class="ema-form-grid"><div class="ema-field ema-full"><label>Vervoerswijze *</label><div class="ema-checks">@foreach(\App\Services\EmaWorkflow::TRANSPORT as $key=>$label)<label><input type="checkbox" name="transport[]" value="{{ $key }}" @checked(in_array($key,$chosenTransport,true))>{{ $label }}</label>@endforeach</div></div>
+<div class="ema-field"><label for="school_bus">Schoolbus / voertuig (optioneel)</label><input id="school_bus" name="school_bus" maxlength="100" value="{{ old('school_bus',$details['school_bus']??'') }}" placeholder="Bijv. Minibus 1"><p class="ema-help">Gebruik telkens dezelfde naam om dubbele reserveringen te signaleren.</p></div>
 <div class="ema-field"><label for="transport_provider">Vervoer besteld bij</label><input id="transport_provider" name="transport_provider" maxlength="200" value="{{ old('transport_provider',$details['transport_provider']??'') }}" placeholder="Naam vervoersmaatschappij"></div>
 <div class="ema-field"><label for="bus_cost">Totaalprijs bus (€)</label><input type="number" step=".01" min="0" max="1000000" id="bus_cost" name="bus_cost" value="{{ old('bus_cost',$details['bus_cost']??'') }}"><p class="ema-help">Indien van toepassing. Deze prijs maakt deel uit van de totale onkosten.</p></div>
 <div class="ema-field ema-full" id="ema-driver-panel"><label>Chauffeurs bij eigen vervoer</label><input type="search" data-ema-search="ema-drivers" placeholder="Zoek chauffeur..." aria-label="Chauffeurs zoeken"><div class="ema-checklist" id="ema-drivers">@foreach($staff as $person)<label><input type="checkbox" name="driver_ids[]" value="{{ $person->id }}" @checked(in_array((int)$person->id,$chosenDrivers,true))><span>{{ \App\Services\EmaWorkflow::name($person) }}</span></label>@endforeach</div><p class="ema-help">Duid chauffeurs ook aan als begeleider. Na goedkeuring krijgen zij volgens de ontvangersregels het ondertekenbare vervoersformulier.</p></div>
@@ -103,6 +104,8 @@ if(!isset($ownGroups[$defaultGroup])) $defaultGroup=count($ownGroups)===1?array_
 <p class="ema-help ema-full">Vermeld geen medische gegevens of vertrouwelijke dossiers van individuele leerlingen in dit formulier.</p>
 </div></section>
 @include('ema.partials.school-form')
+<div class="ema-notice" id="ema-live-conflicts" hidden role="status"></div>
+<p class="ema-help" id="ema-autosave-status" role="status">@if($row) Wijzigingen worden na een korte pauze als concept bewaard. @else Bewaar een nieuwe aanvraag eerst één keer als concept om automatisch bewaren te activeren. @endif</p>
 <div class="ema-form-footer"><a class="library-button library-button-secondary" href="{{ $row?route('ema.show',$row->id):route('ema.index') }}">Terug</a><button type="submit" class="library-button library-button-secondary" name="action" value="draft">Concept bewaren</button><button type="submit" class="library-button library-button-primary" name="action" value="submit">Aanvraag indienen</button></div>
 </form>
 <section class="library-form-card ema-card" style="margin-top:16px!important"><h2>Bijlagen</h2>
@@ -120,6 +123,58 @@ if(!isset($ownGroups[$defaultGroup])) $defaultGroup=count($ownGroups)===1?array_
     const hint=document.createElement('small');hint.className='ema-help';student.after(hint);
     function refresh(){const n=Number(count.value);hint.textContent=total.value!==''&&n>0?'Berekend gemiddelde: € '+(Number(total.value)/n).toFixed(2).replace('.',',')+' per leerling. Laat leeg om dit automatisch over te nemen.':'';}
     total.addEventListener('input',refresh);count.addEventListener('input',refresh);count.addEventListener('change',refresh);refresh();
+})();
+</script>
+<script>
+(function(){
+    const form=document.getElementById('ema-request-form'), notice=document.getElementById('ema-live-conflicts');
+    if(!form||!notice)return;
+    const hints={{ \Illuminate\Support\Js::from($conflictHints) }}, periods={{ \Illuminate\Support\Js::from($schoolPeriods) }}, minimum={{ \Illuminate\Support\Js::from($minimumDays) }};
+    const own=String({{ (int)$actor }});
+    const norm=s=>String(s||'').trim().toLowerCase();
+    const selected=name=>Array.from(form.querySelectorAll('input[name="'+name+'"]:checked')).map(x=>String(x.value));
+    function warnings(){
+        const start=form.elements.starts_at.value,end=form.elements.ends_at.value;
+        const messages=[];
+        if(start&&end&&end>start){
+            const classes=selected('class_ids[]'), team=[own,...selected('team_ids[]')];
+            const room=norm(form.elements.room.value), bus=norm(form.elements.school_bus.value);
+            const overlaps=hints.filter(x=>x.start<end&&x.end>start&&(x.classes.some(id=>classes.includes(String(id)))||x.team.some(id=>team.includes(String(id)))||(room&&norm(x.room)===room)||(bus&&norm(x.bus)===bus)));
+            if(overlaps.length)messages.push(overlaps.length+' mogelijke overlap(pen) met andere zichtbare EMA’s: klas, begeleider, lokaal of voertuig.');
+            periods.forEach(p=>{if(p.from<=end.slice(0,10)&&p.to>=start.slice(0,10))messages.push('Schoolkalender: '+p.label);});
+            const category=new FormData(form).get('ema_category'), days=Number(minimum[category]||0);
+            if(days>0){const earliest=new Date();earliest.setHours(0,0,0,0);earliest.setDate(earliest.getDate()+days);if(new Date(start)<earliest)messages.push('Minimale aanvraagtermijn: '+days+' kalenderdagen. Pas de datum aan vóór indiening.');}
+        }
+        notice.textContent=messages.length?'Let op: '+messages.join(' • '):'';
+        notice.hidden=!messages.length;
+    }
+    form.addEventListener('change',warnings);form.addEventListener('input',warnings);warnings();
+    const status=document.getElementById('ema-autosave-status'), version=form.elements.updated_at;
+    let dirty=false,busy=false,timer,failed=false,submitting=false;
+    const buttons=Array.from(form.querySelectorAll('button[type="submit"]'));
+    function changed(e){
+        if(!e.target.name || e.target.type==='search')return;
+        dirty=true;clearTimeout(timer);
+        if(version&&!failed){status.textContent='Nog niet opgeslagen…';timer=setTimeout(save,15000);}
+    }
+    async function save(){
+        if(!version||busy||!dirty||failed||submitting)return;
+        if(!form.elements.title.value.trim())return;
+        const data=new FormData(form);data.set('action','draft');data.set('autosave','1');
+        dirty=false;busy=true;buttons.forEach(b=>b.disabled=true);
+        status.textContent='Concept bewaren…';
+        try{
+            const response=await fetch(form.action,{method:'POST',body:data,headers:{'Accept':'application/json','X-Requested-With':'XMLHttpRequest'},credentials:'same-origin'});
+            if(!response.ok)throw Error('save');
+            const saved=await response.json();if(!saved.updated_at)throw Error('response');
+            version.value=saved.updated_at;
+            status.textContent=dirty?'Nog wijzigingen te bewaren…':'Concept automatisch bewaard om '+new Date().toLocaleTimeString('nl-BE',{hour:'2-digit',minute:'2-digit'});
+        }catch(e){dirty=true;failed=true;status.textContent='Automatisch bewaren niet gelukt. Controleer de velden en bewaar manueel; bij een conflict vernieuw je de pagina.';}
+        finally{busy=false;buttons.forEach(b=>b.disabled=false);if(dirty&&!failed){clearTimeout(timer);timer=setTimeout(save,15000);}}
+    }
+    form.addEventListener('input',changed);form.addEventListener('change',changed);
+    form.addEventListener('submit',e=>{if(busy){e.preventDefault();return;}submitting=true;dirty=false;clearTimeout(timer);});
+    window.addEventListener('beforeunload',e=>{if(!submitting&&(dirty||busy)){e.preventDefault();e.returnValue='';}});
 })();
 </script>
 </main>

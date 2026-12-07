@@ -22,6 +22,7 @@
 @php $lastReject=$events->first(fn($e)=>in_array($e->event,['rejected','reopened'],true) && (int)$e->revision===(int)$row->revision); @endphp
 <div class="ema-notice"><strong>Aanpassingen gevraagd</strong><p class="ema-history-note">{{ $lastReject->note??'Bekijk de historiek.' }}</p></div>
 @endif
+@if(count($schoolConflicts))<div class="ema-notice"><strong>Aandachtspunt schoolkalender</strong>@foreach($schoolConflicts as $period)<div>{{ $period['label'] }} · {{ $period['from'] }} – {{ $period['to'] }}</div>@endforeach</div>@endif
 @if($conflicts->isNotEmpty())<div class="ema-notice"><strong>Mogelijke overlap met andere goedgekeurde of geplande EMA’s</strong>@foreach($conflicts as $conflict)<div><a href="{{ route('ema.show',$conflict->id) }}">{{ $conflict->title }}</a> · {{ $conflict->starts_at }}</div>@endforeach</div>@endif
 @if($canReview)
 <section class="library-form-card ema-card"><h2>Jouw beoordeling · {{ $workflow['steps'][$row->current_step-1]['name']??'' }}</h2><p>Controleer de volledige aanvraag hieronder. Een afkeuring vereist een duidelijke reden.</p>

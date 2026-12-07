@@ -10,7 +10,7 @@ final class EmaWorkflow
 {
     public const SCHOOL = 1;
     public const STATUSES = ['draft'=>'Concept','review'=>'Ter beoordeling','rejected'=>'Aan te passen','approved'=>'Goedgekeurd – in te plannen','planning'=>'Inplanning bezig','planned'=>'Definitief ingepland','completed'=>'Afgerond','refused'=>'Geweigerd','cancelled'=>'Geannuleerd'];
-    public const EVENTS = ['submitted'=>'Ingediend','review'=>'Goedkeuring gevraagd','rejected'=>'Aanpassing gevraagd','refused'=>'Definitief geweigerd','reopened'=>'Goedkeuring heropend','reminder'=>'Herinnering beoordeling','escalation'=>'Beoordeling blijft open','approved'=>'Definitief goedgekeurd','planned'=>'Ingepland','cancelled'=>'Geannuleerd','transport'=>'Eigen vervoer','tickets'=>'Bus / trein'];
+    public const EVENTS = ['submitted'=>'Ingediend','review'=>'Goedkeuring gevraagd','rejected'=>'Aanpassing gevraagd','refused'=>'Definitief geweigerd','reopened'=>'Goedkeuring heropend','reminder'=>'Herinnering beoordeling','escalation'=>'Beoordeling blijft open','approved'=>'Definitief goedgekeurd','planned'=>'Ingepland','completed'=>'Activiteit afgerond','cancelled'=>'Geannuleerd','transport'=>'Eigen vervoer','tickets'=>'Bus / trein'];
     public const TRANSPORT = ['walk'=>'Te voet','bike'=>'Fiets','bus'=>'Bus','train'=>'Trein','own'=>'Eigen vervoer','other'=>'Andere','none'=>'Geen vervoer'];
     public const TYPES = ['Excursie','Bedrijfsbezoek','Culturele activiteit','Sportactiviteit','Meerdaagse uitstap','Andere'];
     public const TARGETS = ['user'=>'Personeelslid','role'=>'Schoolrol','function'=>'Personeelsfunctie','applicant'=>'Aanvrager','team'=>'Begeleiders','teachers'=>'Vakleerkrachten betrokken klassen','mentors'=>'Titularissen betrokken klassen','drivers'=>'Chauffeurs','group_responsible'=>'Verantwoordelijke gekozen vakgroep','group_members'=>'Leden gekozen vakgroep'];
@@ -32,6 +32,12 @@ final class EmaWorkflow
         'insurance'=>'Verzekering indien nodig gecontroleerd',
         'contacts'=>'Noodcontacten beschikbaar',
     ];
+
+    public static function schoolConflicts(array $periods,?string $start,?string $end): array
+    {
+        if (!$start || !$end) return [];
+        return array_values(array_filter($periods,fn($p)=>($p['from']??'9999')<=substr($end,0,10) && ($p['to']??'0000')>=substr($start,0,10)));
+    }
 
     public static function planningTasks(object $row): array
     {
@@ -102,7 +108,7 @@ final class EmaWorkflow
         return [
             'enabled'=>false,
             'planning_tasks'=>array_fill_keys(['in','out','school'],array_keys(self::PLANNING_TASKS)),
-            'reminder_days'=>3,'escalation_days'=>5,'minimum_days'=>['in'=>0,'out'=>0,'school'=>0],
+            'reminder_days'=>3,'escalation_days'=>5,'minimum_days'=>['in'=>0,'out'=>0,'school'=>0],'school_periods'=>[],
             'steps'=>[['name'=>'Vakgroep / pedagogische goedkeuring','mode'=>'any'],['name'=>'Directie','mode'=>'any']],
             'approval_rules'=>self::standardApprovalRules(),
             'approval_rules_configured'=>false,
@@ -257,7 +263,7 @@ final class EmaWorkflow
         $details=self::decode($row->details);
         $staff=$this->staff();
         $ids=$explicit;
-        if (in_array($event,['submitted','rejected','refused','reopened','approved','planned','cancelled'],true)) $ids[]=(int)$row->applicant_id;
+        if (in_array($event,['submitted','rejected','refused','reopened','approved','planned','completed','cancelled'],true)) $ids[]=(int)$row->applicant_id;
         foreach ($settings['recipient_rules'] as $rule) if ($rule['event']===$event && self::matches($rule,$details)) $ids=array_merge($ids,$this->resolve($rule,$row,$details,$staff,$settings));
         $ids=array_values(array_unique(array_map('intval',$ids)));
         $template=$settings['templates'][$event]??self::defaults()['templates'][$event];

@@ -44,6 +44,7 @@
 <div class="ema-field"><label for="reminder_days">Herinnering na werkdagen</label><input id="reminder_days" type="number" min="0" max="60" name="reminder_days" required value="{{ $settings['reminder_days'] }}"></div>
 <div class="ema-field"><label for="escalation_days">Escalatie naar directie na werkdagen</label><input id="escalation_days" type="number" min="0" max="60" name="escalation_days" required value="{{ $settings['escalation_days'] }}"></div>
 <p class="ema-help ema-full">0 schakelt de betreffende termijn uit. Werkdagen zijn maandag tot vrijdag; schoolvakanties worden niet automatisch uitgesloten. Escalatie gaat naar de directeur met volledige EMA-inzage. Smartschool-verzending moet ingeschakeld zijn.</p></div></section>
+<section class="library-form-card ema-card"><h2>Schoolkalender: periodes met aandachtspunten</h2><p class="ema-help">Voeg examens, GWP, pedagogische studiedagen of andere periodes toe. Overlappingen worden als waarschuwing getoond, niet geblokkeerd.</p><div class="ema-field"><label for="school-periods-text">Eén periode per regel: JJJJ-MM-DD|JJJJ-MM-DD|Reden</label><textarea id="school-periods-text" name="school_periods_text" rows="6" maxlength="8000" placeholder="2027-06-07|2027-06-25|Examenperiode">{{ old('school_periods_text',implode("\n",array_map(fn($p)=>$p['from'].'|'.$p['to'].'|'.$p['label'],$settings['school_periods']??[]))) }}</textarea></div></section>
 @break
 @case('smartschool')
 @include('ema.settings.smartschool')

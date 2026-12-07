@@ -26,6 +26,11 @@
 <div class="ema-actions ema-full"><button class="library-button library-button-primary">Zoeken</button><a class="library-button library-button-secondary" href="{{ route('ema.index',['year'=>$year]) }}">Filters wissen</a></div>
 </form>
 </section>
+@if($upcoming->isNotEmpty())
+<section class="library-form-card ema-card"><h2>Komende activiteiten (30 dagen)</h2>
+@foreach($upcoming as $activity)<div class="ema-list-row"><div><strong>{{ \Illuminate\Support\Carbon::parse($activity->starts_at)->format('d/m H:i') }}</strong> · <a href="{{ route('ema.show',$activity->id) }}">{{ $activity->title }}</a></div><span class="ema-status {{ $activity->status }}">{{ \App\Services\EmaWorkflow::STATUSES[$activity->status] }}</span></div>@endforeach
+</section>
+@endif
 <section class="library-form-card ema-card">
 <h2>Aanvragen ({{ $rows->total() }})</h2>
 <div class="library-table-wrap"><table class="library-table ema-table">

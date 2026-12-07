@@ -11,12 +11,17 @@ use Illuminate\Support\Facades\Cache;
 
 class SendEmaNotifications extends Command
 {
-    protected $signature='ema:send-notifications';
+    protected $signature='ema:send-notifications {--dry-run : Toon alleen het aantal openstaande berichten; verzend en wijzig niets}';
     protected $description='Verwerk openstaande EMA Smartschool-berichten (alleen indien geactiveerd)';
 
     public function handle(EmaWorkflow $ema): int
     {
-        if (!EmaWorkflow::ready() || !$ema->settings()['enabled']) return self::SUCCESS;
+        if (!EmaWorkflow::ready()) return self::SUCCESS;
+        if ($this->option('dry-run')) {
+            $this->info('Openstaande berichten: '.DB::table('ema_notifications')->where('school_id',EmaWorkflow::SCHOOL)->where('status','pending')->count().'. Niets verzonden of gewijzigd.');
+            return self::SUCCESS;
+        }
+        if (!$ema->settings()['enabled']) return self::SUCCESS;
         $lock=Cache::lock('ema-notification-worker',300);
         if (!$lock->get()) return self::SUCCESS;
         try {
@@ -26,20 +31,22 @@ class SendEmaNotifications extends Command
             if (!trim((string)$school->smartschool_wsdl) || !trim((string)$school->smartschool_accesscode)) return self::FAILURE;
             $soap=new SmartschoolSoap($school->smartschool_wsdl,$school->smartschool_accesscode);
             $staff=$ema->staff();
-            $this->queueReviewReminders($ema,$staff);
+            if (Cache::add('ema-review-reminders-check',true,now()->addMinutes(15))) $this->queueReviewReminders($ema,$staff);
             foreach (DB::table('ema_notifications')->where('school_id',EmaWorkflow::SCHOOL)->where('status','pending')->orderBy('id')->limit(25)->get() as $item) {
                 if (!$ema->settings()['enabled']) break;
                 $row=DB::table('ema_requests')->where('school_id',EmaWorkflow::SCHOOL)->where('id',$item->request_id)->first();
                 $person=$staff->get($item->user_id);
                 $valid=$row && (int)$row->revision===(int)$item->revision && $person && $person->username===$item->username && $ema->staffCan($person,'ema.view');
                 if ($valid) $valid=match($item->event){
-                    'review','reminder'=>$row->status==='review' && (int)$row->current_step===(int)$item->step && DB::table('ema_reviewers')->where('request_id',$row->id)->where('revision',$row->revision)->where('step',$item->step)->where('user_id',$item->user_id)->where('status','pending')->exists(),
+                    'review'=>$row->status==='review' && (int)$row->current_step===(int)$item->step && !DB::table('ema_reviewers')->where('request_id',$row->id)->where('revision',$row->revision)->where('step',$item->step)->where('user_id',$item->user_id)->where('status','!=','pending')->exists(),
+                    'reminder'=>$row->status==='review' && (int)$row->current_step===(int)$item->step && DB::table('ema_reviewers')->where('request_id',$row->id)->where('revision',$row->revision)->where('step',$item->step)->where('user_id',$item->user_id)->where('status','pending')->exists(),
                     'escalation'=>$row->status==='review' && (int)$row->current_step===(int)$item->step && $ema->staffCan($person,'ema.all.view'),
                     'submitted'=>$row->status==='review',
                     'rejected','reopened'=>$row->status==='rejected',
                     'refused'=>$row->status==='refused',
                     'approved','transport','tickets'=>in_array($row->status,['approved','planning','planned','completed'],true),
                     'planned'=>in_array($row->status,['planned','completed'],true),
+                    'completed'=>$row->status==='completed',
                     'cancelled'=>$row->status==='cancelled',
                     default=>false,
                 };

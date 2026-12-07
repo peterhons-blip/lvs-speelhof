@@ -22,6 +22,7 @@
 'Vervoer'=>implode(', ',array_map(fn($t)=>\App\Services\EmaWorkflow::TRANSPORT[$t]??$t,$details['transport']??[])),
 'Chauffeurs'=>implode(', ',$details['driver_names']??[]),
 'Vervoer besteld bij'=>$details['transport_provider']??'',
+'Schoolbus / voertuig'=>$details['school_bus']??'',
 'Totaalprijs bus'=>isset($details['bus_cost'])?'€ '.number_format((float)$details['bus_cost'],2,',','.'):'',
 'Totale kost'=>isset($details['cost_total'])?'€ '.number_format((float)$details['cost_total'],2,',','.'):'',
 'Kost per leerling'=>isset($details['cost_student'])?'€ '.number_format((float)$details['cost_student'],2,',','.'):'',
