@@ -34,6 +34,17 @@
 @case('recipients')
 @include('ema.settings.recipients')
 @break
+@case('planning')
+<section class="library-form-card ema-card"><h2>Planning per EMA-categorie</h2><p>Vink aan welke taken op de checklist komen. De instellingen worden vastgelegd bij indiening.</p>
+<div class="library-table-wrap"><table class="library-table"><thead><tr><th>Taak</th>@foreach(\App\Services\EmaNumbering::CATEGORIES as $label)<th>{{ $label }}</th>@endforeach</tr></thead><tbody>
+@foreach(\App\Services\EmaWorkflow::PLANNING_TASKS as $key=>$label)<tr><td>{{ $label }}</td>@foreach(\App\Services\EmaNumbering::CATEGORIES as $category=>$name)<td><input type="checkbox" name="planning_tasks[{{ $category }}][]" value="{{ $key }}" aria-label="{{ $label }} – {{ $name }}" @checked(in_array($key,$settings['planning_tasks'][$category]??[]))></td>@endforeach</tr>@endforeach
+</tbody></table></div></section>
+<section class="library-form-card ema-card"><h2>Aanvraagtermijnen en herinneringen</h2><div class="ema-form-grid">
+@foreach(\App\Services\EmaNumbering::CATEGORIES as $category=>$name)<div class="ema-field"><label>Minimale aanvraagtermijn {{ $name }} (kalenderdagen)</label><input type="number" name="minimum_days[{{ $category }}]" min="0" max="365" required value="{{ $settings['minimum_days'][$category]??0 }}"></div>@endforeach
+<div class="ema-field"><label for="reminder_days">Herinnering na werkdagen</label><input id="reminder_days" type="number" min="0" max="60" name="reminder_days" required value="{{ $settings['reminder_days'] }}"></div>
+<div class="ema-field"><label for="escalation_days">Escalatie naar directie na werkdagen</label><input id="escalation_days" type="number" min="0" max="60" name="escalation_days" required value="{{ $settings['escalation_days'] }}"></div>
+<p class="ema-help ema-full">0 schakelt de betreffende termijn uit. Werkdagen zijn maandag tot vrijdag; schoolvakanties worden niet automatisch uitgesloten. Escalatie gaat naar de directeur met volledige EMA-inzage. Smartschool-verzending moet ingeschakeld zijn.</p></div></section>
+@break
 @case('smartschool')
 @include('ema.settings.smartschool')
 @break

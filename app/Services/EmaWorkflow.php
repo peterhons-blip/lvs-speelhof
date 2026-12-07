@@ -9,11 +9,42 @@ use Illuminate\Validation\ValidationException;
 final class EmaWorkflow
 {
     public const SCHOOL = 1;
-    public const STATUSES = ['draft'=>'Concept','review'=>'Ter beoordeling','rejected'=>'Aan te passen','approved'=>'Goedgekeurd','planned'=>'Gepland','cancelled'=>'Geannuleerd'];
-    public const EVENTS = ['submitted'=>'Ingediend','review'=>'Goedkeuring gevraagd','rejected'=>'Aanpassing gevraagd','approved'=>'Definitief goedgekeurd','planned'=>'Ingepland','cancelled'=>'Geannuleerd','transport'=>'Eigen vervoer','tickets'=>'Bus / trein'];
+    public const STATUSES = ['draft'=>'Concept','review'=>'Ter beoordeling','rejected'=>'Aan te passen','approved'=>'Goedgekeurd – in te plannen','planning'=>'Inplanning bezig','planned'=>'Definitief ingepland','completed'=>'Afgerond','refused'=>'Geweigerd','cancelled'=>'Geannuleerd'];
+    public const EVENTS = ['submitted'=>'Ingediend','review'=>'Goedkeuring gevraagd','rejected'=>'Aanpassing gevraagd','refused'=>'Definitief geweigerd','reopened'=>'Goedkeuring heropend','reminder'=>'Herinnering beoordeling','escalation'=>'Beoordeling blijft open','approved'=>'Definitief goedgekeurd','planned'=>'Ingepland','cancelled'=>'Geannuleerd','transport'=>'Eigen vervoer','tickets'=>'Bus / trein'];
     public const TRANSPORT = ['walk'=>'Te voet','bike'=>'Fiets','bus'=>'Bus','train'=>'Trein','own'=>'Eigen vervoer','other'=>'Andere','none'=>'Geen vervoer'];
     public const TYPES = ['Excursie','Bedrijfsbezoek','Culturele activiteit','Sportactiviteit','Meerdaagse uitstap','Andere'];
     public const TARGETS = ['user'=>'Personeelslid','role'=>'Schoolrol','function'=>'Personeelsfunctie','applicant'=>'Aanvrager','team'=>'Begeleiders','teachers'=>'Vakleerkrachten betrokken klassen','mentors'=>'Titularissen betrokken klassen','drivers'=>'Chauffeurs','group_responsible'=>'Verantwoordelijke gekozen vakgroep','group_members'=>'Leden gekozen vakgroep'];
+
+    public const PLANNING_TASKS = [
+        'calendar'=>'Activiteit opgenomen in schoolkalender',
+        'untis'=>'Activiteit verwerkt in Untis',
+        'substitutions'=>'Vervangingen geregeld',
+        'supervision'=>'Toezichten geregeld',
+        'staff'=>'Betrokken leerkrachten geïnformeerd',
+        'transport'=>'Vervoer gereserveerd',
+        'reservation'=>'Reservatie activiteit bevestigd',
+        'timing'=>'Vertrek- en terugkeeruren gecontroleerd',
+        'parents'=>'Ouders geïnformeerd',
+        'students'=>'Leerlingen geïnformeerd',
+        'cost'=>'Kostprijs bevestigd',
+        'billing'=>'Facturatie of schoolrekening geregeld',
+        'leaders'=>'Begeleiders bevestigd',
+        'insurance'=>'Verzekering indien nodig gecontroleerd',
+        'contacts'=>'Noodcontacten beschikbaar',
+    ];
+
+    public static function planningTasks(object $row): array
+    {
+        $workflow=self::decode($row->workflow);
+        $keys=$workflow['planning_tasks'][$row->ema_category??'']??array_keys(self::PLANNING_TASKS);
+        return array_intersect_key(self::PLANNING_TASKS,array_flip($keys));
+    }
+
+    public static function planningProgress(object $row): array
+    {
+        $event=DB::table('ema_events')->where('request_id',$row->id)->where('revision',$row->revision)->whereIn('event',['planning_saved','planned'])->orderByDesc('id')->first();
+        return self::decode($event->snapshot??null)['checklist']??[];
+    }
 
     public static function ready(): bool
     {
@@ -45,6 +76,7 @@ final class EmaWorkflow
     public static function mergeSettings(array $stored): array
     {
         $config=array_replace(self::defaults(),$stored);
+        $config['templates']=array_replace(self::defaults()['templates'],$stored['templates']??[]);
         $rules=$stored['approval_rules']??null;
         $steps=$config['steps'];
         if (!empty($stored['approval_rules_configured']) || !is_array($rules) || count($rules)!==1 || count($steps)!==2) return $config;
@@ -69,6 +101,8 @@ final class EmaWorkflow
         $templates['tickets']['body']="De EMA {titel} is goedgekeurd en vereist bus- of treinvervoer. Bekijk de aanvraag voor tickets en kosten: {link}";
         return [
             'enabled'=>false,
+            'planning_tasks'=>array_fill_keys(['in','out','school'],array_keys(self::PLANNING_TASKS)),
+            'reminder_days'=>3,'escalation_days'=>5,'minimum_days'=>['in'=>0,'out'=>0,'school'=>0],
             'steps'=>[['name'=>'Vakgroep / pedagogische goedkeuring','mode'=>'any'],['name'=>'Directie','mode'=>'any']],
             'approval_rules'=>self::standardApprovalRules(),
             'approval_rules_configured'=>false,
@@ -223,7 +257,7 @@ final class EmaWorkflow
         $details=self::decode($row->details);
         $staff=$this->staff();
         $ids=$explicit;
-        if (in_array($event,['submitted','rejected','approved','planned','cancelled'],true)) $ids[]=(int)$row->applicant_id;
+        if (in_array($event,['submitted','rejected','refused','reopened','approved','planned','cancelled'],true)) $ids[]=(int)$row->applicant_id;
         foreach ($settings['recipient_rules'] as $rule) if ($rule['event']===$event && self::matches($rule,$details)) $ids=array_merge($ids,$this->resolve($rule,$row,$details,$staff,$settings));
         $ids=array_values(array_unique(array_map('intval',$ids)));
         $template=$settings['templates'][$event]??self::defaults()['templates'][$event];
@@ -245,6 +279,10 @@ final class EmaWorkflow
         $details=self::decode($row->details);
         if (!SchoolSubjectGroups::installed()) throw ValidationException::withMessages(['group'=>'Het personeelsvakgroepenbeheer moet eerst worden geïnstalleerd.']);
         $details['group']=SchoolSubjectGroups::choose($settings['groups']??[],(int)$row->applicant_id,$details['group']??null,true);
+        $minimum=(int)($settings['minimum_days'][$row->ema_category??'']??0);
+        if ($minimum>0 && \Illuminate\Support\Carbon::parse($row->starts_at,'Europe/Brussels')->lt(now('Europe/Brussels')->startOfDay()->addDays($minimum))) {
+            throw ValidationException::withMessages(['starts_at'=>'De aanvraagtermijn bedraagt minimaal '.$minimum.' kalenderdagen.']);
+        }
         $reviewers=$this->buildReviewers($row,$details,$settings);
         $row->ema_number=EmaNumbering::reserve($row);
         $row->revision++;

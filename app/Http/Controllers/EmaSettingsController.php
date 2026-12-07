@@ -21,6 +21,7 @@ class EmaSettingsController extends Controller
         'recipients'=>'Ontvangers',
         'smartschool'=>'Smartschool-verzending',
         'numbering'=>'EMA-nummering',
+        'planning'=>'Planning en termijnen',
     ];
 
     public function __construct(private EmaWorkflow $ema,private LibraryAccess $access) {}
@@ -51,7 +52,7 @@ class EmaSettingsController extends Controller
 
     private function fingerprint(array $config): string
     {
-        return hash('sha256',EmaWorkflow::encode(array_intersect_key($config,array_flip(['steps','groups','approval_rules','recipient_rules','enabled','approval_rules_configured','functions']))));
+        return hash('sha256',EmaWorkflow::encode(array_intersect_key($config,array_flip(['steps','groups','approval_rules','recipient_rules','enabled','approval_rules_configured','functions','planning_tasks','minimum_days','reminder_days','escalation_days']))));
     }
 
     public function index(Request $request)
@@ -167,13 +168,14 @@ class EmaSettingsController extends Controller
     public function update(Request $request)
     {
         $actor=$this->actor($request,'ema.settings.manage');
-        $head=$request->validate(['section'=>'required|in:steps,approvals,recipients,smartschool','version'=>'required|string|size:64']);
+        $head=$request->validate(['section'=>'required|in:steps,approvals,recipients,smartschool,planning','version'=>'required|string|size:64']);
         $tab=$head['section'];
         $validation=match($tab) {
             'steps'=>['steps'=>'required|array|min:1|max:8','steps.*.name'=>'required|string|max:100','steps.*.mode'=>'required|in:any,all','steps.*.original_step'=>'required|integer|min:0|max:8'],
             'approvals'=>$this->ruleValidation('approval_rules'),
             'recipients'=>$this->ruleValidation('recipient_rules'),
             'smartschool'=>['enabled'=>'nullable|in:1'],
+            'planning'=>['planning_tasks'=>'nullable|array','planning_tasks.*'=>'array','planning_tasks.*.*'=>'in:'.implode(',',array_keys(EmaWorkflow::PLANNING_TASKS)),'minimum_days'=>'required|array','minimum_days.*'=>'required|integer|min:0|max:365','reminder_days'=>'required|integer|min:0|max:60','escalation_days'=>'required|integer|min:0|max:60'],
         };
         $data=$request->validate($validation);
         $this->save($actor,function($config)use($data,$tab,$head,$request){
@@ -188,6 +190,14 @@ class EmaSettingsController extends Controller
                     break;
                 case 'recipients':
                     $config['recipient_rules']=$this->rules($data['recipient_rules']??[],'recipient_rules',$config['steps'],$config['groups']);
+                    break;
+                case 'planning':
+                    foreach (array_keys(EmaNumbering::CATEGORIES) as $category) {
+                        $config['planning_tasks'][$category]=array_values(array_unique($data['planning_tasks'][$category]??[]));
+                        $config['minimum_days'][$category]=(int)($data['minimum_days'][$category]??0);
+                    }
+                    $config['reminder_days']=(int)$data['reminder_days'];
+                    $config['escalation_days']=(int)$data['escalation_days'];
                     break;
                 case 'smartschool':
                     $config['enabled']=$request->boolean('enabled');

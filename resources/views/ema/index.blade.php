@@ -9,7 +9,7 @@
 <a class="library-button library-button-secondary" href="{{ route('ema.calendar') }}">Kalender</a>
 </div></div>
 <div class="ema-kpis">
-@foreach(['all'=>['Alle zichtbare aanvragen',$counts->sum()],'mine'=>['Mijn aanvragen',$mine],'review'=>['Te beoordelen',$inbox],'approved'=>['In te plannen',$counts['approved']??0],'planned'=>['Gepland',$counts['planned']??0],'rejected'=>['Aan te passen',$counts['rejected']??0],'draft'=>['Concepten',$counts['draft']??0]] as $key=>$tile)
+@foreach(['all'=>['Alle zichtbare aanvragen',$counts->sum()],'mine'=>['Mijn aanvragen',$mine],'review'=>['Te beoordelen',$inbox],'approved'=>['In te plannen',$counts['approved']??0],'planning'=>['Inplanning bezig',$counts['planning']??0],'planned'=>['Definitief ingepland',$counts['planned']??0],'completed'=>['Afgerond',$counts['completed']??0],'refused'=>['Geweigerd',$counts['refused']??0],'rejected'=>['Aan te passen',$counts['rejected']??0],'draft'=>['Concepten',$counts['draft']??0]] as $key=>$tile)
 @if($key!=='review' || $access->has(request(),'ema.approve'))
 <a class="ema-kpi {{ $filter===$key?'is-selected':'' }}" href="{{ route('ema.index',['filter'=>$key,'year'=>$year,'category'=>$category]) }}"><strong>{{ $tile[1] }}</strong><span>{{ $tile[0] }}</span></a>
 @endif

@@ -113,6 +113,15 @@ if(!isset($ownGroups[$defaultGroup])) $defaultGroup=count($ownGroups)===1?array_
 <p class="ema-help">Bewaar de aanvraag eerst als concept om offertes, programma’s of andere documenten toe te voegen.</p>
 @endif
 </section>
+<script>
+(function(){
+    const total=document.getElementById('cost_total'),count=document.getElementById('student_count'),student=document.getElementById('cost_student');
+    if(!total||!count||!student)return;
+    const hint=document.createElement('small');hint.className='ema-help';student.after(hint);
+    function refresh(){const n=Number(count.value);hint.textContent=total.value!==''&&n>0?'Berekend gemiddelde: € '+(Number(total.value)/n).toFixed(2).replace('.',',')+' per leerling. Laat leeg om dit automatisch over te nemen.':'';}
+    total.addEventListener('input',refresh);count.addEventListener('input',refresh);count.addEventListener('change',refresh);refresh();
+})();
+</script>
 </main>
 <script src="{{ asset('js/ema-school-form.js') }}?v=1" defer></script>
 <script>

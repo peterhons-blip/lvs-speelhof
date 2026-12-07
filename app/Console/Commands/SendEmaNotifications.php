@@ -26,17 +26,20 @@ class SendEmaNotifications extends Command
             if (!trim((string)$school->smartschool_wsdl) || !trim((string)$school->smartschool_accesscode)) return self::FAILURE;
             $soap=new SmartschoolSoap($school->smartschool_wsdl,$school->smartschool_accesscode);
             $staff=$ema->staff();
+            $this->queueReviewReminders($ema,$staff);
             foreach (DB::table('ema_notifications')->where('school_id',EmaWorkflow::SCHOOL)->where('status','pending')->orderBy('id')->limit(25)->get() as $item) {
                 if (!$ema->settings()['enabled']) break;
                 $row=DB::table('ema_requests')->where('school_id',EmaWorkflow::SCHOOL)->where('id',$item->request_id)->first();
                 $person=$staff->get($item->user_id);
                 $valid=$row && (int)$row->revision===(int)$item->revision && $person && $person->username===$item->username && $ema->staffCan($person,'ema.view');
                 if ($valid) $valid=match($item->event){
-                    'review'=>$row->status==='review' && (int)$row->current_step===(int)$item->step,
+                    'review','reminder'=>$row->status==='review' && (int)$row->current_step===(int)$item->step && DB::table('ema_reviewers')->where('request_id',$row->id)->where('revision',$row->revision)->where('step',$item->step)->where('user_id',$item->user_id)->where('status','pending')->exists(),
+                    'escalation'=>$row->status==='review' && (int)$row->current_step===(int)$item->step && $ema->staffCan($person,'ema.all.view'),
                     'submitted'=>$row->status==='review',
-                    'rejected'=>$row->status==='rejected',
-                    'approved','transport','tickets'=>in_array($row->status,['approved','planned'],true),
-                    'planned'=>$row->status==='planned',
+                    'rejected','reopened'=>$row->status==='rejected',
+                    'refused'=>$row->status==='refused',
+                    'approved','transport','tickets'=>in_array($row->status,['approved','planning','planned','completed'],true),
+                    'planned'=>in_array($row->status,['planned','completed'],true),
                     'cancelled'=>$row->status==='cancelled',
                     default=>false,
                 };
@@ -62,5 +65,28 @@ class SendEmaNotifications extends Command
             }
         } finally { $lock->release(); }
         return self::SUCCESS;
+    }
+    private function queueReviewReminders(EmaWorkflow $ema,$staff): void
+    {
+        $live=$ema->settings();
+        foreach (DB::table('ema_requests')->where('school_id',EmaWorkflow::SCHOOL)->where('status','review')->orderBy('id')->cursor() as $candidate) {
+            DB::transaction(function()use($ema,$staff,$live,$candidate){
+                $row=DB::table('ema_requests')->where('id',$candidate->id)->where('school_id',EmaWorkflow::SCHOOL)->lockForUpdate()->first();
+                if (!$row || $row->status!=='review') return;
+                $settings=EmaWorkflow::decode($row->workflow);$step=(int)$row->current_step;
+                $since=DB::table('ema_events')->where('request_id',$row->id)->where('revision',$row->revision)->whereIn('event',['submitted','step_approved'])->orderByDesc('id')->value('created_at');
+                if (!$since) return;
+                $days=\Illuminate\Support\Carbon::parse($since)->startOfDay()->diffInWeekdays(now()->startOfDay());
+                $pending=DB::table('ema_reviewers')->where('request_id',$row->id)->where('revision',$row->revision)->where('step',$step)->where('status','pending')->pluck('user_id')->all();
+                if (!$pending) return;
+                $reminder=(int)($settings['reminder_days']??$live['reminder_days']);
+                $escalation=(int)($settings['escalation_days']??$live['escalation_days']);
+                if ($reminder>0 && $days >= $reminder) $ema->enqueue($row,'reminder',$settings,null,$step,$pending);
+                if ($escalation>0 && $days >= $escalation) {
+                    $directors=array_filter($live['functions']['directeur']??[],fn($id)=>$staff->has($id) && $ema->staffCan($staff->get($id),'ema.all.view'));
+                    if ($directors) $ema->enqueue($row,'escalation',$settings,null,$step,$directors);
+                }
+            },3);
+        }
     }
 }
