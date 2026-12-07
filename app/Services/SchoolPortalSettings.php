@@ -57,10 +57,12 @@ final class SchoolPortalSettings
             'name'=>config('portal_tenancy.name'),'school_name'=>config('portal_tenancy.school_name'),
             'campus'=>config('portal_tenancy.campus'),'city'=>config('portal_tenancy.city'),
             'logo'=>config('portal_tenancy.logo'),
+            'logo_url'=>asset(config('portal_tenancy.logo')),'mark_url'=>asset('images/atheneum-portaal-icon.png'),'favicon_url'=>asset('atheneum-portaal-favicon.svg').'?v=1','favicon_type'=>'image/svg+xml',
         ];
         $row=$this->row();
+        $logo=SchoolBrand::hasLogo(SchoolContext::id())?route('school.brand.logo'):null;
         return ['name'=>$row->portal_name,'school_name'=>$row->school_name,'campus'=>$row->campus,
-            'city'=>$row->city,'logo'=>null];
+            'city'=>$row->city,'logo'=>null,'logo_url'=>$logo,'mark_url'=>null,'favicon_url'=>$logo,'favicon_type'=>'image/png'];
     }
 
     public function oauth(): array

@@ -3,6 +3,7 @@
 @section('title', session('ss_user') ? 'Dashboard' : 'Aanmelden')
 
 @section('content')
+    @php($schoolBrand=app(\App\Services\SchoolPortalSettings::class)->branding())
     @if(session('error'))
         <div class="portal-alert" role="alert">
             <strong>Aanmelden niet gelukt</strong>
@@ -13,17 +14,17 @@
     @if(!session('ss_user'))
         <main class="portal-login" aria-labelledby="login-title">
             <section class="portal-login-panel">
-                <img class="portal-login-logo" src="{{ asset(config('portal_tenancy.logo')) }}" alt="{{ config('portal_tenancy.school_name') }}">
+                @if($schoolBrand['logo_url'])<img class="portal-login-logo" src="{{ $schoolBrand['logo_url'] }}" alt="{{ $schoolBrand['school_name'] }}">@endif
                 <div class="portal-accent-line" aria-hidden="true"></div>
-                <p class="portal-eyebrow">CAMPUS SPEELHOF</p>
-                <h1 id="login-title">{{ config('portal_tenancy.name') }}</h1>
+                <p class="portal-eyebrow">{{ mb_strtoupper($schoolBrand['campus']?:$schoolBrand['school_name']) }}</p>
+                <h1 id="login-title">{{ $schoolBrand['name'] }}</h1>
                 <p class="portal-login-lead">Eén centrale plek voor leerlingenbegeleiding, aanvragen en schooladministratie.</p>
                 <a class="portal-login-cta" href="{{ route('login') }}">
                     <span class="portal-smartschool-mark" aria-hidden="true">S</span>
                     Aanmelden via Smartschool
                     <span aria-hidden="true">→</span>
                 </a>
-                <p class="portal-login-help">Meld je aan met je Smartschool-account van {{ config('portal_tenancy.school_name') }}.</p>
+                <p class="portal-login-help">Meld je aan met je Smartschool-account van {{ $schoolBrand['school_name'] }}.</p>
             </section>
             <aside class="portal-login-art" aria-hidden="true">
                 <div class="portal-art-orbit portal-art-orbit-one"></div>
@@ -35,17 +36,17 @@
                 <div class="portal-art-label">Samen werken aan sterke schoolorganisatie.</div>
             </aside>
         </main>
-        <footer class="portal-public-footer">{{ config('portal_tenancy.school_name') }} · {{ config('portal_tenancy.campus') }}</footer>
+        <footer class="portal-public-footer">{{ $schoolBrand['school_name'] }} · {{ $schoolBrand['campus'] }}</footer>
     @else
         <main class="portal-dashboard" aria-labelledby="dashboard-title">
             <div class="portal-dashboard-intro">
                 <div>
                     <p class="portal-eyebrow">MIJN WERKOMGEVING</p>
                     <h1 id="dashboard-title">Welkom, {{ session('ss_user.voornaam', 'collega') }}!</h1>
-                    <p>Welkom in {{ config('portal_tenancy.name') }}. Beheer leerlinginformatie, aanvragen en schooladministratie vanuit één centrale omgeving.</p>
+                    <p>Welkom in {{ $schoolBrand['name'] }}. Beheer leerlinginformatie, aanvragen en schooladministratie vanuit één centrale omgeving.</p>
                 </div>
                 <div class="portal-dashboard-brand" aria-hidden="true">
-                    <img src="{{ asset('images/atheneum-portaal-icon.png') }}" alt="" class="portal-dashboard-brand-image">
+                    @if($schoolBrand['mark_url']||$schoolBrand['logo_url'])<img src="{{ $schoolBrand['mark_url']?:$schoolBrand['logo_url'] }}" alt="" class="portal-dashboard-brand-image">@endif
                 </div>
             </div>
 

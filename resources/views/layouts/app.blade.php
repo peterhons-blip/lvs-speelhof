@@ -1,12 +1,12 @@
+@php($schoolBrand=app(\App\Services\SchoolPortalSettings::class)->branding())
 <!doctype html>
 <html lang="nl">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@yield('title', config('portal_tenancy.name')) · {{ config('portal_tenancy.school_name') }}</title>
-    <link rel="icon" type="image/svg+xml" href="{{ asset('atheneum-portaal-favicon.svg') }}?v=1">
-    <link rel="shortcut icon" type="image/svg+xml" href="{{ asset('atheneum-portaal-favicon.svg') }}?v=1">
-    <link rel="apple-touch-icon" href="{{ asset('images/atheneum-portaal-icon.png') }}">
+    <title>@yield('title', $schoolBrand['name']) · {{ $schoolBrand['school_name'] }}</title>
+    @if($schoolBrand['favicon_url'])<link rel="icon" type="{{ $schoolBrand['favicon_type'] }}" href="{{ $schoolBrand['favicon_url'] }}">@endif
+    @if($schoolBrand['mark_url'])<link rel="apple-touch-icon" href="{{ $schoolBrand['mark_url'] }}">@endif
     <link rel="stylesheet" href="{{ asset('css/lvs.css') }}">
     <link rel="stylesheet" href="{{ asset('css/portal.css') }}?v=56">
     <link rel="stylesheet" href="{{ asset('css/lvs-modern.css') }}?v=6">
@@ -19,12 +19,12 @@ $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccoun
 @if($ss_user)
     <div class="app portal-app">
         <header class="portal-topbar">
-            <a class="portal-brand" href="{{ route('home') }}" aria-label="{{ config('portal_tenancy.name') }}, naar dashboard">
-                <img src="{{ asset(config('portal_tenancy.logo')) }}" alt="{{ config('portal_tenancy.school_name') }}" class="portal-brand-logo">
+            <a class="portal-brand" href="{{ route('home') }}" aria-label="{{ $schoolBrand['name'] }}, naar dashboard">
+                @if($schoolBrand['logo_url'])<img src="{{ $schoolBrand['logo_url'] }}" alt="{{ $schoolBrand['school_name'] }}" class="portal-brand-logo">@endif
                 <span class="portal-brand-divider" aria-hidden="true"></span>
                 <span class="portal-brand-platform">
-                    <img class="portal-brand-mark" src="{{ asset('images/atheneum-portaal-icon.png') }}" alt="" aria-hidden="true">
-                    <span class="portal-brand-title">{{ config('portal_tenancy.name') }}</span>
+                    @if($schoolBrand['mark_url'])<img class="portal-brand-mark" src="{{ $schoolBrand['mark_url'] }}" alt="" aria-hidden="true">@endif
+                    <span class="portal-brand-title">{{ $schoolBrand['name'] }}</span>
                 </span>
             </a>
             <button type="button" class="portal-mobile-menu" aria-controls="portal-navigation" aria-expanded="false"><span aria-hidden="true">☰</span> Menu</button>
@@ -323,7 +323,7 @@ $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccoun
                     <span class="portal-nav-link is-disabled" aria-disabled="true"><span class="portal-nav-icon" aria-hidden="true">◇</span> Nascholingen <span class="portal-nav-lock" aria-hidden="true">⌁</span></span>
                     @endunless
                 </nav>
-                <div class="portal-sidebar-foot">{{ config('portal_tenancy.school_name') }}<br><span>{{ config('portal_tenancy.campus') }}</span></div>
+                <div class="portal-sidebar-foot">{{ $schoolBrand['school_name'] }}<br><span>{{ $schoolBrand['campus'] }}</span></div>
             </aside>
             <div class="portal-mobile-backdrop" hidden></div>
             <div class="portal-content">

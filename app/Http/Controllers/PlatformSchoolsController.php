@@ -50,6 +50,23 @@ final class PlatformSchoolsController extends Controller
         return response()->view('platform.school-edit',compact('record','settings','modules','selected','sync','syncReady'))->header('Cache-Control','private, no-store');
     }
 
+    public function logo(Request $request,LibraryAccess $access,int $school)
+    {
+        $this->authorizePlatform($request,$access);
+        abort_unless($school>1 && DB::table('scholen')->where('id',$school)->exists(),404);
+        return \App\Services\SchoolBrand::response($school);
+    }
+
+    public function uploadLogo(Request $request,LibraryAccess $access,int $school)
+    {
+        $actor=$this->authorizePlatform($request,$access);
+        abort_unless($school>1 && Schema::hasTable('school_portal_audit') && DB::table('school_portal_settings')->where('school_id',$school)->exists(),409);
+        $request->validate(['logo'=>'required|file|mimes:png|max:2048|dimensions:max_width=2000,max_height=2000']);
+        \App\Services\SchoolBrand::save($school,$request->file('logo'));
+        DB::table('school_portal_audit')->insert(['school_id'=>$school,'actor_id'=>$actor,'event'=>'branding_logo_saved','changed_fields'=>'["logo"]','created_at'=>now()]);
+        return redirect()->route('platform.schools.edit',$school)->with('success','Schoollogo opgeslagen.');
+    }
+
     public function update(Request $request,LibraryAccess $access,int $school)
     {
         $actor=$this->authorizePlatform($request,$access);

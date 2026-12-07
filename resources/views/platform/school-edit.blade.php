@@ -36,5 +36,13 @@
 </div></section>
 <div class="ema-actions"><button class="library-button library-button-primary">Instellingen bewaren</button></div>
 </form>
+@if($settings)
+<section class="library-form-card"><h2>Schoollogo</h2>
+@if(\App\Services\SchoolBrand::hasLogo($record->id))<img src="{{ route('platform.schools.logo',$record->id) }}" alt="Schoollogo" style="max-width:180px;max-height:100px;object-fit:contain">@endif
+<form method="post" enctype="multipart/form-data" action="{{ route('platform.schools.logo.upload',$record->id) }}">@csrf
+<label>PNG-bestand (maximaal 2 MB, 2000 × 2000 px)<input type="file" name="logo" accept="image/png" required></label>
+<button class="library-button library-button-secondary">Logo opslaan</button></form>
+</section>
+@endif
 </main>
 @endsection
