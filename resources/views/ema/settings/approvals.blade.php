@@ -5,7 +5,7 @@ $approvals=old('section')==='approvals'?array_values((array)old('approval_rules'
 <datalist id="ema-rule-groups">@foreach(array_keys($settings['groups']) as $group)<option value="{{ $group }}">@endforeach</datalist>
 <section class="library-form-card ema-card">
 <h2>Vakgroepverantwoordelijken</h2>
-<p class="ema-help">De standaardketen gebruikt bij stap 1 de verantwoordelijke van de gekozen vakgroep en bij stap 2 de directie. Deze koppeling geldt automatisch voor iedere vakgroep; specifieke regels hieronder kunnen de standaardketen aanpassen. Controleer de actuele personen en hun rechten.</p>
+<p class="ema-help">De standaardketen gebruikt bij stap 1 de verantwoordelijke van de gekozen vakgroep en bij stap 2 de personeelsfunctie Directeur. Deze koppeling geldt automatisch voor iedere vakgroep; specifieke regels hieronder kunnen de standaardketen aanpassen. Controleer de actuele personen en hun rechten.</p>
 @php $readyGroups=count(array_filter($groupReviewStatus,fn($g)=>$g['status']==='Klaar voor beoordeling')); @endphp
 <div class="ema-actions" style="margin:12px 0">
 <strong>{{ $readyGroups }} / {{ count($groupReviewStatus) }} vakgroepen hebben een actieve verantwoordelijke met EMA-rechten</strong>
@@ -20,7 +20,7 @@ $approvals=old('section')==='approvals'?array_values((array)old('approval_rules'
 </tbody></table></div>
 <p class="ema-help">Een verantwoordelijke kan zijn eigen EMA niet goedkeuren. Stel waar nodig een andere expliciete beoordelaar in. Aanvragers zonder vakgroep hebben een aparte passende regel nodig.</p>
 </section>
-<section class="library-form-card ema-card ema-settings-section" id="ema-approvals"><h2>Goedkeuringsregels</h2><p class="ema-help">Koppel iedere stap aan een personeelslid, schoolrol of de ingestelde verantwoordelijke van de gekozen vakgroep. Bij die laatste optie hoeft er geen individuele regel voor iedere vakgroep te bestaan. Je kunt meerdere regels per stap gebruiken. De meest specifieke passende regels krijgen voorrang, per betrokken klas. Een regel zonder filters is een algemene terugvalregel. Bij meerdere gelijkwaardige regels worden de beoordelaars samengevoegd.</p>
+<section class="library-form-card ema-card ema-settings-section" id="ema-approvals"><h2>Goedkeuringsregels</h2><p class="ema-help">Koppel iedere stap aan een personeelslid, schoolrol, personeelsfunctie of de ingestelde verantwoordelijke van de gekozen vakgroep. Bij die laatste optie hoeft er geen individuele regel voor iedere vakgroep te bestaan. Je kunt meerdere regels per stap gebruiken. De meest specifieke passende regels krijgen voorrang, per betrokken klas. Een regel zonder filters is een algemene terugvalregel. Bij meerdere gelijkwaardige regels worden de beoordelaars samengevoegd.</p>
 <div id="ema-approval-list" data-ema-list>
 @foreach($approvals as $index=>$rule) @include('ema.partials.rule-config',['kind'=>'approval_rules','index'=>$index,'rule'=>$rule]) @endforeach
 </div>

@@ -132,7 +132,7 @@ class PortalPermissionsController extends Controller
                 });
             })
             ->select('users.id', 'users.gebruikersnaam', 'users.voornaam', 'users.name',
-                'users.groupId', 'users.allowed_login', 'users.smartschool_active', 'users.smartschool_gebruikersnaam', 'groups.groupname')
+                'users.groupId', 'users.allowed_login', 'users.smartschool_active', 'users.smartschool_gebruikersnaam', 'groups.groupname','users.schoolid')
             ->when($sort === 'groep', function ($query) use ($direction) {
                 $query->orderByRaw("CASE groups.groupname
                     WHEN 'ICT-coördinator' THEN 0 WHEN 'directeur' THEN 1
@@ -145,7 +145,10 @@ class PortalPermissionsController extends Controller
             ->paginate(40)->withQueryString();
         $roles = LibraryAccess::LABELS;
         $groups = DB::table('groups')->pluck('id', 'groupname');
-        return view('beheer.users', compact('users', 'roles', 'groups'));
+        $functionsInstalled=\App\Services\StaffFunctions::installed();
+        $staffFunctions=\App\Services\StaffFunctions::map(1);
+        $functionLabels=\App\Services\StaffFunctions::LABELS;
+        return view('beheer.users', compact('users', 'roles', 'groups','functionsInstalled','staffFunctions','functionLabels'));
     }
 
     public function searchUsers(Request $request, LibraryAccess $access): \Illuminate\Http\JsonResponse

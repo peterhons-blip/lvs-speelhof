@@ -15,7 +15,7 @@
             <h1>Personeelsbeheer</h1>
             <p>De medewerkers komen rechtstreeks uit de bestaande LVS-tabellen <strong>users</strong> en <strong>groups</strong>. Er worden geen dubbele gebruikers aangemaakt.</p>
         </div>
-        <div class="portal-role-actions"><a class="library-button library-button-secondary" href="{{ route('beheer.staff-sync.index') }}">Personeel synchroniseren</a><a class="library-button library-button-secondary" href="{{ route('beheer.permissions.index') }}">Rollen en rechten</a></div>
+        <div class="portal-role-actions">@if($functionsInstalled && !session()->has('portal_preview'))<a class="library-button library-button-secondary" href="{{ route('beheer.staff-functions.index') }}">Personeelsfuncties</a>@endif <a class="library-button library-button-secondary" href="{{ route('beheer.staff-sync.index') }}">Personeel synchroniseren</a><a class="library-button library-button-secondary" href="{{ route('beheer.permissions.index') }}">Rollen en rechten</a></div>
     </div>
     @if(session('success'))<div class="library-message" role="status">{{ session('success') }}</div>@endif
     @if($errors->any())<div class="library-errors" role="alert"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
@@ -72,7 +72,7 @@
         <div data-management-results>
         <div class="library-table-wrap">
             <table class="library-table">
-                <thead><tr><th><input type="checkbox" data-select-all aria-label="Selecteer alle personen op deze pagina"></th><th><a href="{{ route('beheer.users.index', array_merge(request()->except(['sort', 'richting', 'page']), ['sort' => 'medewerker', 'richting' => request('sort', 'groep') === 'medewerker' && request('richting', 'asc') === 'asc' ? 'desc' : 'asc'])) }}" class="portal-column-sort" @if(request('sort', 'groep') === 'medewerker') aria-label="Medewerker, gesorteerd {{ request('richting', 'asc') === 'desc' ? 'aflopend' : 'oplopend' }}; klik om om te keren" @endif>Medewerker <span aria-hidden="true">{{ request('sort', 'groep') === 'medewerker' ? (request('richting', 'asc') === 'desc' ? '▼' : '▲') : '↕' }}</span></a></th><th><a href="{{ route('beheer.users.index', array_merge(request()->except(['sort', 'richting', 'page']), ['sort' => 'account', 'richting' => request('sort', 'groep') === 'account' && request('richting', 'asc') === 'asc' ? 'desc' : 'asc'])) }}" class="portal-column-sort" @if(request('sort', 'groep') === 'account') aria-label="Smartschool-account, gesorteerd {{ request('richting', 'asc') === 'desc' ? 'aflopend' : 'oplopend' }}; klik om om te keren" @endif>Smartschool-account <span aria-hidden="true">{{ request('sort', 'groep') === 'account' ? (request('richting', 'asc') === 'desc' ? '▼' : '▲') : '↕' }}</span></a></th><th><a href="{{ route('beheer.users.index', array_merge(request()->except(['sort', 'richting', 'page']), ['sort' => 'groep', 'richting' => request('sort', 'groep') === 'groep' && request('richting', 'asc') === 'asc' ? 'desc' : 'asc'])) }}" class="portal-column-sort" @if(request('sort', 'groep') === 'groep') aria-label="Huidige groep, gesorteerd {{ request('richting', 'asc') === 'desc' ? 'aflopend' : 'oplopend' }}; klik om om te keren" @endif>Huidige groep <span aria-hidden="true">{{ request('sort', 'groep') === 'groep' ? (request('richting', 'asc') === 'desc' ? '▼' : '▲') : '↕' }}</span></a></th><th>Nieuwe rol</th><th><a href="{{ route('beheer.users.index', array_merge(request()->except(['sort', 'richting', 'page']), ['sort' => 'aanmelden', 'richting' => request('sort', 'groep') === 'aanmelden' && request('richting', 'asc') === 'asc' ? 'desc' : 'asc'])) }}" class="portal-column-sort" @if(request('sort', 'groep') === 'aanmelden') aria-label="Aanmelden, gesorteerd {{ request('richting', 'asc') === 'desc' ? 'aflopend' : 'oplopend' }}; klik om om te keren" @endif>Aanmelden <span aria-hidden="true">{{ request('sort', 'groep') === 'aanmelden' ? (request('richting', 'asc') === 'desc' ? '▼' : '▲') : '↕' }}</span></a></th></tr></thead>
+                <thead><tr><th><input type="checkbox" data-select-all aria-label="Selecteer alle personen op deze pagina"></th><th><a href="{{ route('beheer.users.index', array_merge(request()->except(['sort', 'richting', 'page']), ['sort' => 'medewerker', 'richting' => request('sort', 'groep') === 'medewerker' && request('richting', 'asc') === 'asc' ? 'desc' : 'asc'])) }}" class="portal-column-sort" @if(request('sort', 'groep') === 'medewerker') aria-label="Medewerker, gesorteerd {{ request('richting', 'asc') === 'desc' ? 'aflopend' : 'oplopend' }}; klik om om te keren" @endif>Medewerker <span aria-hidden="true">{{ request('sort', 'groep') === 'medewerker' ? (request('richting', 'asc') === 'desc' ? '▼' : '▲') : '↕' }}</span></a></th><th><a href="{{ route('beheer.users.index', array_merge(request()->except(['sort', 'richting', 'page']), ['sort' => 'account', 'richting' => request('sort', 'groep') === 'account' && request('richting', 'asc') === 'asc' ? 'desc' : 'asc'])) }}" class="portal-column-sort" @if(request('sort', 'groep') === 'account') aria-label="Smartschool-account, gesorteerd {{ request('richting', 'asc') === 'desc' ? 'aflopend' : 'oplopend' }}; klik om om te keren" @endif>Smartschool-account <span aria-hidden="true">{{ request('sort', 'groep') === 'account' ? (request('richting', 'asc') === 'desc' ? '▼' : '▲') : '↕' }}</span></a></th><th><a href="{{ route('beheer.users.index', array_merge(request()->except(['sort', 'richting', 'page']), ['sort' => 'groep', 'richting' => request('sort', 'groep') === 'groep' && request('richting', 'asc') === 'asc' ? 'desc' : 'asc'])) }}" class="portal-column-sort" @if(request('sort', 'groep') === 'groep') aria-label="Huidige groep, gesorteerd {{ request('richting', 'asc') === 'desc' ? 'aflopend' : 'oplopend' }}; klik om om te keren" @endif>Huidige groep <span aria-hidden="true">{{ request('sort', 'groep') === 'groep' ? (request('richting', 'asc') === 'desc' ? '▼' : '▲') : '↕' }}</span></a></th><th>Functies</th><th>Nieuwe rol</th><th><a href="{{ route('beheer.users.index', array_merge(request()->except(['sort', 'richting', 'page']), ['sort' => 'aanmelden', 'richting' => request('sort', 'groep') === 'aanmelden' && request('richting', 'asc') === 'asc' ? 'desc' : 'asc'])) }}" class="portal-column-sort" @if(request('sort', 'groep') === 'aanmelden') aria-label="Aanmelden, gesorteerd {{ request('richting', 'asc') === 'desc' ? 'aflopend' : 'oplopend' }}; klik om om te keren" @endif>Aanmelden <span aria-hidden="true">{{ request('sort', 'groep') === 'aanmelden' ? (request('richting', 'asc') === 'desc' ? '▼' : '▲') : '↕' }}</span></a></th></tr></thead>
                 <tbody>
                 @forelse($users as $user)
                     @php($current = array_search($user->groupname, \App\Services\LibraryAccess::ROLES, true))
@@ -83,6 +83,14 @@
                         </td>
                         <td><strong>{{ $user->smartschool_gebruikersnaam ?: $user->gebruikersnaam }}</strong></td>
                         <td>{{ $user->groupname ?: 'Geen groep' }}</td>
+                        <td>
+                            @if($functionsInstalled && (int)$user->schoolid===1 && !session()->has('portal_preview'))
+                            @foreach(\App\Services\StaffFunctions::forUser($staffFunctions,(int)$user->id) as $key)
+                            <div>{{ $functionLabels[$key] }}</div>
+                            @endforeach
+                            <a class="library-button library-button-secondary" href="{{ route('beheer.staff-functions.edit',$user->id) }}">Functies bewerken</a>
+                            @else — @endif
+                        </td>
                         <td>
                             <form action="{{ route('beheer.users.update', $user->id) }}" method="post" class="portal-user-row portal-user-role-form">
                                 @csrf
@@ -106,7 +114,7 @@
                         </td>
                     </tr>
                 @empty
-                    <tr><td colspan="6">Geen personeelsaccounts gevonden.</td></tr>
+                    <tr><td colspan="7">Geen personeelsaccounts gevonden.</td></tr>
                 @endforelse
                 </tbody>
             </table>

@@ -63,8 +63,8 @@ final class EmaWorkflowTest extends TestCase
     {
         $defaults=EmaWorkflow::defaults();
         self::assertSame('group_responsible',$defaults['approval_rules'][0]['target']);
-        self::assertSame('directie',$defaults['approval_rules'][1]['value']);
-        $legacy=['approval_rules'=>[$defaults['approval_rules'][1]]];
+        self::assertSame('directeur',$defaults['approval_rules'][1]['value']);
+        $legacy=['approval_rules'=>[array_replace($defaults['approval_rules'][1],['target'=>'role','value'=>'directie'])]];
         self::assertSame($defaults['approval_rules'],EmaWorkflow::mergeSettings($legacy)['approval_rules']);
         $legacy['approval_rules_configured']=true;
         self::assertSame($legacy['approval_rules'],EmaWorkflow::mergeSettings($legacy)['approval_rules']);

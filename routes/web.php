@@ -264,6 +264,10 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
         Route::get('/vakgroepen/import',[\App\Http\Controllers\SubjectGroupsController::class,'reviewImport'])->name('subject-groups.import.review');
         Route::post('/vakgroepen/import/toepassen',[ \App\Http\Controllers\SubjectGroupsController::class,'applyImport'])->middleware('throttle:5,1')->name('subject-groups.import.apply');
         Route::delete('/vakgroepen',[\App\Http\Controllers\SubjectGroupsController::class,'destroy'])->middleware('throttle:10,1')->name('subject-groups.destroy');
+        Route::get('/gebruikers/functies',[\App\Http\Controllers\StaffFunctionsController::class,'index'])->name('staff-functions.index');
+        Route::post('/gebruikers/functies',[\App\Http\Controllers\StaffFunctionsController::class,'saveFunction'])->middleware('throttle:20,1')->name('staff-functions.save');
+        Route::get('/gebruikers/{staff}/functies',[\App\Http\Controllers\StaffFunctionsController::class,'edit'])->whereNumber('staff')->name('staff-functions.edit');
+        Route::put('/gebruikers/{staff}/functies',[\App\Http\Controllers\StaffFunctionsController::class,'savePerson'])->whereNumber('staff')->middleware('throttle:20,1')->name('staff-functions.person.save');
         Route::get('/gebruikers', [\App\Http\Controllers\PortalPermissionsController::class, 'users'])->middleware(\App\Http\Middleware\RequirePortalPermission::class.':beheer.staff.manage')->name('users.index');
         Route::post('/gebruikers/bulk', [\App\Http\Controllers\PortalPermissionsController::class, 'bulkUpdate'])
             ->middleware(\App\Http\Middleware\RequirePortalPermission::class.':beheer.staff.manage')

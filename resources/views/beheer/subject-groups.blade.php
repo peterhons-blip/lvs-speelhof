@@ -29,7 +29,8 @@ $pendingCount=array_sum(array_map(fn($g)=>count($g['pending']??[]),$groups));
 </div>
 <section class="library-form-card ema-card">
 <h2>Verantwoordelijken per functie</h2>
-<p class="ema-help">Wijs in één keer de adjunct-directeur, TAC en pedagogisch coördinator toe aan de vakgroepen met die functiekleur uit het overzicht. Alleen nog niet toegewezen vakgroepen worden ingevuld; bestaande keuzes blijven behouden.</p>
+@if(\App\Services\StaffFunctions::installed() && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.staff.manage'))<div class="ema-actions"><a class="library-button library-button-secondary" href="{{ route('beheer.staff-functions.index') }}">Personeelsfuncties instellen</a></div>@endif
+<p class="ema-help">Bij voorkeur stel je de functies centraal in bij Personeelsbeheer. Zonder individuele keuze gebruikt elke vakgroep automatisch de unieke medewerker met de ingestelde functie. Hieronder kun je indien nodig specifieke personen vastleggen.</p>
 <form method="post" action="{{ route('beheer.subject-groups.responsibles') }}" style="margin-top:14px!important">
 @csrf
 <input type="hidden" name="version" value="{{ $version }}">
@@ -37,7 +38,7 @@ $pendingCount=array_sum(array_map(fn($g)=>count($g['pending']??[]),$groups));
 @foreach(\App\Services\SchoolSubjectGroups::RESPONSIBLE_ROLES as $role=>$label)
 @php
 $roleGroups=array_filter($groups,fn($group)=>($group['kind']??'vakgroep')==='vakgroep' && ($group['responsible_role']??'')===$role);
-$missing=count(array_filter($roleGroups,fn($group)=>empty($group['responsible_id'])));
+$missing=count(array_filter($roleGroups,fn($group)=>empty($group['responsible_id']) && !\App\Services\StaffFunctions::unique($functionMap,$role)));
 @endphp
 <div class="ema-field"><label for="role-staff-{{ $role }}">{{ $label }}</label><select id="role-staff-{{ $role }}" name="role_staff[{{ $role }}]" @disabled(!$missing)>
 <option value="">Niet wijzigen</option>
@@ -62,9 +63,9 @@ $missing=count(array_filter($roleGroups,fn($group)=>empty($group['responsible_id
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px;align-items:start">
 <section class="library-form-card ema-card"><div class="ema-actions" style="justify-content:space-between"><h2>Groepen</h2><a href="{{ route('beheer.subject-groups.index',['new'=>1]) }}" class="library-button library-button-primary">+ Nieuwe groep</a></div>
 @forelse($groups as $name=>$group)
-@php $lead=$staff->get($group['responsible_id']??0); @endphp
+@php $lead=$staff->get($effectiveGroups[$name]['responsible_id']??0); @endphp
 <div class="ema-list-row" @if($selected===$name) style="background:#eff8f9;padding:10px;border-radius:6px" @endif>
-<div><a href="{{ route('beheer.subject-groups.index',['group'=>$name]) }}" @if($selected===$name) aria-current="page" @endif><strong>{{ $name }}</strong></a><div class="ema-help">{{ \App\Services\SchoolSubjectGroups::RESPONSIBLE_ROLES[$group['responsible_role']??'']??\App\Services\SchoolSubjectGroups::KINDS[$group['kind']??'vakgroep'] }} @if(!empty($group['room'])) · {{ $group['room'] }} @endif</div><div class="ema-help">{{ $lead?\App\Services\EmaWorkflow::name($lead):'Geen verantwoordelijke ingesteld' }}</div>@if(!empty($group['pending']))<div class="ema-help" style="color:#805510">{{ count($group['pending']) }} te controleren</div>@endif</div>
+<div><a href="{{ route('beheer.subject-groups.index',['group'=>$name]) }}" @if($selected===$name) aria-current="page" @endif><strong>{{ $name }}</strong></a><div class="ema-help">{{ \App\Services\SchoolSubjectGroups::RESPONSIBLE_ROLES[$group['responsible_role']??'']??\App\Services\SchoolSubjectGroups::KINDS[$group['kind']??'vakgroep'] }} @if(!empty($group['room'])) · {{ $group['room'] }} @endif</div><div class="ema-help">{{ $lead?\App\Services\EmaWorkflow::name($lead):'Geen verantwoordelijke ingesteld' }} @if($lead && empty($group['responsible_id'])) · via functie @endif</div>@if(!empty($group['pending']))<div class="ema-help" style="color:#805510">{{ count($group['pending']) }} te controleren</div>@endif</div>
 <span class="ema-status">{{ count($group['members']??[]) }} leden</span>
 </div>
 @empty<p class="ema-help">Maak een groep aan of importeer de samenstelling.</p>@endforelse
@@ -79,14 +80,14 @@ $missing=count(array_filter($roleGroups,fn($group)=>empty($group['responsible_id
 <div class="ema-field"><label for="kind">Type groep</label><select id="kind" name="kind">@foreach(\App\Services\SchoolSubjectGroups::KINDS as $key=>$label)<option value="{{ $key }}" @selected(old('kind',$record['kind'])===$key)>{{ $label }}</option>@endforeach</select></div>
 <div class="ema-field"><label for="room">Lokaal / werkruimte</label><input id="room" name="room" maxlength="100" value="{{ old('room',$record['room']) }}"></div>
 <div class="ema-field ema-full"><label for="responsible-role">Functie verantwoordelijke</label><select id="responsible-role" name="responsible_role"><option value="">Niet ingesteld / andere functie</option>@foreach(\App\Services\SchoolSubjectGroups::RESPONSIBLE_ROLES as $key=>$label)<option value="{{ $key }}" @selected(old('responsible_role',$record['responsible_role'])===$key)>{{ $label }}</option>@endforeach</select></div>
-<div class="ema-field ema-full"><label for="responsible-id">Verantwoordelijke persoon</label><select name="responsible_id" id="responsible-id"><option value="">Nog niet ingesteld</option>
+<div class="ema-field ema-full"><label for="responsible-id">Verantwoordelijke persoon</label><select name="responsible_id" id="responsible-id"><option value="">Automatisch via functie</option>
 @foreach($staff as $person)
 @if(\App\Services\SchoolSubjectGroups::active($person) || (int)$responsible===(int)$person->id)
 <option value="{{ $person->id }}" @selected((int)$responsible===(int)$person->id)>{{ \App\Services\EmaWorkflow::name($person) }}{{ !\App\Services\SchoolSubjectGroups::active($person)?' (inactief)':(!$person->allowed_login?' (portaal nog niet actief)':'') }}</option>
 @endif
 @endforeach
 @if($responsible && !$staff->has((int)$responsible))<option value="{{ $responsible }}" selected>Onbeschikbaar account #{{ $responsible }}</option>@endif
-</select><p class="ema-help">De verantwoordelijke hoeft geen lid van deze vakgroep te zijn. Geef de persoon afzonderlijk EMA-beoordelingsrechten indien nodig.</p></div>
+</select><p class="ema-help">Een specifieke persoon heeft voorrang op de functie. Zonder specifieke persoon moet de functie aan precies één medewerker toegewezen zijn. De verantwoordelijke hoeft geen lid te zijn en heeft afzonderlijk EMA-beoordelingsrechten nodig.</p></div>
 </div>
 <div class="ema-field" style="margin-top:14px"><label for="member-search">Personeelsleden koppelen</label><input id="member-search" type="search" placeholder="Zoek naam of gebruikersnaam..." autocomplete="off">
 <div class="ema-checklist" id="member-list" style="max-height:430px;margin-top:8px">

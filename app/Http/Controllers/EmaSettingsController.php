@@ -6,6 +6,7 @@ use App\Services\EmaWorkflow;
 use App\Services\EmaNumbering;
 use App\Services\ClassStaffLinks;
 use App\Services\SchoolSubjectGroups;
+use App\Services\StaffFunctions;
 use App\Services\LibraryAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -39,16 +40,18 @@ class EmaSettingsController extends Controller
             DB::table('ema_settings')->insertOrIgnore(['school_id'=>EmaWorkflow::SCHOOL,'configuration'=>EmaWorkflow::encode(EmaWorkflow::defaults()),'created_at'=>now(),'updated_at'=>now()]);
             $row=DB::table('ema_settings')->where('school_id',EmaWorkflow::SCHOOL)->lockForUpdate()->first();
             $config=EmaWorkflow::mergeSettings(EmaWorkflow::decode($row->configuration));
-            $config['groups']=SchoolSubjectGroups::groups(EmaWorkflow::SCHOOL,$config['groups'],true);
+            $config['functions']=StaffFunctions::map(EmaWorkflow::SCHOOL);
+            $config['groups']=StaffFunctions::effectiveGroups(SchoolSubjectGroups::groups(EmaWorkflow::SCHOOL,$config['groups'],true),$config['functions']);
             $config=$change($config);
             if (SchoolSubjectGroups::installed()) unset($config['groups']);
+            unset($config['functions']);
             DB::table('ema_settings')->where('school_id',EmaWorkflow::SCHOOL)->update(['configuration'=>EmaWorkflow::encode($config),'updated_by'=>$actor,'updated_at'=>now()]);
         });
     }
 
     private function fingerprint(array $config): string
     {
-        return hash('sha256',EmaWorkflow::encode(array_intersect_key($config,array_flip(['steps','groups','approval_rules','recipient_rules','enabled','approval_rules_configured']))));
+        return hash('sha256',EmaWorkflow::encode(array_intersect_key($config,array_flip(['steps','groups','approval_rules','recipient_rules','enabled','approval_rules_configured','functions']))));
     }
 
     public function index(Request $request)
@@ -105,11 +108,12 @@ class EmaSettingsController extends Controller
             $class=(int)($row['class_id']??0);
             if ($class && !$classes->has($class)) throw ValidationException::withMessages([$kind=>'Ongeldige klas in een regel.']);
             if ($target==='user' && (!ctype_digit($value)||!$staff->has((int)$value))) throw ValidationException::withMessages([$kind=>'Kies een actief personeelslid in elke persoonsregel.']);
+            if ($target==='function' && !array_key_exists($value,StaffFunctions::LABELS)) throw ValidationException::withMessages([$kind=>'Kies een geldige personeelsfunctie.']);
             if ($target==='role' && !array_key_exists($value,LibraryAccess::ROLES)) throw ValidationException::withMessages([$kind=>'Kies een geldige schoolrol.']);
             if ($kind==='approval_rules' && ((int)$row['step']<1 || (int)$row['step']>count($steps))) throw ValidationException::withMessages([$kind=>'Goedkeuringsregel verwijst naar een niet-bestaande stap.']);
             $group=trim((string)($row['group']??''));
             if ($group!=='' && !array_key_exists($group,$groups)) throw ValidationException::withMessages([$kind=>'Vakgroep in een regel is niet aanwezig in de vakgroepindeling: '.$group]);
-            $result[]=['ema_category'=>$row['ema_category']??'','subject'=>trim((string)($row['subject']??'')),'group'=>$group,'class_id'=>$class,'transport'=>$row['transport']??'','target'=>$target,'value'=>in_array($target,['user','role'],true)?$value:'']+($kind==='approval_rules'?['step'=>(int)$row['step']]:['event'=>$row['event']]);
+            $result[]=['ema_category'=>$row['ema_category']??'','subject'=>trim((string)($row['subject']??'')),'group'=>$group,'class_id'=>$class,'transport'=>$row['transport']??'','target'=>$target,'value'=>in_array($target,['user','role','function'],true)?$value:'']+($kind==='approval_rules'?['step'=>(int)$row['step']]:['event'=>$row['event']]);
         }
         return $result;
     }
@@ -123,7 +127,7 @@ class EmaSettingsController extends Controller
             $key.'.*.group'=>'nullable|string|max:100',
             $key.'.*.class_id'=>'nullable|integer|min:0',
             $key.'.*.transport'=>'nullable|in:'.implode(',',array_keys(EmaWorkflow::TRANSPORT)),
-            $key.'.*.target'=>'required|in:'.($key==='approval_rules'?'user,role,group_responsible':implode(',',array_keys(EmaWorkflow::TARGETS))),
+            $key.'.*.target'=>'required|in:'.($key==='approval_rules'?'user,role,function,group_responsible':implode(',',array_keys(EmaWorkflow::TARGETS))),
             $key.'.*.value'=>'nullable|string|max:100',
         ]+($key==='approval_rules'
             ?[$key.'.*.step'=>'required|integer|min:1|max:8']

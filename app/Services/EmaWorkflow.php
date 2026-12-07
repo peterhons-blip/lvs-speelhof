@@ -13,7 +13,7 @@ final class EmaWorkflow
     public const EVENTS = ['submitted'=>'Ingediend','review'=>'Goedkeuring gevraagd','rejected'=>'Aanpassing gevraagd','approved'=>'Definitief goedgekeurd','planned'=>'Ingepland','cancelled'=>'Geannuleerd','transport'=>'Eigen vervoer','tickets'=>'Bus / trein'];
     public const TRANSPORT = ['walk'=>'Te voet','bike'=>'Fiets','bus'=>'Bus','train'=>'Trein','own'=>'Eigen vervoer','other'=>'Andere','none'=>'Geen vervoer'];
     public const TYPES = ['Excursie','Bedrijfsbezoek','Culturele activiteit','Sportactiviteit','Meerdaagse uitstap','Andere'];
-    public const TARGETS = ['user'=>'Personeelslid','role'=>'Schoolrol','applicant'=>'Aanvrager','team'=>'Begeleiders','teachers'=>'Vakleerkrachten betrokken klassen','mentors'=>'Titularissen betrokken klassen','drivers'=>'Chauffeurs','group_responsible'=>'Verantwoordelijke gekozen vakgroep','group_members'=>'Leden gekozen vakgroep'];
+    public const TARGETS = ['user'=>'Personeelslid','role'=>'Schoolrol','function'=>'Personeelsfunctie','applicant'=>'Aanvrager','team'=>'Begeleiders','teachers'=>'Vakleerkrachten betrokken klassen','mentors'=>'Titularissen betrokken klassen','drivers'=>'Chauffeurs','group_responsible'=>'Verantwoordelijke gekozen vakgroep','group_members'=>'Leden gekozen vakgroep'];
 
     public static function ready(): bool
     {
@@ -37,7 +37,7 @@ final class EmaWorkflow
         $base=['ema_category'=>'','subject'=>'','group'=>'','class_id'=>0,'transport'=>''];
         return [
             $base+['step'=>1,'target'=>'group_responsible','value'=>''],
-            $base+['step'=>2,'target'=>'role','value'=>'directie'],
+            $base+['step'=>2,'target'=>'function','value'=>'directeur'],
         ];
     }
 
@@ -90,7 +90,8 @@ final class EmaWorkflow
     {
         $raw=DB::table('ema_settings')->where('school_id',self::SCHOOL)->value('configuration');
         $config=self::mergeSettings(self::decode($raw));
-        $config['groups']=SchoolSubjectGroups::groups(self::SCHOOL,$config['groups']);
+        $config['functions']=StaffFunctions::map(self::SCHOOL);
+        $config['groups']=StaffFunctions::effectiveGroups(SchoolSubjectGroups::groups(self::SCHOOL,$config['groups']),$config['functions']);
         return $config;
     }
 
@@ -154,12 +155,14 @@ final class EmaWorkflow
         return count(array_filter([$rule['subject']??'',$rule['group']??'',$rule['class_id']??0,$rule['transport']??'',$rule['ema_category']??'']));
     }
 
-    private function resolve(array $rule,object $row,array $details,$staff,array $groups): array
+    private function resolve(array $rule,object $row,array $details,$staff,array $settings): array
     {
+        $groups=$settings['groups']??[];
         $target=$rule['target'];
         $ids=match($target){
             'user'=>[(int)$rule['value']],
             'role'=>$staff->filter(fn($u)=>mb_strtolower($u->groupname)===mb_strtolower(LibraryAccess::ROLES[$rule['value']]??''))->keys()->all(),
+            'function'=>$settings['functions'][$rule['value']]??[],
             'group_responsible'=>[(int)($groups[$details['group']??'']['responsible_id']??0)],
             'group_members'=>$groups[$details['group']??'']['members']??[],
             'applicant'=>[(int)$row->applicant_id],
@@ -193,7 +196,7 @@ final class EmaWorkflow
                 if (!$rules) throw ValidationException::withMessages(['workflow'=>'Geen verantwoordelijke ingesteld voor stap '.$number.' ('.$step['name'].').']);
                 $specificity=max(array_map([self::class,'specificity'],$rules));
                 $matched=[];
-                foreach ($rules as $rule) if (self::specificity($rule)===$specificity) $matched=array_merge($matched,$this->resolve($rule,$row,$details,$staff,$settings['groups']??[]));
+                foreach ($rules as $rule) if (self::specificity($rule)===$specificity) $matched=array_merge($matched,$this->resolve($rule,$row,$details,$staff,$settings));
                 $matched=array_values(array_filter(array_diff(array_unique($matched),[(int)$row->applicant_id]),fn($id)=>$this->staffCan($staff->get($id),'ema.view') && $this->staffCan($staff->get($id),'ema.approve')));
                 if (!$matched) {
                     $usesGroup=false;
@@ -221,7 +224,7 @@ final class EmaWorkflow
         $staff=$this->staff();
         $ids=$explicit;
         if (in_array($event,['submitted','rejected','approved','planned','cancelled'],true)) $ids[]=(int)$row->applicant_id;
-        foreach ($settings['recipient_rules'] as $rule) if ($rule['event']===$event && self::matches($rule,$details)) $ids=array_merge($ids,$this->resolve($rule,$row,$details,$staff,$settings['groups']??[]));
+        foreach ($settings['recipient_rules'] as $rule) if ($rule['event']===$event && self::matches($rule,$details)) $ids=array_merge($ids,$this->resolve($rule,$row,$details,$staff,$settings));
         $ids=array_values(array_unique(array_map('intval',$ids)));
         $template=$settings['templates'][$event]??self::defaults()['templates'][$event];
         $url=route('ema.show',$row->id);

@@ -33,7 +33,9 @@ class SubjectGroupsController extends Controller
         abort_if($selected!==null && !array_key_exists($selected,$groups),404);
         $staff=$installed?SchoolSubjectGroups::staff(self::SCHOOL):collect();
         $version=SchoolSubjectGroups::fingerprint($groups);
-        return response()->view('beheer.subject-groups',compact('installed','groups','selected','staff','version'))->header('Cache-Control','private, no-store');
+        $functionMap=\App\Services\StaffFunctions::map(self::SCHOOL);
+        $effectiveGroups=\App\Services\StaffFunctions::effectiveGroups($groups,$functionMap);
+        return response()->view('beheer.subject-groups',compact('installed','groups','selected','staff','version','functionMap','effectiveGroups'))->header('Cache-Control','private, no-store');
     }
 
     public function save(Request $request)
