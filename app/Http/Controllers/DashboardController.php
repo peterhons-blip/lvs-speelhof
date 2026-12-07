@@ -103,7 +103,11 @@ class DashboardController extends Controller
                         ->whereColumn('er.revision','ema_requests.revision')->whereColumn('er.step','ema_requests.current_step')
                         ->where('er.user_id',$actor)->where('er.status','pending'))->count();
             }
-            if ($access->has(request(),'ema.plan')) $ema['In te plannen']=(clone $scope)->where('status','approved')->count();
+            if ($access->has(request(),'ema.plan')) {
+                $ema['In te plannen']=(clone $scope)->where('status','approved')->count();
+                $ema['Inplanning bezig']=(clone $scope)->where('status','planning')->count();
+                $ema['Binnen 7 dagen / te laat']=(clone $scope)->whereIn('status',['approved','planning'])->where('starts_at','<=',now()->addDays(7))->count();
+            }
         }
         return view('home', compact('lvs', 'bibliotheek', 'ema'));
     }

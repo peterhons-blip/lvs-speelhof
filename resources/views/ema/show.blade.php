@@ -60,12 +60,36 @@
 @empty<p class="ema-help">Er is nog geen goedkeuringsketen vastgelegd. Dat gebeurt bij indiening.</p>
 @endforelse
 </section>
+@if($canReassign)
+<section class="library-form-card ema-card"><h2>Vervangende beoordelaar</h2><p class="ema-help">Wijs alleen bij afwezigheid een andere onafhankelijke beoordelaar toe. De oorspronkelijke toewijzing blijft zichtbaar in de historiek.</p>
+<form method="post" action="{{ route('ema.review.reassign',$row->id) }}" class="ema-form-grid">@csrf<input type="hidden" name="revision" value="{{ $row->revision }}"><input type="hidden" name="step" value="{{ $row->current_step }}">
+<div class="ema-field"><label for="reviewer">Huidige beoordelaar</label><select id="reviewer" name="reviewer" required><option value="">Kies...</option>@foreach($reviews->get($row->current_step,collect())->where('status','pending') as $review)<option value="{{ $review->id }}">{{ $review->name }}</option>@endforeach</select></div>
+<div class="ema-field"><label for="replacement">Vervanger</label><select id="replacement" name="replacement" required><option value="">Kies...</option>@foreach($reviewCandidates as $person)<option value="{{ $person->id }}">{{ \App\Services\EmaWorkflow::name($person) }}</option>@endforeach</select></div>
+<div class="ema-field ema-full"><label for="reassign-note">Reden</label><textarea id="reassign-note" name="note" required maxlength="3000"></textarea></div><div class="ema-actions"><button class="library-button library-button-secondary">Vervanger toewijzen</button></div></form></section>
+@endif
+@if($canFinance)
+<section class="library-form-card ema-card"><h2>Financiële opvolging</h2><p class="ema-help">Registratie van de werkelijke kosten; dit wijzigt de goedgekeurde aanvraag niet.</p>
+<form method="post" action="{{ route('ema.finance',$row->id) }}" class="ema-form-grid">@csrf<input type="hidden" name="revision" value="{{ $row->revision }}"><input type="hidden" name="finance_version" value="{{ hash('sha256',\App\Services\EmaWorkflow::encode($finance)) }}">
+<div class="ema-field"><label for="actual-cost">Werkelijke totale kost (€)</label><input id="actual-cost" name="actual_cost" type="number" step=".01" min="0" max="1000000" value="{{ old('actual_cost',$finance['actual_cost']??'') }}"></div>
+<div class="ema-field"><label for="actual-student">Werkelijke bijdrage per leerling (€)</label><input id="actual-student" name="actual_student" type="number" step=".01" min="0" max="100000" value="{{ old('actual_student',$finance['actual_student']??'') }}"></div>
+<div class="ema-field"><label for="invoice-state">Facturatie</label><select id="invoice-state" name="invoice_state">@foreach(['todo'=>'Te verwerken','received'=>'Factuur ontvangen','processed'=>'Verwerkt','na'=>'Niet van toepassing'] as $value=>$label)<option value="{{ $value }}" @selected(old('invoice_state',$finance['invoice_state']??'todo')===$value)>{{ $label }}</option>@endforeach</select></div>
+<div class="ema-field"><label for="finance-reference">Factuurreferentie</label><input id="finance-reference" name="reference" maxlength="200" value="{{ old('reference',$finance['reference']??'') }}"></div>
+<div class="ema-field ema-full"><label for="finance-note">Financiële opmerking</label><textarea id="finance-note" name="note" maxlength="3000">{{ old('note',$finance['note']??'') }}</textarea></div><div class="ema-actions"><button class="library-button library-button-secondary">Financiële opvolging bewaren</button></div></form></section>
+@endif
+@if($canInternal)
+<section class="library-form-card ema-card"><h2>Interne opmerkingen</h2><p class="ema-help">Alleen zichtbaar voor de organisator en het bevoegd planningspersoneel.</p>
+@forelse($internalNotes as $entry)<div class="ema-list-row"><div><strong>{{ $entry->actor_name }}</strong><p class="ema-history-note">{{ $entry->note }}</p></div><small>{{ $entry->created_at }}</small></div>@empty<p class="ema-help">Nog geen interne opmerkingen.</p>@endforelse
+@if((int)$row->applicant_id===app(\App\Services\LibraryAccess::class)->staffId(request()) || app(\App\Services\LibraryAccess::class)->has(request(),'ema.plan'))
+<form method="post" action="{{ route('ema.note',$row->id) }}">@csrf<input type="hidden" name="revision" value="{{ $row->revision }}"><div class="ema-field"><label for="internal-note">Opmerking toevoegen</label><textarea id="internal-note" name="note" maxlength="3000" required></textarea></div><button class="library-button library-button-secondary">Opmerking bewaren</button></form>
+@endif
+</section>
+@endif
 <section class="library-form-card ema-card"><h2>Bijlagen</h2>
 @forelse($attachments as $item)<div class="ema-list-row"><a href="{{ route('ema.attachments.download',[$row->id,$item->id]) }}">{{ $item->name }}</a><small>{{ number_format($item->size/1024,0,',','.') }} KB</small></div>@empty<p class="ema-help">Geen bijlagen.</p>@endforelse
 @if($canEdit)<a class="library-button library-button-secondary" href="{{ route('ema.edit',$row->id) }}">Bijlagen beheren</a>@endif
 </section>
 <section class="library-form-card ema-card"><h2>Historiek</h2><div class="library-table-wrap"><table class="library-table"><thead><tr><th>Datum</th><th>Versie</th><th>Actie</th><th>Uitgevoerd door</th><th>Opmerking</th></tr></thead><tbody>
-@foreach($events as $event)<tr><td>{{ $event->created_at }}</td><td>{{ $event->revision }}</td><td>{{ ['created'=>'Concept aangemaakt','edited'=>'Gewijzigd','submitted'=>'Ingediend','step_approved'=>'Stap goedgekeurd','rejected'=>'Afgekeurd','approved'=>'Definitief goedgekeurd','planning_saved'=>'Inplanning bewaard','planned'=>'Ingepland','completed'=>'Afgerond','refused'=>'Definitief geweigerd','reopened'=>'Goedkeuring heropend','cancelled'=>'Geannuleerd','attachment_added'=>'Bijlage toegevoegd','attachment_removed'=>'Bijlage verwijderd','number_assigned'=>'Officieel EMA-nummer toegekend'][$event->event]??$event->event }}</td><td>{{ $event->actor_name }}</td><td class="ema-history-note">{{ $event->note??'—' }}</td></tr>@endforeach
+@foreach($events as $event)<tr><td>{{ $event->created_at }}</td><td>{{ $event->revision }}</td><td>{{ ['created'=>'Concept aangemaakt','edited'=>'Gewijzigd','submitted'=>'Ingediend','step_approved'=>'Stap goedgekeurd','rejected'=>'Afgekeurd','approved'=>'Definitief goedgekeurd','planning_saved'=>'Inplanning bewaard','planned'=>'Ingepland','completed'=>'Afgerond','refused'=>'Definitief geweigerd','reopened'=>'Goedkeuring heropend','review_reassigned'=>'Beoordelaar vervangen','finance_saved'=>'Financiële opvolging bijgewerkt','cancelled'=>'Geannuleerd','attachment_added'=>'Bijlage toegevoegd','attachment_removed'=>'Bijlage verwijderd','number_assigned'=>'Officieel EMA-nummer toegekend'][$event->event]??$event->event }}</td><td>{{ $event->actor_name }}</td><td class="ema-history-note">{{ $event->note??'—' }}</td></tr>@endforeach
 </tbody></table></div></section>
 @if($notifications->isNotEmpty())
 <section class="library-form-card ema-card"><h2>Smartschool-verzending</h2><div class="ema-actions">@foreach($notifications as $state=>$number)<span class="ema-status {{ $state }}">{{ ['pending'=>'Klaargezet','sending'=>'Bezig','sent'=>'Verstuurd','uncertain'=>'Onzeker','skipped'=>'Overgeslagen'][$state]??$state }}: {{ $number }}</span>@endforeach<a href="{{ route('ema.notifications') }}">Verzendhistoriek</a></div></section>

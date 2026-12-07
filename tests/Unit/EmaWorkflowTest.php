@@ -104,4 +104,24 @@ final class EmaWorkflowTest extends TestCase
         $value=['name'=>'Directie – pedagogische coördinator','classes'=>[1,2]];
         self::assertSame($value,EmaWorkflow::decode(EmaWorkflow::encode($value)));
     }
+    public function test_financial_steps_and_rule_numbers(): void
+    {
+        $config=EmaWorkflow::defaults();
+        $config['steps']=[['name'=>'Vakgroep','mode'=>'any'],['name'=>'Financieel','mode'=>'all','min_cost'=>500],['name'=>'Directie','mode'=>'any']];
+        $config['approval_rules']=[['step'=>1,'target'=>'group_responsible'],['step'=>2,'target'=>'user','value'=>'5'],['step'=>3,'target'=>'function','value'=>'directeur']];
+        $low=EmaWorkflow::applicableSteps($config,['cost_total'=>100]);
+        self::assertSame(['Vakgroep','Directie'],array_column($low['steps'],'name'));
+        self::assertSame([1,2],array_column($low['approval_rules'],'step'));
+        self::assertCount(3,EmaWorkflow::applicableSteps($config,['cost_total'=>500])['steps']);
+    }
+
+    public function test_planning_policy_and_legacy_templates(): void
+    {
+        $config=EmaWorkflow::mergeSettings(['templates'=>['review'=>['subject'=>'Eigen','body'=>'{link}']]]);
+        self::assertSame('Eigen',$config['templates']['review']['subject']);
+        self::assertArrayHasKey('reminder',$config['templates']);
+        self::assertSame(3,$config['reminder_days']);
+        $row=(object)['workflow'=>EmaWorkflow::encode(['planning_tasks'=>['in'=>['calendar','staff']]]),'ema_category'=>'in'];
+        self::assertSame(['calendar','staff'],array_keys(EmaWorkflow::planningTasks($row)));
+    }
 }

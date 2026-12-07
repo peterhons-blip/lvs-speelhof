@@ -75,6 +75,7 @@ $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccoun
                             <a class="portal-nav-subitem {{ request()->routeIs('ema.calendar')?'is-active':'' }}" href="{{ route('ema.calendar') }}">Kalender</a>
                             @if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.plan'))
                             <a class="portal-nav-subitem" href="{{ route('ema.index',['filter'=>'approved']) }}">In te plannen</a>
+                            <a class="portal-nav-subitem" href="{{ route('ema.index',['filter'=>'planning']) }}">Inplanning bezig</a>
                             @endif
                             @if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.settings.manage'))
                             <a class="portal-nav-subitem {{ request()->routeIs('ema.settings*')?'is-active':'' }}" href="{{ route('ema.settings') }}">Workflow &amp; ontvangers</a>

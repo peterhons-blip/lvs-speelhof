@@ -151,10 +151,11 @@ class EmaSettingsController extends Controller
                 if ($old>count($config['steps']) || isset($mapping[$old])) throw ValidationException::withMessages(['steps'=>'De stapnummers zijn gewijzigd. Open de pagina opnieuw.']);
                 $mapping[$old]=$index+1;
             }
-            $steps[]=['name'=>$row['name'],'mode'=>$row['mode']];
+            $steps[]=['name'=>$row['name'],'mode'=>$row['mode'],'min_cost'=>isset($row['min_cost']) && (float)$row['min_cost']>0?(float)$row['min_cost']:null];
         }
         // The stored step numbers are the identity in the settings currently being edited.
         // Remap only future routing rules; requests already submitted keep their snapshot.
+        if (!collect($steps)->contains(fn($step)=>empty($step['min_cost']))) throw ValidationException::withMessages(['steps'=>'Minstens één goedkeuringsstap moet altijd van toepassing zijn.']);
         $approvals=$config['approval_rules'];
         foreach ($approvals as &$rule) {
             $old=(int)$rule['step'];
@@ -171,7 +172,7 @@ class EmaSettingsController extends Controller
         $head=$request->validate(['section'=>'required|in:steps,approvals,recipients,smartschool,planning','version'=>'required|string|size:64']);
         $tab=$head['section'];
         $validation=match($tab) {
-            'steps'=>['steps'=>'required|array|min:1|max:8','steps.*.name'=>'required|string|max:100','steps.*.mode'=>'required|in:any,all','steps.*.original_step'=>'required|integer|min:0|max:8'],
+            'steps'=>['steps'=>'required|array|min:1|max:8','steps.*.name'=>'required|string|max:100','steps.*.mode'=>'required|in:any,all','steps.*.original_step'=>'required|integer|min:0|max:8','steps.*.min_cost'=>'nullable|numeric|min:0|max:1000000'],
             'approvals'=>$this->ruleValidation('approval_rules'),
             'recipients'=>$this->ruleValidation('recipient_rules'),
             'smartschool'=>['enabled'=>'nullable|in:1'],

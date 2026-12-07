@@ -23,7 +23,7 @@ $ownStaff=app(\App\Services\LibraryAccess::class)->staffId(request());
 <div class="ema-form-grid">
 <div class="ema-field"><label>Aanvrager</label><input value="{{ $applicant }}" readonly><p class="ema-help">Automatisch op basis van je Smartschool-login.</p></div>
 <div class="ema-field"><label>Datum aanvraag</label><input value="{{ $applicationDate?\Illuminate\Support\Carbon::parse($applicationDate)->format('d/m/Y'):'Automatisch bij indiening' }}" readonly><p class="ema-help">De datum van de eerste indiening wordt geregistreerd.</p></div>
-<div class="ema-field ema-full"><label for="title">Titel van de activiteit *</label><input id="title" name="title" value="{{ old('title',$row->title??'') }}" required maxlength="180" placeholder="Bijv. bedrijfsbezoek"></div>
+<div class="ema-field ema-full"><label for="title">Titel van de activiteit *</label><input id="title" name="title" value="{{ old('title',$row->title??$details['title']??'') }}" required maxlength="180" placeholder="Bijv. bedrijfsbezoek"></div>
 <div class="ema-field ema-full"><label for="ema_category">Ligging van de activiteit *</label>
 @if($row && isset($row->ema_number))
 <input id="ema_category" value="{{ \App\Services\EmaSchoolForm::LOCATION[$row->ema_category]??$row->ema_category }} · {{ \App\Services\EmaNumbering::reference($row) }}" readonly>

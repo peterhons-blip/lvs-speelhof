@@ -36,6 +36,9 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
         Route::get('/{id}/bewerken', [\App\Http\Controllers\EmaController::class,'edit'])->whereNumber('id')->name('edit');
         Route::put('/{id}', [\App\Http\Controllers\EmaController::class,'update'])->whereNumber('id')->middleware('throttle:20,1')->name('update');
         Route::post('/{id}/beslissing', [\App\Http\Controllers\EmaController::class,'decide'])->whereNumber('id')->middleware('throttle:20,1')->name('decide');
+        Route::post('/{id}/interne-opmerking', [\App\Http\Controllers\EmaController::class,'internalNote'])->whereNumber('id')->middleware('throttle:20,1')->name('note');
+        Route::post('/{id}/financien', [\App\Http\Controllers\EmaController::class,'finance'])->whereNumber('id')->middleware('throttle:20,1')->name('finance');
+        Route::post('/{id}/vervang-beoordelaar', [\App\Http\Controllers\EmaController::class,'reassignReview'])->whereNumber('id')->middleware('throttle:10,1')->name('review.reassign');
         Route::post('/{id}/inplannen', [\App\Http\Controllers\EmaController::class,'plan'])->whereNumber('id')->name('plan');
         Route::post('/{id}/annuleren', [\App\Http\Controllers\EmaController::class,'cancel'])->whereNumber('id')->name('cancel');
         Route::get('/{id}/document', [\App\Http\Controllers\EmaController::class,'document'])->whereNumber('id')->name('document');

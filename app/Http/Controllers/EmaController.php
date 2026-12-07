@@ -85,7 +85,7 @@ class EmaController extends Controller
         $actor=$this->actor($request);
         if (!EmaWorkflow::ready()) return $this->page('setup');
         $query=$this->visible($request,$actor);
-        $data=$request->validate(['filter'=>'nullable|in:all,mine,review,approved,planning,planned,completed,rejected,refused,draft,cancelled','q'=>'nullable|string|max:100','year'=>'nullable|string|max:9','category'=>'nullable|in:in,out,school,legacy']);
+        $data=$request->validate(['filter'=>'nullable|in:all,mine,review,approved,planning,planned,completed,rejected,refused,draft,cancelled,urgent','q'=>'nullable|string|max:100','year'=>'nullable|string|max:9','category'=>'nullable|in:in,out,school,legacy']);
         $filter=$data['filter']??'all';$search=trim($data['q']??'');$year=$data['year']??ClassStaffLinks::year();
         $query->where('ema_requests.school_year',$year);
         $category=$data['category']??'';
@@ -93,9 +93,11 @@ class EmaController extends Controller
         elseif ($category!=='') $query->where('ema_requests.ema_category',$category);
         $counts=(clone $query)->selectRaw('status,count(*) as total')->groupBy('status')->pluck('total','status');
         $mine=(clone $query)->where('ema_requests.applicant_id',$actor)->count();
+        $urgent=(clone $query)->whereIn('ema_requests.status',['review','approved','planning'])->where('ema_requests.starts_at','<=',now()->addDays(7))->count();
         $inbox=(clone $query)->where('ema_requests.status','review')->whereExists(fn($x)=>$x->selectRaw('1')->from('ema_reviewers as er')->whereColumn('er.request_id','ema_requests.id')->whereColumn('er.revision','ema_requests.revision')->whereColumn('er.step','ema_requests.current_step')->where('er.user_id',$actor)->where('er.status','pending'))->count();
         if ($filter==='mine') $query->where('ema_requests.applicant_id',$actor);
         elseif ($filter==='review') $query->where('ema_requests.status','review')->whereExists(fn($x)=>$x->selectRaw('1')->from('ema_reviewers as er')->whereColumn('er.request_id','ema_requests.id')->whereColumn('er.revision','ema_requests.revision')->whereColumn('er.step','ema_requests.current_step')->where('er.user_id',$actor)->where('er.status','pending'));
+        elseif ($filter==='urgent') $query->whereIn('ema_requests.status',['review','approved','planning'])->where('ema_requests.starts_at','<=',now()->addDays(7));
         elseif ($filter!=='all') $query->where('ema_requests.status',$filter);
         if ($search!=='') $query->where(function($q)use($search){
             $q->where('ema_requests.title','like','%'.addcslashes($search,'%_\\').'%');
@@ -109,17 +111,50 @@ class EmaController extends Controller
         });
         $rows=$query->orderByDesc('ema_requests.updated_at')->paginate(25)->withQueryString();
         $years=$this->visible($request,$actor)->distinct()->orderByDesc('school_year')->pluck('school_year')->push(ClassStaffLinks::year())->unique();
-        return $this->page('index',compact('rows','counts','mine','inbox','filter','search','year','years','actor','category'));
+        return $this->page('index',compact('rows','counts','mine','inbox','filter','search','year','years','actor','category','urgent'));
     }
 
     public function calendar(Request $request)
     {
         $actor=$this->actor($request);
         $this->ready();
-        $data=$request->validate(['month'=>'nullable|date_format:Y-m']);
-        $month=Carbon::createFromFormat('!Y-m',$data['month']??now()->format('Y-m'));
-        $rows=$this->visible($request,$actor)->whereIn('ema_requests.status',['approved','planning','planned','completed'])->where('ema_requests.starts_at','<',$month->copy()->addMonth())->where('ema_requests.ends_at','>=',$month)->orderBy('ema_requests.starts_at')->get();
-        return $this->page('calendar',compact('month','rows'));
+        $filters=$request->validate(['month'=>'nullable|date_format:Y-m','week'=>'nullable|date_format:Y-m-d','category'=>'nullable|in:in,out,school','status'=>'nullable|in:approved,planning,planned,completed','class_id'=>'nullable|integer|min:1','staff_id'=>'nullable|integer|min:1','group'=>'nullable|string|max:100','export'=>'nullable|in:csv']);
+        $month=Carbon::createFromFormat('!Y-m',$filters['month']??now()->format('Y-m'));
+        $week=isset($filters['week'])?Carbon::parse($filters['week'])->startOfWeek():null;
+        $first=$week??$month;$last=$week?$week->copy()->addWeek():$month->copy()->addMonth();
+        $rows=$this->visible($request,$actor)->whereIn('ema_requests.status',['approved','planning','planned','completed'])->where('ema_requests.starts_at','<',$last)->where('ema_requests.ends_at','>=',$first)->orderBy('ema_requests.starts_at')->get();
+        $classOptions=[];$staffOptions=[];$groupOptions=[];
+        foreach ($rows as $row) {
+            $d=EmaWorkflow::decode($row->details);
+            foreach ($d['class_ids']??[] as $i=>$id) $classOptions[$id]=$d['class_names'][$i]??('Klas '.$id);
+            foreach ($d['team_ids']??[] as $i=>$id) $staffOptions[$id]=$d['team_names'][$i]??('Personeelslid '.$id);
+            if (!empty($d['group'])) $groupOptions[$d['group']]=$d['group'];
+        }
+        asort($classOptions,SORT_NATURAL|SORT_FLAG_CASE);asort($staffOptions,SORT_NATURAL|SORT_FLAG_CASE);asort($groupOptions,SORT_NATURAL|SORT_FLAG_CASE);
+        $rows=$rows->filter(function($row)use($filters){
+            $d=EmaWorkflow::decode($row->details);
+            return (empty($filters['category'])||$row->ema_category===$filters['category']) &&
+                (empty($filters['status'])||$row->status===$filters['status']) &&
+                (empty($filters['class_id'])||in_array((int)$filters['class_id'],array_map('intval',$d['class_ids']??[]),true)) &&
+                (empty($filters['staff_id'])||in_array((int)$filters['staff_id'],array_map('intval',$d['team_ids']??[]),true)) &&
+                (empty($filters['group'])||($d['group']??'')===$filters['group']);
+        })->values();
+        if (($filters['export']??'')==='csv') {
+            return response()->streamDownload(function()use($rows){
+                $stream=fopen('php://output','w');fwrite($stream,"\xEF\xBB\xBF");
+                $write=function(array $values)use($stream){
+                    $values=array_map(fn($v)=>preg_match('/^\s*[=+@-]|^[\t\r\n]/u',(string)$v)?"'".$v:(string)$v,$values);
+                    fputcsv($stream,$values,';','"','');
+                };
+                $write(['EMA','Activiteit','Van','Tot','Klassen','Begeleiders','Vakgroep','Status']);
+                foreach ($rows as $row) {
+                    $d=EmaWorkflow::decode($row->details);
+                    $write([EmaNumbering::reference($row),$row->title,$row->starts_at,$row->ends_at,implode(', ',$d['class_names']??[]),implode(', ',$d['team_names']??[]),$d['group']??'',EmaWorkflow::STATUSES[$row->status]??$row->status]);
+                }
+                fclose($stream);
+            },'ema-kalender-'.$first->format('Y-m-d').'.csv',['Content-Type'=>'text/csv; charset=UTF-8','Cache-Control'=>'private, no-store']);
+        }
+        return $this->page('calendar',compact('month','rows','week','filters','classOptions','staffOptions','groupOptions'));
     }
 
     private function applicationDate(object $row): ?string
@@ -245,6 +280,13 @@ class EmaController extends Controller
         $details=EmaWorkflow::decode($row->details);$workflow=EmaWorkflow::decode($row->workflow);
         $reviews=DB::table('ema_reviewers')->where('request_id',$id)->where('revision',$row->revision)->orderBy('step')->orderBy('name')->get()->groupBy('step');
         $events=DB::table('ema_events')->where('request_id',$id)->orderByDesc('id')->get();
+        $canInternal=((int)$row->applicant_id===$actor && $this->access->has($request,'ema.create')) || ($this->access->has($request,'ema.plan') && in_array($row->status,['approved','planning','planned','completed','cancelled'],true));
+        $internalNotes=$canInternal?$events->where('event','internal_note'):collect();
+        $canFinance=$this->access->has($request,'ema.plan') && in_array($row->status,['approved','planning','planned','completed'],true);
+        $finance=$canFinance?(EmaWorkflow::decode($events->first(fn($e)=>$e->event==='finance_saved' && (int)$e->revision===(int)$row->revision)->snapshot??null)):[];
+        $events=$events->reject(fn($e)=>$e->event==='internal_note' || (!$canFinance && $e->event==='finance_saved'));
+        $canReassign=$row->status==='review' && $this->access->has($request,'ema.settings.manage');
+        $reviewCandidates=$canReassign?$this->ema->staff()->filter(fn($p)=>(int)$p->id!==(int)$row->applicant_id && $this->ema->staffCan($p,'ema.view') && $this->ema->staffCan($p,'ema.approve')):collect();
         $applicationDate=$events->where('event','submitted')->min('created_at');
         $attachments=DB::table('ema_attachments')->where('request_id',$id)->whereNull('removed_at')->get();
         $canReview=$this->access->has($request,'ema.approve') && $row->status==='review' && (int)$row->applicant_id!==$actor && $reviews->get($row->current_step,collect())->contains(fn($r)=>(int)$r->user_id===$actor && $r->status==='pending');
@@ -263,7 +305,7 @@ class EmaController extends Controller
             });
         }
         $canAssignNumber=$this->access->has($request,'ema.settings.manage') && (int)$row->revision>0 && !isset($row->ema_number);
-        return $this->page('show',compact('row','details','workflow','reviews','events','attachments','canReview','canEdit','canPlan','canCancel','notifications','conflicts','canAssignNumber','applicationDate','planningProgress','canComplete','canReopen'));
+        return $this->page('show',compact('row','details','workflow','reviews','events','attachments','canReview','canEdit','canPlan','canCancel','notifications','conflicts','canAssignNumber','applicationDate','planningProgress','canComplete','canReopen','canInternal','internalNotes','canFinance','finance','canReassign','reviewCandidates'));
     }
 
     /** Existing submitted requests have no reliable category; do not infer it from their title. */
@@ -369,6 +411,54 @@ class EmaController extends Controller
             if ($finish) $this->ema->enqueue($row,'planned',EmaWorkflow::decode($row->workflow));
         },3);
         return redirect()->route('ema.show',$id)->with('success',match($data['action']){'save'=>'Inplanning opgeslagen.','finish'=>'EMA definitief ingepland.','complete'=>'EMA afgerond.','reopen'=>'Goedkeuring heropend; de organisator moet opnieuw indienen.'});
+    }
+
+    public function internalNote(Request $request,int $id)
+    {
+        $actor=$this->actor($request);$this->ready();$this->row($request,$id,$actor);
+        $data=$request->validate(['note'=>'required|string|max:3000','revision'=>'required|integer|min:0']);
+        DB::transaction(function()use($request,$actor,$id,$data){
+            $row=$this->locked($id);
+            abort_unless(((int)$row->applicant_id===$actor && $this->access->has($request,'ema.create')) || ($this->access->has($request,'ema.plan') && in_array($row->status,['approved','planning','planned','completed','cancelled'],true)),403);
+            abort_unless((int)$row->revision===(int)$data['revision'],409);
+            $this->ema->event($row,$actor,'internal_note',$data['note']);
+        },3);
+        return redirect()->route('ema.show',$id)->with('success','Interne opmerking opgeslagen.');
+    }
+
+    public function finance(Request $request,int $id)
+    {
+        $actor=$this->actor($request,'ema.plan');$this->ready();
+        $data=$request->validate(['revision'=>'required|integer|min:1','finance_version'=>'required|string|size:64','actual_cost'=>'nullable|numeric|min:0|max:1000000','actual_student'=>'nullable|numeric|min:0|max:100000','invoice_state'=>'required|in:todo,received,processed,na','reference'=>'nullable|string|max:200','note'=>'nullable|string|max:3000']);
+        DB::transaction(function()use($actor,$id,$data){
+            $row=$this->locked($id);abort_unless((int)$row->revision===(int)$data['revision'] && in_array($row->status,['approved','planning','planned','completed'],true),409);
+            $last=DB::table('ema_events')->where('request_id',$id)->where('revision',$row->revision)->where('event','finance_saved')->orderByDesc('id')->first();
+            abort_unless(hash_equals(hash('sha256',EmaWorkflow::encode(EmaWorkflow::decode($last->snapshot??null))),$data['finance_version']),409,'Financiële opvolging is intussen gewijzigd.');
+            $snapshot=array_diff_key($data,array_flip(['revision','finance_version']));
+            $this->ema->event($row,$actor,'finance_saved',null,$snapshot);
+        },3);
+        return redirect()->route('ema.show',$id)->with('success','Financiële opvolging bewaard.');
+    }
+
+    public function reassignReview(Request $request,int $id)
+    {
+        $actor=$this->actor($request,'ema.settings.manage');$this->ready();$this->row($request,$id,$actor);
+        $data=$request->validate(['revision'=>'required|integer|min:1','step'=>'required|integer|min:1','reviewer'=>'required|integer|min:1','replacement'=>'required|integer|min:1','note'=>'required|string|max:3000']);
+        DB::transaction(function()use($actor,$id,$data){
+            $row=$this->locked($id);
+            abort_unless($row->status==='review' && (int)$row->revision===(int)$data['revision'] && (int)$row->current_step===(int)$data['step'],409);
+            $person=$this->ema->staff()->get((int)$data['replacement']);
+            abort_unless($person && (int)$person->id!==(int)$row->applicant_id && $this->ema->staffCan($person,'ema.view') && $this->ema->staffCan($person,'ema.approve'),403);
+            $scope=DB::table('ema_reviewers')->where('request_id',$id)->where('revision',$row->revision)->where('step',$row->current_step);
+            $original=(clone $scope)->where('id',$data['reviewer'])->where('status','pending')->lockForUpdate()->first();
+            abort_unless($original,409);
+            if ((clone $scope)->where('user_id',$person->id)->exists()) throw ValidationException::withMessages(['replacement'=>'Deze persoon maakt al deel uit van de huidige beoordelingsstap.']);
+            DB::table('ema_reviewers')->where('id',$original->id)->update(['status'=>'not_needed','note'=>'Vervangen: '.$data['note'],'decided_at'=>now()]);
+            DB::table('ema_reviewers')->insert(['request_id'=>$id,'revision'=>$row->revision,'step'=>$row->current_step,'user_id'=>$person->id,'name'=>EmaWorkflow::name($person),'status'=>'pending']);
+            $this->ema->event($row,$actor,'review_reassigned',$data['note'],['from'=>$original->user_id,'to'=>$person->id,'step'=>$row->current_step]);
+            $this->ema->enqueue($row,'review',EmaWorkflow::decode($row->workflow),null,(int)$row->current_step,[(int)$person->id]);
+        },3);
+        return redirect()->route('ema.show',$id)->with('success','Vervangende beoordelaar toegewezen.');
     }
 
     public function cancel(Request $request,int $id)

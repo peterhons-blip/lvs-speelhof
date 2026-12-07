@@ -274,6 +274,27 @@ final class EmaWorkflow
         }
     }
 
+    /** Filter optional financial approval steps, retaining the original numbering in the saved policy. */
+    public static function applicableSteps(array $settings,array $details): array
+    {
+        $steps=[];$mapping=[];
+        foreach ($settings['steps'] as $index=>$step) {
+            $minimum=$step['min_cost']??null;
+            if ($minimum!==null && $minimum!=='' && (float)$minimum>0) {
+                if (!isset($details['cost_total'])) throw ValidationException::withMessages(['cost_total'=>'Vul de geschatte totale kost in (0 indien gratis) voor de financiële goedkeuringsregel.']);
+                if ((float)$details['cost_total']<(float)$minimum) continue;
+            }
+            $steps[]=$step;$mapping[$index+1]=count($steps);
+        }
+        if (!$steps) throw ValidationException::withMessages(['workflow'=>'Minstens één goedkeuringsstap moet altijd van toepassing zijn.']);
+        $rules=[];
+        foreach ($settings['approval_rules'] as $rule) {
+            $old=(int)$rule['step'];
+            if (isset($mapping[$old])) $rules[]=array_replace($rule,['step'=>$mapping[$old]]);
+        }
+        return array_replace($settings,['steps'=>$steps,'approval_rules'=>$rules]);
+    }
+
     public function beginReview(object $row,array $settings,int $actor): void
     {
         $details=self::decode($row->details);
@@ -283,6 +304,7 @@ final class EmaWorkflow
         if ($minimum>0 && \Illuminate\Support\Carbon::parse($row->starts_at,'Europe/Brussels')->lt(now('Europe/Brussels')->startOfDay()->addDays($minimum))) {
             throw ValidationException::withMessages(['starts_at'=>'De aanvraagtermijn bedraagt minimaal '.$minimum.' kalenderdagen.']);
         }
+        $settings=self::applicableSteps($settings,$details);
         $reviewers=$this->buildReviewers($row,$details,$settings);
         $row->ema_number=EmaNumbering::reserve($row);
         $row->revision++;
