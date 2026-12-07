@@ -55,7 +55,7 @@ class CheckVerjaardagen extends Command
             $this->info('Verjaardagsberichten zijn uitgeschakeld in het beheer.');
             return self::SUCCESS;
         }
-        if (! $test && (! Schema::hasTable('birthday_deliveries') || ! Schema::hasTable('birthday_settings'))) {
+        if (! $test && (! Schema::hasTable('birthday_deliveries') || ! BirthdaySettings::ready())) {
             $this->error('Voer eerst de verjaardagsmigratie uit: verzenden wordt uit veiligheid overgeslagen.');
             return self::FAILURE;
         }

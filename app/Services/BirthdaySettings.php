@@ -55,9 +55,49 @@ class BirthdaySettings
 
     public function all(): array
     {
-        $defaults = self::defaults();
-        if (! Schema::hasTable('birthday_settings')) return $defaults;
-        return array_replace($defaults, DB::table('birthday_settings')->pluck('setting_value', 'setting_key')->all());
+        $school=SchoolContext::id();
+        $defaults=self::defaults();
+        if ($school!==1) {
+            foreach (['enabled','students_enabled','staff_enabled','smartschool_students','smartschool_staff','email_students','email_staff','warning_enabled','warning_student','warning_coaccounts','adult_disable_coaccounts','adult_student_notice','adult_secretariat_notice','secretariat_reminder_enabled','adult_overview_smartschool_enabled','adult_overview_email_enabled'] as $key) $defaults[$key]='0';
+        }
+        $stored=self::ready()?self::table()->pluck('setting_value','setting_key')->all():[];
+        $settings=array_replace($defaults,$stored);
+        // Never reinterpret a legacy setting for another school as permission to send.
+        if ($school===1 && !in_array((int)($stored['school_id']??0),[0,1],true)) {
+            foreach (['enabled','warning_enabled','adult_disable_coaccounts','adult_student_notice','adult_secretariat_notice','secretariat_reminder_enabled','adult_overview_smartschool_enabled','adult_overview_email_enabled'] as $key) $settings[$key]='0';
+        }
+        $settings['school_id']=(string)$school;
+        return $settings;
+    }
+
+    public static function storageName(): string
+    {
+        return SchoolContext::id()===1?'birthday_settings':'school_birthday_settings';
+    }
+
+    public static function ready(): bool
+    {
+        return Schema::hasTable(self::storageName());
+    }
+
+    public static function table(): \Illuminate\Database\Query\Builder
+    {
+        $query=DB::table(self::storageName());
+        return SchoolContext::id()===1?$query:$query->where('school_id',SchoolContext::id());
+    }
+
+    public static function put(string $key,string $value): void
+    {
+        $identity=['setting_key'=>$key];
+        if (SchoolContext::id()!==1) $identity['school_id']=SchoolContext::id();
+        DB::table(self::storageName())->updateOrInsert($identity,['setting_value'=>$value]);
+    }
+
+    public static function insertDefault(string $key,string $value): void
+    {
+        $row=['setting_key'=>$key,'setting_value'=>$value];
+        if (SchoolContext::id()!==1) $row['school_id']=SchoolContext::id();
+        DB::table(self::storageName())->insertOrIgnore($row);
     }
 
     /**
@@ -68,7 +108,7 @@ class BirthdaySettings
     {
         $settings ??= $this->all();
         $day = \Carbon\Carbon::parse($date, 'Europe/Brussels')->startOfDay();
-        $school = (int) ($settings['school_id'] ?? 0);
+        $school = SchoolContext::id();
         $rows = collect();
 
         $students = \App\Models\Leerling::query()
@@ -103,7 +143,7 @@ class BirthdaySettings
         }
 
         $registered = Schema::hasTable('birthday_deliveries')
-            ? DB::table('birthday_deliveries')->where('birthday_date', $date)->get()
+            ? DB::table('birthday_deliveries')->where('school_id',$school)->where('birthday_date', $date)->get()
                 ->keyBy(fn ($entry) => implode('|', [$entry->school_id, $entry->recipient_type, $entry->recipient_id, $entry->channel]))
             : collect();
         $mailerConfigured = ! in_array(config('mail.default'), ['log', 'array'], true);
@@ -160,6 +200,7 @@ class BirthdaySettings
 
     public function claim(int $schoolId, string $type, int $id, string $date, string $channel): bool
     {
+        if ($schoolId!==SchoolContext::id() || !SchoolContext::canRunSchool($schoolId)) return false;
         return DB::table('birthday_deliveries')->insertOrIgnore([
             'school_id' => $schoolId,
             'recipient_type' => $type,
@@ -174,6 +215,7 @@ class BirthdaySettings
 
     public function finish(int $schoolId, string $type, int $id, string $date, string $channel, bool $success, ?string $error = null): void
     {
+        if ($schoolId!==SchoolContext::id()) throw new \LogicException('School mismatch.');
         DB::table('birthday_deliveries')
             ->where('school_id', $schoolId)
             ->where('recipient_type', $type)

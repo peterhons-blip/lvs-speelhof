@@ -12,6 +12,7 @@ class Birthday18Actions
 {
     public function flag(int $schoolId, int $studentId, string $date, string $action, string $error): void
     {
+        if ($schoolId!==SchoolContext::id()) throw new \LogicException('School mismatch.');
         DB::table('birthday_18_actions')->insertOrIgnore([
             'school_id' => $schoolId, 'student_id' => $studentId,
             'target_date' => $date, 'action_key' => $action,
@@ -23,6 +24,7 @@ class Birthday18Actions
 
     public function status(int $schoolId, int $studentId, string $date, string $action): ?string
     {
+        if ($schoolId!==SchoolContext::id()) return null;
         return DB::table('birthday_18_actions')
             ->where('school_id', $schoolId)->where('student_id', $studentId)
             ->where('target_date', $date)->where('action_key', $action)
@@ -31,6 +33,7 @@ class Birthday18Actions
 
     public function run(int $schoolId, int $studentId, string $date, string $action, string $recipient, callable $callback): bool
     {
+        if ($schoolId!==SchoolContext::id() || !SchoolContext::canRunSchool($schoolId)) return false;
         $inserted = DB::table('birthday_18_actions')->insertOrIgnore([
             'school_id' => $schoolId,
             'student_id' => $studentId,

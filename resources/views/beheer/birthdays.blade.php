@@ -53,7 +53,7 @@
                 <div class="library-field">
                     <label for="school_id">Voor welke school?</label>
                     <select id="school_id" name="school_id">
-                        <option value="0" @selected(old('school_id', $settings['school_id']) == 0)>Alle scholen</option>
+                        
                         @foreach(\Illuminate\Support\Facades\DB::table('scholen')->orderBy('id')->get(['id','schoolnaam']) as $school)
                             <option value="{{ $school->id }}" @selected(old('school_id', $settings['school_id']) == $school->id)>{{ $school->schoolnaam }}</option>
                         @endforeach

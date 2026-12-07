@@ -22,7 +22,7 @@ class BirthdaySettingsController extends Controller
             $previewDate = now('Europe/Brussels')->toDateString();
         }
         $preview = $birthdaySettings->preview($previewDate, $settings);
-        $schools = DB::table('scholen')->orderBy('schoolnaam')->get(['id', 'schoolnaam', 'ontvangers_overzicht_18', 'ontvangers_overzicht_18_ssaccount', 'smartschool_verzender_secretariaat', 'smartschool_verzender', 'smartschool_verzender_beleid']);
+        $schools = DB::table('scholen')->where('id',\App\Services\SchoolContext::id())->orderBy('schoolnaam')->get(['id', 'schoolnaam', 'ontvangers_overzicht_18', 'ontvangers_overzicht_18_ssaccount', 'smartschool_verzender_secretariaat', 'smartschool_verzender', 'smartschool_verzender_beleid']);
         $birthdaySenders = $schools->mapWithKeys(static function ($school) {
             $resolved = trim((string) ($school->smartschool_verzender_beleid ?? ''))
                 ?: trim((string) ($school->smartschool_verzender ?? ''))
@@ -56,7 +56,7 @@ class BirthdaySettingsController extends Controller
             ."De ouder-/voogdaccounts worden daarom op de 18e verjaardag uitgeschakeld. "
             ."Als de leerling nadien toestemming geeft, kan het account opnieuw geactiveerd worden.\n\n"
             ."Met vriendelijke groeten\n{school}";
-        $staffOptions = DB::table('users')->whereNotNull('smartschool_gebruikersnaam')
+        $staffOptions = DB::table('users')->where('schoolid',\App\Services\SchoolContext::id())->whereNotNull('smartschool_gebruikersnaam')
             ->where('smartschool_gebruikersnaam', '<>', '')
             ->where(function ($query) {
                 $query->whereNull('smartschool_active')->orWhere('smartschool_active', 1);
@@ -82,7 +82,7 @@ class BirthdaySettingsController extends Controller
         }
         $canManagePrivacy = in_array($access->role($request), ['directie', 'ict_coordinator'], true);
         $privacyAudit = $canManagePrivacy && Schema::hasTable('birthday_18_privacy_audit')
-            ? DB::table('birthday_18_privacy_audit')->orderByDesc('id')->limit(20)->get()
+            ? \App\Services\SchoolAudit::table('birthday_18_privacy_audit')->orderByDesc('id')->limit(20)->get()
             : collect();
         $adultDate = (string) $request->query('adult_date', now('Europe/Brussels')->toDateString());
         $adultDateValue = \DateTimeImmutable::createFromFormat('!Y-m-d', $adultDate);
@@ -90,14 +90,14 @@ class BirthdaySettingsController extends Controller
             $adultDate = now('Europe/Brussels')->toDateString();
         }
         $adultActions = Schema::hasTable('birthday_18_actions')
-            ? DB::table('birthday_18_actions as actions')
-                ->leftJoin('leerlingen as students', 'students.id', '=', 'actions.student_id')
+            ? DB::table('birthday_18_actions as actions')->where('actions.school_id',\App\Services\SchoolContext::id())
+                ->leftJoin('leerlingen as students', function($join){$join->on('students.id','=','actions.student_id')->on('students.schoolid','=','actions.school_id');})
                 ->select('actions.*', 'students.voornaam', 'students.naam', 'students.gebruikersnaam')
                 ->where('actions.target_date', $adultDate)
                 ->orderBy('students.naam')->orderBy('actions.action_key')
                 ->limit(250)->get()
             : collect();
-        $adultUpcoming = DB::table('leerlingen')
+        $adultUpcoming = DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())
             ->where('active', 1)
             ->whereNotNull('geboortedatum')
             ->whereRaw('MONTH(geboortedatum) = MONTH(?) AND DAY(geboortedatum) = DAY(?) AND YEAR(geboortedatum) = YEAR(?) - 18',
@@ -218,7 +218,7 @@ class BirthdaySettingsController extends Controller
     {
         $access->requirePermission($request, 'beheer.birthdays.recipients');
         $data = $request->validate([
-            'school_id' => ['required', 'integer', 'min:1'],
+            'school_id' => ['required', 'integer', \Illuminate\Validation\Rule::in([\App\Services\SchoolContext::id()])],
             'overview_smartschool_users' => ['sometimes', 'array', 'max:150'],
             'overview_smartschool_users.*' => ['string', 'max:120', 'regex:/^[a-zA-Z0-9._-]{2,120}$/'],
             'overview_email' => ['nullable', 'string', 'max:3000'],
@@ -243,7 +243,10 @@ class BirthdaySettingsController extends Controller
             return implode('; ', $items);
         };
 
-        $smartschool = $normalize(implode('; ', $data['overview_smartschool_users'] ?? []), false);
+        $selected=array_values(array_unique($data['overview_smartschool_users']??[]));
+        $known=DB::table('users')->where('schoolid',\App\Services\SchoolContext::id())->whereIn('smartschool_gebruikersnaam',$selected)->pluck('smartschool_gebruikersnaam')->all();
+        abort_unless(!array_diff($selected,$known),422,'Ontvanger behoort niet tot deze school.');
+        $smartschool = $normalize(implode('; ', $selected), false);
         $emails = $normalize($data['overview_email'] ?? '', true);
 
         $updated = DB::table('scholen')->where('id', $data['school_id'])
@@ -275,7 +278,7 @@ class BirthdaySettingsController extends Controller
             'confirm' => ['accepted'],
         ]);
 
-        if (! Schema::hasTable('birthday_settings') || ! Schema::hasTable('birthday_18_privacy_audit')) {
+        if (! BirthdaySettings::ready() || ! Schema::hasTable('birthday_18_privacy_audit')) {
             return back()->withErrors(['database' => 'Voer eerst de migraties voor verjaardagsinstellingen en privacyaudit uit.']);
         }
         $username = $access->username($request);
@@ -284,17 +287,15 @@ class BirthdaySettingsController extends Controller
         $changed = false;
         DB::transaction(function () use ($data, $username, $role, &$changed) {
             // Serialize edits on the settings row and preserve an auditable change.
-            DB::table('birthday_settings')->insertOrIgnore([
-                'setting_key' => 'adult_disable_coaccounts', 'setting_value' => '1',
-            ]);
-            $current = (string) DB::table('birthday_settings')
+            BirthdaySettings::insertDefault('adult_disable_coaccounts',\App\Services\SchoolContext::id()===1?'1':'0');
+            $current = (string) BirthdaySettings::table()
                 ->where('setting_key', 'adult_disable_coaccounts')->lockForUpdate()
                 ->value('setting_value');
             $new = $data['adult_disable_coaccounts'];
             if ($current === $new) return;
-            DB::table('birthday_settings')->where('setting_key', 'adult_disable_coaccounts')
+            BirthdaySettings::table()->where('setting_key', 'adult_disable_coaccounts')
                 ->update(['setting_value' => $new]);
-            DB::table('birthday_18_privacy_audit')->insert([
+            \App\Services\SchoolAudit::insert('birthday_18_privacy_audit',[
                 'actor_username' => $username, 'actor_role' => $role,
                 'old_value' => $current, 'new_value' => $new,
                 'reason' => trim($data['reason']), 'created_at' => now(),
@@ -330,14 +331,12 @@ class BirthdaySettingsController extends Controller
             'adult_overview_sender' => ['nullable', 'string', 'max:120', 'regex:/^[a-zA-Z0-9._-]*$/'],
             'adult_overview_email_subject' => ['nullable', 'string', 'max:200'],
         ]);
-        if (! Schema::hasTable('birthday_settings')) {
+        if (! BirthdaySettings::ready()) {
             return back()->withErrors(['database' => 'Voer eerst de verjaardagsmigratie uit.']);
         }
         DB::transaction(function () use ($data) {
             foreach ($data as $key => $value) {
-                DB::table('birthday_settings')->updateOrInsert(
-                    ['setting_key' => $key], ['setting_value' => trim((string) ($value ?? ''))]
-                );
+                BirthdaySettings::put($key,trim((string)($value??'')));
             }
         });
         return redirect()->route('beheer.birthdays.index', ['tab' => 'meerderjarig'])
@@ -357,14 +356,12 @@ class BirthdaySettingsController extends Controller
             'warning_body_student' => ['nullable', 'string', 'max:5000'],
             'warning_body_coaccount' => ['nullable', 'string', 'max:5000'],
         ]);
-        if (! Schema::hasTable('birthday_settings')) {
+        if (! BirthdaySettings::ready()) {
             return back()->withErrors(['database' => 'Voer eerst de verjaardagsmigratie uit.']);
         }
         DB::transaction(function () use ($data) {
             foreach ($data as $key => $value) {
-                DB::table('birthday_settings')->updateOrInsert(
-                    ['setting_key' => $key], ['setting_value' => trim((string) ($value ?? ''))]
-                );
+                BirthdaySettings::put($key,trim((string)($value??'')));
             }
         });
         return redirect()->route('beheer.birthdays.index', ['tab' => 'waarschuwing'])
@@ -382,14 +379,14 @@ class BirthdaySettingsController extends Controller
             'smartschool_staff' => ['required', 'in:0,1'],
             'email_students' => ['required', 'in:0,1'],
             'email_staff' => ['required', 'in:0,1'],
-            'school_id' => ['required', 'integer', 'min:0', 'max:999999'],
+            'school_id' => ['required', 'integer', \Illuminate\Validation\Rule::in([\App\Services\SchoolContext::id()])],
             'sender' => ['nullable', 'string', 'max:120', 'regex:/^[a-zA-Z0-9._-]*$/'],
             'subject_students' => ['required', 'string', 'max:200'],
             'subject_staff' => ['required', 'string', 'max:200'],
             'body_students' => ['required', 'string', 'max:4000'],
             'body_staff' => ['required', 'string', 'max:4000'],
         ]);
-        if (! Schema::hasTable('birthday_settings') || ! Schema::hasTable('birthday_deliveries')) {
+        if (! BirthdaySettings::ready() || ! Schema::hasTable('birthday_deliveries')) {
             return back()->withErrors(['database' => 'Voer eerst de verjaardagsmigratie uit.'])->withInput();
         }
         if ((int) $data['school_id'] !== 0 && ! DB::table('scholen')->where('id', $data['school_id'])->exists()) {
@@ -402,9 +399,7 @@ class BirthdaySettingsController extends Controller
 
         DB::transaction(function () use ($data) {
             foreach ($data as $key => $value) {
-                DB::table('birthday_settings')->updateOrInsert(
-                    ['setting_key' => $key], ['setting_value' => trim((string) ($value ?? ''))]
-                );
+                BirthdaySettings::put($key,trim((string)($value??'')));
             }
         });
         return redirect()->route('beheer.birthdays.index', ['tab' => 'felicitaties'])
