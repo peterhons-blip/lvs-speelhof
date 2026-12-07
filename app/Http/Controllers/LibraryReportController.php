@@ -30,11 +30,11 @@ class LibraryReportController extends Controller
 
     private function loans(string $from, string $to, string $status, string $borrower): \Illuminate\Database\Query\Builder
     {
-        $q = DB::table('library_loans as loans')
-            ->join('library_copies as copies', 'copies.id', '=', 'loans.copy_id')
-            ->join('library_books as books', 'books.id', '=', 'copies.book_id')
-            ->leftJoin('leerlingen as student', 'student.id', '=', 'loans.leerling_id')
-            ->leftJoin('users as staff', 'staff.id', '=', 'loans.staff_user_id')
+        $q = \App\Services\SchoolData::table('library_loans as loans')
+            ->join('library_copies as copies',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_copies as copies','copies.id','=','loans.copy_id'))
+            ->join('library_books as books',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_books as books','books.id','=','copies.book_id'))
+            ->leftJoin('leerlingen as student',fn($join)=>$join->on('student.id','=','loans.leerling_id')->where('student.schoolid',\App\Services\SchoolContext::id()))
+            ->leftJoin('users as staff',fn($join)=>$join->on('staff.id','=','loans.staff_user_id')->where('staff.schoolid',\App\Services\SchoolContext::id()))
             ->whereBetween('loans.loan_date', [$from, $to]);
         if ($status === 'open') $q->whereNull('loans.returned_at');
         if ($status === 'returned') $q->whereNotNull('loans.returned_at');
@@ -50,17 +50,17 @@ class LibraryReportController extends Controller
         [$from, $to, $status, $borrower] = $this->filters($request);
 
         $stats = [
-            'titles' => DB::table('library_books')->count(),
-            'copies' => DB::table('library_copies')->count(),
-            'available' => DB::table('library_copies')->where('status', 'beschikbaar')->count(),
-            'on_loan' => DB::table('library_loans')->whereNull('returned_at')->count(),
-            'overdue' => DB::table('library_loans')->whereNull('returned_at')->where('due_date', '<', now('Europe/Brussels')->toDateString())->count(),
-            'qr_generated' => DB::table('library_copies')->whereNotNull('qr_generated_at')->count(),
-            'qr_printed' => DB::table('library_copies')->whereNotNull('qr_printed_at')->count(),
+            'titles' => \App\Services\SchoolData::table('library_books')->count(),
+            'copies' => \App\Services\SchoolData::table('library_copies')->count(),
+            'available' => \App\Services\SchoolData::table('library_copies')->where('status', 'beschikbaar')->count(),
+            'on_loan' => \App\Services\SchoolData::table('library_loans')->whereNull('returned_at')->count(),
+            'overdue' => \App\Services\SchoolData::table('library_loans')->whereNull('returned_at')->where('due_date', '<', now('Europe/Brussels')->toDateString())->count(),
+            'qr_generated' => \App\Services\SchoolData::table('library_copies')->whereNotNull('qr_generated_at')->count(),
+            'qr_printed' => \App\Services\SchoolData::table('library_copies')->whereNotNull('qr_printed_at')->count(),
             'period_loans' => $this->loans($from, $to, $status, $borrower)->count(),
         ];
 
-        $monthly = DB::table('library_loans')
+        $monthly = \App\Services\SchoolData::table('library_loans')
             ->whereBetween('loan_date', [$from, $to])
             ->selectRaw("DATE_FORMAT(loan_date, '%Y-%m') as month, COUNT(*) as total")
             ->groupByRaw("DATE_FORMAT(loan_date, '%Y-%m')")
@@ -89,12 +89,12 @@ class LibraryReportController extends Controller
             ->orderByDesc('loans.loan_date')->orderByDesc('loans.id')
             ->paginate(25)->withQueryString();
 
-        $classes=$this->loans($from,$to,$status,$borrower)->whereNotNull('loans.leerling_id')->leftJoin('klassen as k','k.id','=','student.klasid')->select('k.klasnaam')->selectRaw('COUNT(*) as total')->groupBy('k.klasnaam')->orderBy('k.klasnaam')->get();
-        $stockStatus=DB::table('library_copies')->select('status')->selectRaw('COUNT(*) as total')->groupBy('status')->orderBy('status')->get();
+        $classes=$this->loans($from,$to,$status,$borrower)->whereNotNull('loans.leerling_id')->leftJoin('klassen as k',fn($join)=>$join->on('k.id','=','student.klasid')->where('k.schoolid',\App\Services\SchoolContext::id()))->select('k.klasnaam')->selectRaw('COUNT(*) as total')->groupBy('k.klasnaam')->orderBy('k.klasnaam')->get();
+        $stockStatus=\App\Services\SchoolData::table('library_copies')->select('status')->selectRaw('COUNT(*) as total')->groupBy('status')->orderBy('status')->get();
         $authors=$this->loans($from,$to,$status,$borrower)->whereNotNull('books.authors')->where('books.authors','<>','')->select('books.authors')->selectRaw('COUNT(*) as total')->groupBy('books.authors')->orderByDesc('total')->limit(20)->get();
-        $registered=DB::table('library_copies')->whereDate('created_at','>=',$from)->whereDate('created_at','<=',$to)->selectRaw('DATE(created_at) as day, COUNT(*) as total')->groupByRaw('DATE(created_at)')->orderByDesc('day')->get();
-        $unused=DB::table('library_books as b')->whereNotExists(function($q){$q->selectRaw('1')->from('library_copies as c')->join('library_loans as l','l.copy_id','=','c.id')->whereColumn('c.book_id','b.id');})->select('b.id','b.title')->orderBy('b.title')->limit(100)->get();
-        $stale=DB::table('library_books as b')->join('library_copies as c','c.book_id','=','b.id')->join('library_loans as l','l.copy_id','=','c.id')->select('b.id','b.title')->selectRaw('MAX(l.loan_date) as last_loan')->groupBy('b.id','b.title')->havingRaw('MAX(l.loan_date) < ?', [now('Europe/Brussels')->subYear()->toDateString()])->orderBy('last_loan')->limit(100)->get();
+        $registered=\App\Services\SchoolData::table('library_copies')->whereDate('created_at','>=',$from)->whereDate('created_at','<=',$to)->selectRaw('DATE(created_at) as day, COUNT(*) as total')->groupByRaw('DATE(created_at)')->orderByDesc('day')->get();
+        $unused=\App\Services\SchoolData::table('library_books as b')->whereNotExists(function($q){$q->selectRaw('1')->from('library_copies as c')->when(\App\Services\SchoolData::hasOwnership('library_copies as c'),fn($q)=>$q->where('c.school_id',\App\Services\SchoolContext::id()))->join('library_loans as l',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_loans as l','l.copy_id','=','c.id'))->whereColumn('c.book_id','b.id');})->select('b.id','b.title')->orderBy('b.title')->limit(100)->get();
+        $stale=\App\Services\SchoolData::table('library_books as b')->join('library_copies as c',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_copies as c','c.book_id','=','b.id'))->join('library_loans as l',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_loans as l','l.copy_id','=','c.id'))->select('b.id','b.title')->selectRaw('MAX(l.loan_date) as last_loan')->groupBy('b.id','b.title')->havingRaw('MAX(l.loan_date) < ?', [now('Europe/Brussels')->subYear()->toDateString()])->orderBy('last_loan')->limit(100)->get();
         return view('bibliotheek.reports.index', compact('classes','stockStatus','authors','registered','unused','stale','from', 'to', 'status', 'borrower', 'stats', 'monthly', 'popular', 'borrowers', 'loans'));
     }
 
@@ -104,7 +104,7 @@ class LibraryReportController extends Controller
         return response()->streamDownload(function(){
             $h=fopen('php://output','w'); fwrite($h,"\xEF\xBB\xBF");
             fputcsv($h,['Titel','ISBN','Auteur','Barcode','Status','Staat','Locatie','Registratiedatum'],';');
-            foreach(DB::table('library_copies as c')->join('library_books as b','b.id','=','c.book_id')->select('b.title','b.isbn','b.authors','c.barcode','c.status','c.condition','c.shelf_location','c.created_at')->orderBy('c.id')->cursor() as $row){
+            foreach(\App\Services\SchoolData::table('library_copies as c')->join('library_books as b',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_books as b','b.id','=','c.book_id'))->select('b.title','b.isbn','b.authors','c.barcode','c.status','c.condition','c.shelf_location','c.created_at')->orderBy('c.id')->cursor() as $row){
                 fputcsv($h,array_map(fn($v)=>preg_match('/^[\s]*[=+@-]/u',(string)$v) ? "'".$v : (string)$v,(array)$row),';');
             }
             fclose($h);

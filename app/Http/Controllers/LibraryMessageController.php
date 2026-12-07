@@ -18,7 +18,7 @@ class LibraryMessageController extends Controller
 
         $defaults = LibraryLoanNotifier::defaultTemplates();
         $saved = Schema::hasTable('library_message_templates')
-            ? DB::table('library_message_templates')->get()->keyBy('type') : collect();
+            ? \App\Services\SchoolData::table('library_message_templates')->get()->keyBy('type') : collect();
 
         $templates = [];
         foreach ($defaults as $type => $default) {
@@ -30,7 +30,7 @@ class LibraryMessageController extends Controller
             ];
         }
 
-        $enabled = DB::table('library_settings')->where('key', 'smartschool_enabled')->value('value') === '1';
+        $enabled = \App\Services\SchoolData::table('library_settings')->where('key', 'smartschool_enabled')->value('value') === '1';
         return view('bibliotheek.messages.index', compact('templates', 'enabled'));
     }
 
@@ -56,7 +56,7 @@ class LibraryMessageController extends Controller
 
         DB::transaction(function () use ($values, $types) {
             foreach ($types as $type) {
-                DB::table('library_message_templates')->updateOrInsert(
+                \App\Services\SchoolData::updateOrInsert('library_message_templates',
                     ['type' => $type],
                     [
                         'subject' => trim($values['templates'][$type]['subject']),
@@ -65,7 +65,7 @@ class LibraryMessageController extends Controller
                     ]
                 );
             }
-            DB::table('library_settings')->updateOrInsert(
+            \App\Services\SchoolData::updateOrInsert('library_settings',
                 ['key' => 'smartschool_enabled'],
                 ['value' => $values['smartschool_enabled'], 'updated_at' => now()]
             );

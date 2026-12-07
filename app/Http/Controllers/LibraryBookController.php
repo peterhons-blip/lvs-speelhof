@@ -86,7 +86,7 @@ class LibraryBookController extends Controller
         $mayFilterRegistrar=$access->staffId($request)!==null;
         $registrar=$mayFilterRegistrar ? mb_substr(trim((string)$request->query('registrar','')),0,120) : '';
         $registrars=$hasRegistrar && $mayFilterRegistrar
-            ? DB::table('library_copies')->whereNotNull('registered_by')->whereRaw("TRIM(registered_by) <> ''")->distinct()->orderBy('registered_by')->pluck('registered_by')
+            ? \App\Services\SchoolData::table('library_copies')->whereNotNull('registered_by')->whereRaw("TRIM(registered_by) <> ''")->distinct()->orderBy('registered_by')->pluck('registered_by')
             : collect();
         if (!$hasRegistrar) $registrar='';
         $registrarFilter=$registrar!=='';
@@ -95,8 +95,8 @@ class LibraryBookController extends Controller
         if (! in_array($mode, ['all', 'latest5', 'next21', 'selected'], true)) $mode = 'all';
         if ($bookId !== null && (! ctype_digit((string) $bookId) || (int) $bookId < 1)) abort(404);
 
-        $query = DB::table('library_copies as copies')
-            ->join('library_books as books', 'books.id', '=', 'copies.book_id');
+        $query = \App\Services\SchoolData::table('library_copies as copies')
+            ->join('library_books as books',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_books as books','books.id','=','copies.book_id'));
         if ($copyId !== null) {
             $query->where('copies.id', (int) $copyId);
         }
@@ -157,7 +157,7 @@ class LibraryBookController extends Controller
             $copies=LibraryCopy::whereIn('id',array_map('intval',$data['copies']))->whereNull('qr_generated_at')->lockForUpdate()->get();
             $copies->load('book');
             foreach($copies as $copy) if($copy->book) LibraryCatalogHistory::record('QR gegenereerd',$copy->book,$copy);
-            return DB::table('library_copies')->whereIn('id',$copies->pluck('id'))->update(['qr_generated_at'=>now(),'updated_at'=>now()]);
+            return \App\Services\SchoolData::table('library_copies')->whereIn('id',$copies->pluck('id'))->update(['qr_generated_at'=>now(),'updated_at'=>now()]);
         });
         return response()->json(['recorded' => $count]);
     }
@@ -184,7 +184,7 @@ class LibraryBookController extends Controller
             $copies=LibraryCopy::whereIn('id',$ids)->lockForUpdate()->get();
             $copies->load('book');
             foreach($copies as $copy) if($copy->book) LibraryCatalogHistory::record($printed?'QR-etiket bevestigd':'QR-status gewist',$copy->book,$copy);
-            return DB::table('library_copies')->whereIn('id',$copies->pluck('id'))->update($values);
+            return \App\Services\SchoolData::table('library_copies')->whereIn('id',$copies->pluck('id'))->update($values);
         });
 
         return back()->with('success', $count.' exemplaren '.($printed
@@ -329,7 +329,7 @@ class LibraryBookController extends Controller
             'category' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:5000'],
             'cover_url' => ['nullable', 'string', 'max:500', 'url', 'starts_with:https://covers.openlibrary.org/'],
-            'barcode' => ['required', 'string', 'max:60', Rule::unique('library_copies', 'barcode')],
+            'barcode' => ['required', 'string', 'max:60', \App\Services\SchoolData::unique('library_copies','barcode')],
             'shelf_location' => ['required', 'string', 'max:120'],
             'condition' => ['required', Rule::in(['nieuw', 'goed', 'gebruikt', 'beschadigd'])],
             'notes' => ['nullable', 'string', 'max:2000'],
@@ -411,7 +411,7 @@ class LibraryBookController extends Controller
         $input = $request->all();
         $input['isbn'] = $this->normalizedIsbn((string) ($input['isbn'] ?? ''));
         $data = validator($input, [
-            'isbn' => ['nullable', 'string', 'max:13', Rule::unique('library_books', 'isbn')->ignore($book->id)],
+            'isbn' => ['nullable', 'string', 'max:13', \App\Services\SchoolData::unique('library_books','isbn')->ignore($book->id)],
             'title' => ['required', 'string', 'max:255'],
             'subtitle' => ['nullable', 'string', 'max:255'],
             'authors' => ['nullable', 'string', 'max:255'],
@@ -454,11 +454,11 @@ class LibraryBookController extends Controller
             // Historiek behouden: ook een teruggebracht exemplaar houdt zijn uitleenregistraties.
             if (\Illuminate\Support\Facades\Schema::hasTable('library_loans')
                 && $copies->isNotEmpty()
-                && DB::table('library_loans')->whereIn('copy_id', $copies->pluck('id'))->exists()) {
+                && \App\Services\SchoolData::table('library_loans')->whereIn('copy_id', $copies->pluck('id'))->exists()) {
                 return back()->withErrors(['delete' => 'Verwijderen niet mogelijk: het boek heeft een uitleenhistoriek.']);
             }
 
-            if (DB::table('library_copy_events')->whereIn('copy_id',$copies->pluck('id'))->exists() || DB::table('library_inventory_items')->whereIn('copy_id',$copies->pluck('id'))->exists()) return back()->withErrors(['delete'=>'Exemplaren hebben een historiek. Gebruik afvoeren.']);
+            if (\App\Services\SchoolData::table('library_copy_events')->whereIn('copy_id',$copies->pluck('id'))->exists() || \App\Services\SchoolData::table('library_inventory_items')->whereIn('copy_id',$copies->pluck('id'))->exists()) return back()->withErrors(['delete'=>'Exemplaren hebben een historiek. Gebruik afvoeren.']);
             foreach($copies as $copy) LibraryCatalogHistory::record('Exemplaar verwijderd',$book,$copy);
             LibraryCatalogHistory::record('Titel verwijderd',$book);
             $book->delete();
@@ -475,7 +475,7 @@ class LibraryBookController extends Controller
         }
 
         $data = validator($input, [
-            'barcode' => ['required', 'string', 'max:60', Rule::unique('library_copies', 'barcode')],
+            'barcode' => ['required', 'string', 'max:60', \App\Services\SchoolData::unique('library_copies','barcode')],
             'shelf_location' => ['required', 'string', 'max:120'],
             'condition' => ['required', Rule::in(['nieuw', 'goed', 'gebruikt', 'beschadigd'])],
             'notes' => ['nullable', 'string', 'max:2000'],
@@ -506,7 +506,7 @@ class LibraryBookController extends Controller
         $copy = $book->copies()->whereKey($copy->id)->firstOrFail();
 
         $data = $request->validate([
-            'barcode' => ['required', 'string', 'max:60', Rule::unique('library_copies', 'barcode')->ignore($copy->id)],
+            'barcode' => ['required', 'string', 'max:60', \App\Services\SchoolData::unique('library_copies','barcode')->ignore($copy->id)],
             'shelf_location' => ['required', 'string', 'max:120'],
             'condition' => ['required', Rule::in(['nieuw', 'goed', 'gebruikt', 'beschadigd'])],
             'notes' => ['nullable', 'string', 'max:2000'],
@@ -532,15 +532,15 @@ class LibraryBookController extends Controller
         $data=$request->validate(['status'=>'required|in:beschikbaar,beschadigd,verloren,afgevoerd','note'=>'required|string|max:2000']);
         return DB::transaction(function() use($request,$book,$copy,$data){
             $copy=$book->copies()->whereKey($copy->id)->lockForUpdate()->firstOrFail();
-            if (DB::table('library_loans')->where('copy_id',$copy->id)->whereNull('returned_at')->exists() || $copy->status==='uitgeleend') {
+            if (\App\Services\SchoolData::table('library_loans')->where('copy_id',$copy->id)->whereNull('returned_at')->exists() || $copy->status==='uitgeleend') {
                 return back()->withErrors(['status'=>'Er staat nog een uitlening open. Sluit die eerst correct af; de ontlener blijft anders uit beeld.']);
             }
             if ($data['status']!=='beschikbaar' && app(\App\Services\LibraryReservations::class)->active()->where('reserved_copy_id',$copy->id)->lockForUpdate()->first()) return back()->withErrors(['status'=>'Dit exemplaar is gereserveerd. Annuleer eerst de reservering.']);
             if ($copy->status===$data['status']) return back()->with('success','Status is ongewijzigd.');
-            DB::table('library_copy_events')->insert(['copy_id'=>$copy->id,'old_status'=>$copy->status,'new_status'=>$data['status'],'actor'=>app(\App\Services\LibraryAccess::class)->username($request),'note'=>$data['note'],'created_at'=>now(),'updated_at'=>now()]);
+            \App\Services\SchoolData::insert('library_copy_events',['copy_id'=>$copy->id,'old_status'=>$copy->status,'new_status'=>$data['status'],'actor'=>app(\App\Services\LibraryAccess::class)->username($request),'note'=>$data['note'],'created_at'=>now(),'updated_at'=>now()]);
             $values=['status'=>$data['status'],'updated_at'=>now()];
             if ($data['status']==='beschadigd') $values['condition']='beschadigd';
-            DB::table('library_copies')->where('id',$copy->id)->update($values);
+            \App\Services\SchoolData::table('library_copies')->where('id',$copy->id)->update($values);
             return back()->with('success','Exemplaarstatus aangepast; historiek behouden.');
         });
     }
@@ -559,7 +559,7 @@ class LibraryBookController extends Controller
 
             // Bewaar uitleenhistoriek, zonder incompatibele Schema::hasColumn()-aanroepen.
             if (\Illuminate\Support\Facades\Schema::hasTable('library_loans')) {
-                if (DB::table('library_loans')->where('copy_id', $copy->id)
+                if (\App\Services\SchoolData::table('library_loans')->where('copy_id', $copy->id)
                     ->whereNull('returned_at')->exists()) {
                     return back()->withErrors([
                         'delete' => 'Dit exemplaar kan niet verwijderd worden: er staat nog een actieve uitlening open.',
@@ -567,14 +567,14 @@ class LibraryBookController extends Controller
                 }
 
                 // Keep the historical lending records intact.
-                if (DB::table('library_loans')->where('copy_id', $copy->id)->exists()) {
+                if (\App\Services\SchoolData::table('library_loans')->where('copy_id', $copy->id)->exists()) {
                     return back()->withErrors([
                         'delete' => 'Dit exemplaar heeft een uitleenhistoriek en kan daarom niet definitief verwijderd worden.',
                     ]);
                 }
             }
 
-            if (DB::table('library_copy_events')->where('copy_id',$copy->id)->exists() || DB::table('library_inventory_items')->where('copy_id',$copy->id)->exists()) return back()->withErrors(['delete'=>'Exemplaar heeft een inventaris- of statushistoriek. Gebruik afvoeren.']);
+            if (\App\Services\SchoolData::table('library_copy_events')->where('copy_id',$copy->id)->exists() || \App\Services\SchoolData::table('library_inventory_items')->where('copy_id',$copy->id)->exists()) return back()->withErrors(['delete'=>'Exemplaar heeft een inventaris- of statushistoriek. Gebruik afvoeren.']);
             $barcode = $copy->barcode;
             LibraryCatalogHistory::record('Exemplaar verwijderd',$book,$copy);
             $copy->delete();

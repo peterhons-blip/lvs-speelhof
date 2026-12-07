@@ -48,11 +48,11 @@ class DashboardController extends Controller
         ];
 
         if ($canSeeBooks && Schema::hasTable('library_books')) {
-            $bibliotheek['boeken'] = DB::table('library_books')->count();
+            $bibliotheek['boeken'] = \App\Services\SchoolData::table('library_books')->count();
         }
 
         if ($canSeeBooks && Schema::hasTable('library_copies')) {
-            $counts = DB::table('library_copies')
+            $counts = \App\Services\SchoolData::table('library_copies')
                 ->selectRaw("COUNT(*) AS totaal")
                 ->selectRaw("SUM(CASE WHEN status = 'beschikbaar' THEN 1 ELSE 0 END) AS beschikbaar")
                 ->selectRaw("SUM(CASE WHEN status <> 'beschikbaar' THEN 1 ELSE 0 END) AS niet_beschikbaar")
@@ -64,7 +64,7 @@ class DashboardController extends Controller
             $bibliotheek['niet_beschikbaar'] = (int) $counts->niet_beschikbaar;
             $bibliotheek['beschadigd'] = (int) $counts->beschadigd;
             if ($bibliotheek['beschadigd'] > 0) {
-                $damagedTitles = DB::table('library_copies')->where('condition','beschadigd')->distinct()->limit(2)->pluck('book_id');
+                $damagedTitles = \App\Services\SchoolData::table('library_copies')->where('condition','beschadigd')->distinct()->limit(2)->pluck('book_id');
                 $bibliotheek['beschadigd_url'] = $damagedTitles->count() === 1
                     ? route('bibliotheek.books.show', $damagedTitles->first())
                     : route('bibliotheek.books.index', ['condition'=>'beschadigd']);
@@ -72,14 +72,14 @@ class DashboardController extends Controller
         }
 
         if ($canSeeLibrary && $access->has(request(),'bibliotheek.import.history') && Schema::hasTable('library_import_items')) {
-            $bibliotheek['imports_wachten'] = DB::table('library_import_items')
+            $bibliotheek['imports_wachten'] = \App\Services\SchoolData::table('library_import_items')
                 ->where('status', 'wachten')->count();
         }
 
         // Uitleenstatistieken uit de nieuwe exemplaargebonden uitleentabel.
         // Geen Schema::hasColumn() op de oudere MariaDB-productieserver.
         if ($canSeeLoans && Schema::hasTable('library_loans')) {
-            $counts = DB::table('library_loans')->whereNull('returned_at')
+            $counts = \App\Services\SchoolData::table('library_loans')->whereNull('returned_at')
                 ->selectRaw('COUNT(*) AS total')
                 ->selectRaw('COUNT(CASE WHEN due_date < ? THEN 1 END) AS overdue', [now('Europe/Brussels')->toDateString()])
                 ->first();

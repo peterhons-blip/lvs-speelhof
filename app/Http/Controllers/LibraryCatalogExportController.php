@@ -43,7 +43,7 @@ class LibraryCatalogExportController extends Controller
 
     private function rows(array $f)
     {
-        $q=DB::table('library_copies as c')->join('library_books as b','b.id','=','c.book_id');
+        $q=\App\Services\SchoolData::table('library_copies as c')->join('library_books as b',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_books as b','b.id','=','c.book_id'));
         $available=fn($x)=>app(LibraryReservations::class)->available($x->where('c.status','beschikbaar'),'c.id');
         foreach (['category'=>'b.category','authors'=>'b.authors','condition'=>'c.condition'] as $key=>$column) {
             if (!empty($f[$key])) $q->where($column,$f[$key]);
@@ -56,7 +56,7 @@ class LibraryCatalogExportController extends Controller
         }
         if (($f['availability']??'')==='available') $available($q);
         if (($f['availability']??'')==='unavailable') {
-            $q->whereNotIn('c.id',$available(DB::table('library_copies as c')->select('c.id')));
+            $q->whereNotIn('c.id',$available(\App\Services\SchoolData::table('library_copies as c')->select('c.id')));
         }
         if (($f['qr']??'')==='confirmed') $q->whereNotNull('c.qr_printed_at');
         if (($f['qr']??'')==='pending') $q->whereNull('c.qr_printed_at');
@@ -75,7 +75,8 @@ class LibraryCatalogExportController extends Controller
                 ->groupBy('b.id','b.title','b.authors','b.isbn','b.category','b.publisher','b.published_year');
         } else {
             $q->addSelect('c.id as copy_id','c.barcode','c.shelf_location','c.condition','c.status','c.created_at','c.qr_printed_at');
-            $q->selectRaw("CASE WHEN c.status='beschikbaar' AND EXISTS (SELECT 1 FROM external_library_requests h WHERE h.reserved_copy_id=c.id AND h.request_type='reserve' AND h.status='approved' AND h.reserved_until>=?) THEN 'gereserveerd' ELSE c.status END AS actual_status",[now('Europe/Brussels')->toDateString()]);
+            $holdScope=\App\Services\SchoolData::hasOwnership('external_library_requests')?' AND h.school_id=c.school_id':'';
+        $q->selectRaw("CASE WHEN c.status='beschikbaar' AND EXISTS (SELECT 1 FROM external_library_requests h WHERE h.reserved_copy_id=c.id AND h.request_type='reserve' AND h.status='approved' AND h.reserved_until>=?".$holdScope.") THEN 'gereserveerd' ELSE c.status END AS actual_status",[now('Europe/Brussels')->toDateString()]);
         }
         $columns=$this->sortColumns($titles);
         $column=$filters['sort_column']??'title';
@@ -94,9 +95,9 @@ class LibraryCatalogExportController extends Controller
         $filters=$this->filters($request);
         $options=[];
         foreach (['category','authors'] as $field) {
-            $options[$field]=DB::table('library_books')->whereNotNull($field)->where($field,'<>','')->distinct()->orderBy($field)->pluck($field);
+            $options[$field]=\App\Services\SchoolData::table('library_books')->whereNotNull($field)->where($field,'<>','')->distinct()->orderBy($field)->pluck($field);
         }
-        $options['location']=DB::table('library_copies')->whereNotNull('shelf_location')->whereRaw("TRIM(shelf_location) <> ''")->distinct()->orderBy('shelf_location')->pluck('shelf_location');
+        $options['location']=\App\Services\SchoolData::table('library_copies')->whereNotNull('shelf_location')->whereRaw("TRIM(shelf_location) <> ''")->distinct()->orderBy('shelf_location')->pluck('shelf_location');
         $base=$this->rows($filters);
         $counts=['copies'=>(clone $base)->count(),'titles'=>(clone $base)->distinct()->count('b.id')];
         $preview=$this->listing($filters)->limit(25)->get();

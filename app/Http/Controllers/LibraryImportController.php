@@ -23,7 +23,7 @@ class LibraryImportController extends Controller
 
         abort_if($user === '', 403);
 
-        $results = DB::table('library_import_items')
+        $results = \App\Services\SchoolData::table('library_import_items')
             ->select('batch_id')
             ->selectRaw("SUM(CASE WHEN status = 'wachten' THEN 1 ELSE 0 END) AS waiting")
             ->selectRaw("SUM(CASE WHEN status = 'toegevoegd' THEN 1 ELSE 0 END) AS added")
@@ -34,7 +34,7 @@ class LibraryImportController extends Controller
             ->selectRaw("SUM(CASE WHEN status = 'fout' THEN 1 ELSE 0 END) AS errors")
             ->groupBy('batch_id');
 
-        $batches = DB::table('library_import_batches as batches')
+        $batches = \App\Services\SchoolData::table('library_import_batches as batches')
             ->leftJoinSub($results, 'results', fn ($join) => $join->on('batches.id', '=', 'results.batch_id'))
             ->where('batches.initiated_by', $user)
             ->select('batches.*', 'results.waiting', 'results.added',
@@ -74,12 +74,12 @@ class LibraryImportController extends Controller
         }
 
         $ids = DB::transaction(function () use ($entries, $user) {
-            $batchId = DB::table('library_import_batches')->insertGetId([
+            $batchId = \App\Services\SchoolData::insertGetId('library_import_batches',[
                 'initiated_by' => $user, 'total' => $entries->count(), 'created_at' => now(), 'updated_at' => now(),
             ]);
             $ids = [];
             foreach ($entries as $isbn) {
-                $ids[] = DB::table('library_import_items')->insertGetId([
+                $ids[] = \App\Services\SchoolData::insertGetId('library_import_items',[
                     'batch_id' => $batchId, 'isbn' => $isbn, 'status' => 'wachten',
                     'created_at' => now(), 'updated_at' => now(),
                 ]);
@@ -98,7 +98,7 @@ class LibraryImportController extends Controller
     public function show(Request $request, int $batch): View
     {
         $batchRecord = $this->ownedBatch($request, $batch);
-        $items = DB::table('library_import_items')->where('batch_id', $batch)->orderBy('id')->get();
+        $items = \App\Services\SchoolData::table('library_import_items')->where('batch_id', $batch)->orderBy('id')->get();
         $counts = $items->countBy('status');
         return view('bibliotheek.import.show', [
             'batch' => $batchRecord, 'items' => $items, 'counts' => $counts,
@@ -108,7 +108,7 @@ class LibraryImportController extends Controller
     public function status(Request $request, int $batch): \Illuminate\Http\JsonResponse
     {
         $this->ownedBatch($request, $batch);
-        $counts = DB::table('library_import_items')->where('batch_id', $batch)
+        $counts = \App\Services\SchoolData::table('library_import_items')->where('batch_id', $batch)
             ->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
         $pending = (int) ($counts['wachten'] ?? 0);
         return response()->json(['pending' => $pending, 'counts' => $counts]);
@@ -121,7 +121,7 @@ class LibraryImportController extends Controller
         // Only queued items are stopped. Finished loans/copies are never rolled back.
         // Workers lock the same rows before creating a copy, so cancellation is safe
         // even when an external ISBN lookup is in progress.
-        $stopped = DB::table('library_import_items')
+        $stopped = \App\Services\SchoolData::table('library_import_items')
             ->where('batch_id', $batch)->where('status', 'wachten')
             ->update(['status' => 'gestopt', 'message' => 'Import handmatig gestopt.',
                 'updated_at' => now()]);
@@ -132,7 +132,7 @@ class LibraryImportController extends Controller
 
     private function ownedBatch(Request $request, int $id): object
     {
-        $batch = DB::table('library_import_batches')->where('id', $id)->first();
+        $batch = \App\Services\SchoolData::table('library_import_batches')->where('id', $id)->first();
         $user = (string) data_get($request->session()->get('ss_user'), 'gebruikersnaam',
             data_get($request->session()->get('ss_user'), 'id', ''));
         abort_unless($batch && $user !== '' && $batch->initiated_by === $user, 404);

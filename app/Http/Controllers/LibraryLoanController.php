@@ -13,7 +13,7 @@ class LibraryLoanController extends Controller
 {
     private function setting(string $key, int $fallback): int
     {
-        return max(1, (int) (DB::table('library_settings')->where('key', $key)->value('value') ?: $fallback));
+        return max(1, (int) (\App\Services\SchoolData::table('library_settings')->where('key', $key)->value('value') ?: $fallback));
     }
 
     private function username(Request $request): string
@@ -28,11 +28,11 @@ class LibraryLoanController extends Controller
         $mode = (string) $request->query('filter', 'open');
         if (! in_array($mode, ['open', 'overdue', 'returned', 'all', 'departed'], true)) $mode = 'open';
 
-        $query = DB::table('library_loans as loans')
-            ->join('library_copies as copies', 'copies.id', '=', 'loans.copy_id')
-            ->join('library_books as books', 'books.id', '=', 'copies.book_id')
-            ->leftJoin('leerlingen as leerlingen', 'leerlingen.id', '=', 'loans.leerling_id')
-            ->leftJoin('users as staff', 'staff.id', '=', 'loans.staff_user_id')
+        $query = \App\Services\SchoolData::table('library_loans as loans')
+            ->join('library_copies as copies',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_copies as copies','copies.id','=','loans.copy_id'))
+            ->join('library_books as books',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_books as books','books.id','=','copies.book_id'))
+            ->leftJoin('leerlingen as leerlingen',fn($join)=>$join->on('leerlingen.id','=','loans.leerling_id')->where('leerlingen.schoolid',\App\Services\SchoolContext::id()))
+            ->leftJoin('users as staff',fn($join)=>$join->on('staff.id','=','loans.staff_user_id')->where('staff.schoolid',\App\Services\SchoolContext::id()))
             ->select('loans.*', 'copies.barcode', 'books.title',
                 'leerlingen.voornaam', 'leerlingen.naam', 'leerlingen.gebruikersnaam',
                 'staff.voornaam as staff_voornaam', 'staff.name as staff_naam',
@@ -64,20 +64,20 @@ class LibraryLoanController extends Controller
 
         $historyFilters = [];
         $historyLabels = [];
-        $scope = DB::table('library_loans');
+        $scope = \App\Services\SchoolData::table('library_loans');
         foreach (['student_id'=>'leerling_id','staff_id'=>'staff_user_id','copy_id'=>'copy_id'] as $key=>$column) {
             if (!$request->filled($key)) continue;
             $id = (int)$request->query($key);
             $historyFilters[$key] = $id;
             $scope->where($column,$id);
             if ($key === 'student_id') {
-                $person = DB::table('leerlingen')->where('id',$id)->first(['voornaam','naam']);
+                $person = DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())->where('id',$id)->first(['voornaam','naam']);
                 $historyLabels[] = 'Leerling: '.(trim(($person->voornaam ?? '').' '.($person->naam ?? '')) ?: '#'.$id);
             } elseif ($key === 'staff_id') {
-                $person = DB::table('users')->where('id',$id)->first(['voornaam','name']);
+                $person = DB::table('users')->where('schoolid',\App\Services\SchoolContext::id())->where('id',$id)->first(['voornaam','name']);
                 $historyLabels[] = 'Personeelslid: '.(trim(($person->voornaam ?? '').' '.($person->name ?? '')) ?: '#'.$id);
             } else {
-                $copy = DB::table('library_copies as copies')->join('library_books as books','books.id','=','copies.book_id')
+                $copy = \App\Services\SchoolData::table('library_copies as copies')->join('library_books as books',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_books as books','books.id','=','copies.book_id'))
                     ->where('copies.id',$id)->first(['copies.barcode','books.title']);
                 $historyLabels[] = 'Exemplaar: '.($copy ? $copy->title.' · '.$copy->barcode : '#'.$id);
             }
@@ -100,17 +100,17 @@ class LibraryLoanController extends Controller
         $loanDays = $this->setting('loan_days', 21);
         $maxLoans = $this->setting('max_loans', 3);
 
-        $copy = $barcode !== '' ? DB::table('library_copies as copies')
-            ->join('library_books as books', 'books.id', '=', 'copies.book_id')
+        $copy = $barcode !== '' ? \App\Services\SchoolData::table('library_copies as copies')
+            ->join('library_books as books',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_books as books','books.id','=','copies.book_id'))
             ->where('copies.barcode', $barcode)
             ->select('copies.id', 'copies.barcode', 'books.title', 'copies.status')
             ->first() : null;
-        $leerling = $username !== '' ? DB::table('leerlingen')
+        $leerling = $username !== '' ? DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())
             ->where('active', 1)->where('gebruikersnaam', $username)
             ->select('id', 'voornaam', 'naam', 'gebruikersnaam')->first() : null;
 
         $staffMember = $borrowerType === 'personeel' && ctype_digit((string) $staffId)
-            ? DB::table('users')->where('id', (int) $staffId)->where('schoolid', 1)
+            ? DB::table('users')->where('id', (int) $staffId)->where('schoolid', \App\Services\SchoolContext::id())
                 
                 ->where(function ($q) { $q->whereNull('smartschool_active')->orWhere('smartschool_active', 1); })
                 ->select('id', 'voornaam', 'name', 'smartschool_gebruikersnaam')->first()
@@ -133,12 +133,12 @@ class LibraryLoanController extends Controller
         if ($value === '' || mb_strlen($value) > 200) return response()->json(['message' => 'Ongeldige scanwaarde.'], 422);
 
         // Directly typed usernames work without pairing.
-        $student = DB::table('leerlingen')->where('active', 1)
+        $student = DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())->where('active', 1)
             ->where('gebruikersnaam', $value)
             ->select('id', 'voornaam', 'naam', 'gebruikersnaam')->first();
 
         if (! $student && \App\Support\LegacyDatabaseSchema::hasColumn('leerlingen', 'scannable_code')) {
-            $student = DB::table('leerlingen')
+            $student = DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())
                 ->where('scannable_code', $value)->where('active', 1)
                 ->select('id', 'voornaam', 'naam', 'gebruikersnaam')->first();
         }
@@ -155,7 +155,7 @@ class LibraryLoanController extends Controller
         // Legacy installations do not necessarily expose every optional profile column.
         $schema = \App\Support\LegacyDatabaseSchema::class;
         $term = '%'.addcslashes($q, '%_\\').'%';
-        $query = DB::table('users')->where('schoolid', 1)
+        $query = DB::table('users')->where('schoolid', \App\Services\SchoolContext::id())
             ->where(function ($filter) {
                 $filter->whereNull('smartschool_active')->orWhere('smartschool_active', 1);
             })
@@ -192,18 +192,18 @@ class LibraryLoanController extends Controller
         if (mb_strlen($q) < 2 || mb_strlen($q) > 120) return response()->json([]);
 
         $term = '%'.addcslashes($q, '%_\\').'%';
-        $books = DB::table('library_books as books')
+        $books = \App\Services\SchoolData::table('library_books as books')
             ->where(function ($query) use ($term) {
                 $query->where('books.title', 'like', $term)
                     ->orWhere('books.isbn', 'like', $term)
                     ->orWhere('books.authors', 'like', $term);
             })
             ->whereExists(function ($query) {
-                $query->selectRaw('1')->from('library_copies as copies')
+                $query->selectRaw('1')->from('library_copies as copies')->when(\App\Services\SchoolData::hasOwnership('library_copies as copies'),fn($q)=>$q->where('copies.school_id',\App\Services\SchoolContext::id()))
                     ->whereColumn('copies.book_id', 'books.id')
                     ->where('copies.status', 'beschikbaar')
                     ->whereNotExists(function ($loans) {
-                        $loans->selectRaw('1')->from('library_loans as loans')
+                        $loans->selectRaw('1')->from('library_loans as loans')->when(\App\Services\SchoolData::hasOwnership('library_loans as loans'),fn($q)=>$q->where('loans.school_id',\App\Services\SchoolContext::id()))
                             ->whereColumn('loans.copy_id', 'copies.id')
                             ->whereNull('loans.returned_at');
                     });
@@ -217,14 +217,14 @@ class LibraryLoanController extends Controller
     public function availableCopies(Request $request, int $book): \Illuminate\Http\JsonResponse
     {
         app(\App\Services\LibraryAccess::class)->requirePermission($request, 'bibliotheek.loans.create');
-        $exists = DB::table('library_books')->where('id', $book)->exists();
+        $exists = \App\Services\SchoolData::table('library_books')->where('id', $book)->exists();
         if (! $exists) return response()->json(['message' => 'Boek niet gevonden.'], 404);
 
-        $copies = DB::table('library_copies as copies')
+        $copies = \App\Services\SchoolData::table('library_copies as copies')
             ->where('copies.book_id', $book)
             ->where('copies.status', 'beschikbaar')
             ->whereNotExists(function ($query) {
-                $query->selectRaw('1')->from('library_loans as loans')
+                $query->selectRaw('1')->from('library_loans as loans')->when(\App\Services\SchoolData::hasOwnership('library_loans as loans'),fn($q)=>$q->where('loans.school_id',\App\Services\SchoolContext::id()))
                     ->whereColumn('loans.copy_id', 'copies.id')
                     ->whereNull('loans.returned_at');
             })
@@ -244,14 +244,14 @@ class LibraryLoanController extends Controller
             return response()->json(['message' => 'Scan een geldige boekbarcode.'], 422);
         }
 
-        $copy = DB::table('library_copies as copies')
-            ->join('library_books as books', 'books.id', '=', 'copies.book_id')
+        $copy = \App\Services\SchoolData::table('library_copies as copies')
+            ->join('library_books as books',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_books as books','books.id','=','copies.book_id'))
             ->where('copies.barcode', $barcode)
             ->select('copies.id', 'copies.barcode', 'copies.status', 'books.title')
             ->first();
         if (! $copy) return response()->json(['message' => 'Geen exemplaar met deze barcode gevonden.'], 404);
         if ($copy->status !== 'beschikbaar'
-            || DB::table('library_loans')->where('copy_id', $copy->id)->whereNull('returned_at')->exists()) {
+            || \App\Services\SchoolData::table('library_loans')->where('copy_id', $copy->id)->whereNull('returned_at')->exists()) {
             return response()->json(['message' => 'Dit exemplaar is momenteel niet beschikbaar.'], 409);
         }
         $hold=app(\App\Services\LibraryReservations::class)->active()->where('reserved_copy_id',$copy->id)->exists();
@@ -286,14 +286,14 @@ class LibraryLoanController extends Controller
             $student = null;
             $staff = null;
             if ($borrowerType === 'leerling') {
-                $student = DB::table('leerlingen')
+                $student = DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())
                     ->where('gebruikersnaam', $learnerUsername)->where('active', 1)
                     ->lockForUpdate()->first();
                 if (! $student) {
                     throw ValidationException::withMessages(['leerling' => 'Selecteer eerst een actieve leerling.']);
                 }
             } else {
-                $staff = DB::table('users')->where('id', $staffId)->where('schoolid', 1)
+                $staff = DB::table('users')->where('id', $staffId)->where('schoolid', \App\Services\SchoolContext::id())
                     
                     ->where(function ($q) { $q->whereNull('smartschool_active')->orWhere('smartschool_active', 1); })
                     ->lockForUpdate()->first();
@@ -302,7 +302,7 @@ class LibraryLoanController extends Controller
                 }
             }
 
-            $open = DB::table('library_loans')
+            $open = \App\Services\SchoolData::table('library_loans')
                 ->where($student ? 'leerling_id' : 'staff_user_id', $student ? $student->id : $staff->id)
                 ->whereNull('returned_at')->count();
             $maxLoans = $this->setting('max_loans', 3);
@@ -313,10 +313,10 @@ class LibraryLoanController extends Controller
 
             $ids = [];
             foreach ($barcodes as $barcode) {
-                $copy = DB::table('library_copies')->where('barcode', $barcode)
+                $copy = \App\Services\SchoolData::table('library_copies')->where('barcode', $barcode)
                     ->lockForUpdate()->first();
                 if (! $copy || $copy->status !== 'beschikbaar'
-                    || DB::table('library_loans')->where('copy_id', $copy->id)->whereNull('returned_at')->exists()) {
+                    || \App\Services\SchoolData::table('library_loans')->where('copy_id', $copy->id)->whereNull('returned_at')->exists()) {
                     throw ValidationException::withMessages(['barcodes' =>
                         "Exemplaar {$barcode} is niet beschikbaar. Geen van de boeken werd uitgeleend."]);
                 }
@@ -325,8 +325,8 @@ class LibraryLoanController extends Controller
                 if ($hold && !(($student && $hold->staff_user_id===null && (int)$hold->leerling_id===(int)$student->id) || ($staff && $hold->leerling_id===null && (int)$hold->staff_user_id===(int)$staff->id))) {
                     throw ValidationException::withMessages(['barcodes'=>"Exemplaar {$barcode} is gereserveerd voor een andere ontlener."]);
                 }
-                if ($hold) DB::table('external_library_requests')->where('id',$hold->id)->update(['status'=>'fulfilled','updated_at'=>now()]);
-                $id = DB::table('library_loans')->insertGetId([
+                if ($hold) \App\Services\SchoolData::table('external_library_requests')->where('id',$hold->id)->update(['status'=>'fulfilled','updated_at'=>now()]);
+                $id = \App\Services\SchoolData::insertGetId('library_loans',[
                     'copy_id' => $copy->id,
                     'leerling_id' => $student?->id,
                     'staff_user_id' => $staff?->id,
@@ -338,9 +338,9 @@ class LibraryLoanController extends Controller
                     'remind_on_due_date' => null,
                     'created_at' => now(), 'updated_at' => now(),
                 ]);
-                DB::table('library_copies')->where('id', $copy->id)
+                \App\Services\SchoolData::table('library_copies')->where('id', $copy->id)
                     ->update(['status' => 'uitgeleend', 'updated_at' => now()]);
-                DB::table('library_loan_events')->insert([
+                \App\Services\SchoolData::insert('library_loan_events',[
                     'loan_id' => $id, 'action' => 'uitgeleend',
                     'actor' => $this->username($request), 'details' => null,
                     'created_at' => now(), 'updated_at' => now(),
@@ -374,7 +374,7 @@ class LibraryLoanController extends Controller
             $codes=array_unique(preg_split('/[\s,;]+/',trim($data['barcodes']),-1,PREG_SPLIT_NO_EMPTY));
             if(count($codes)>100) return back()->withErrors(['bulk'=>'Maximaal 100 scans per keer.']);
             foreach($codes as $code){
-                $id=DB::table('library_loans as l')->join('library_copies as c','c.id','=','l.copy_id')->where('c.barcode',$code)->whereNull('l.returned_at')->value('l.id');
+                $id=\App\Services\SchoolData::table('library_loans as l')->join('library_copies as c',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_copies as c','c.id','=','l.copy_id'))->where('c.barcode',$code)->whereNull('l.returned_at')->value('l.id');
                 if($id) $ids[]=$id; else $fail[]=$code.': geen openstaande uitlening';
             }
         }
@@ -383,7 +383,7 @@ class LibraryLoanController extends Controller
         if(count($ids)>100 || (!$ids && !$fail)) return back()->withErrors(['bulk'=>'Selecteer 1 tot 100 uitleningen.']);
         $ok=0;
         foreach($ids as $id){
-            if(!DB::table('library_loans')->where('id',$id)->exists()){ $fail[]='Uitlening #'.$id.': niet gevonden'; continue; }
+            if(!\App\Services\SchoolData::table('library_loans')->where('id',$id)->exists()){ $fail[]='Uitlening #'.$id.': niet gevonden'; continue; }
             $request->session()->forget('errors');
             $response=$data['action']==='return' ? $this->returnLoan((int)$id) : $this->extend((int)$id);
             $errors=$request->session()->get('errors');
@@ -398,9 +398,9 @@ class LibraryLoanController extends Controller
         app(\App\Services\LibraryAccess::class)->requirePermission($request, 'bibliotheek.reminders.pause');
         $data=$request->validate(['until'=>'nullable|date_format:Y-m-d|after_or_equal:today']);
         DB::transaction(function() use($request,$loan,$data){
-            $item=DB::table('library_loans')->where('id',$loan)->whereNull('returned_at')->lockForUpdate()->first(); abort_unless($item,404);
-            DB::table('library_loans')->where('id',$loan)->update(['reminders_paused_until'=>$data['until'] ?? null,'updated_at'=>now()]);
-            DB::table('library_loan_events')->insert(['loan_id'=>$loan,'action'=>'herinneringen_pauze','actor'=>$this->username($request),'details'=>json_encode($data),'created_at'=>now(),'updated_at'=>now()]);
+            $item=\App\Services\SchoolData::table('library_loans')->where('id',$loan)->whereNull('returned_at')->lockForUpdate()->first(); abort_unless($item,404);
+            \App\Services\SchoolData::table('library_loans')->where('id',$loan)->update(['reminders_paused_until'=>$data['until'] ?? null,'updated_at'=>now()]);
+            \App\Services\SchoolData::insert('library_loan_events',['loan_id'=>$loan,'action'=>'herinneringen_pauze','actor'=>$this->username($request),'details'=>json_encode($data),'created_at'=>now(),'updated_at'=>now()]);
         });
         return back()->with('success','Pauze aangepast.');
     }
@@ -410,8 +410,8 @@ class LibraryLoanController extends Controller
         app(\App\Services\LibraryAccess::class)->requirePermission(request(), 'bibliotheek.loans.return');
         $data = $request->validate(['barcode' => ['required', 'string', 'max:60']]);
 
-        $loan = DB::table('library_loans as loans')
-            ->join('library_copies as copies', 'copies.id', '=', 'loans.copy_id')
+        $loan = \App\Services\SchoolData::table('library_loans as loans')
+            ->join('library_copies as copies',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_copies as copies','copies.id','=','loans.copy_id'))
             ->where('copies.barcode', trim($data['barcode']))
             ->whereNull('loans.returned_at')->select('loans.id')->first();
 
@@ -426,15 +426,15 @@ class LibraryLoanController extends Controller
     {
         app(\App\Services\LibraryAccess::class)->requirePermission(request(), 'bibliotheek.loans.return');
         $result = DB::transaction(function () use ($loan) {
-            $item = DB::table('library_loans')->where('id', $loan)->lockForUpdate()->first();
+            $item = \App\Services\SchoolData::table('library_loans')->where('id', $loan)->lockForUpdate()->first();
             abort_unless($item, 404);
             if ($item->returned_at !== null) return back()->withErrors(['return' => 'Dit exemplaar is al ingeleverd.']);
 
-            DB::table('library_loans')->where('id', $loan)
+            \App\Services\SchoolData::table('library_loans')->where('id', $loan)
                 ->update(['returned_at' => now(), 'updated_at' => now()]);
-            DB::table('library_copies')->where('id', $item->copy_id)
+            \App\Services\SchoolData::table('library_copies')->where('id', $item->copy_id)
                 ->update(['status' => 'beschikbaar', 'updated_at' => now()]);
-            DB::table('library_loan_events')->insert([
+            \App\Services\SchoolData::insert('library_loan_events',[
                 'loan_id' => $loan, 'action' => 'ingeleverd',
                 'actor' => $this->username(request()), 'details' => null,
                 'created_at' => now(), 'updated_at' => now(),
@@ -451,13 +451,13 @@ class LibraryLoanController extends Controller
     {
         app(\App\Services\LibraryAccess::class)->requirePermission($request, 'bibliotheek.reminders.send');
         app(\App\Services\LibraryAccess::class)->requirePermission($request, 'bibliotheek.messages.manage');
-        $item = DB::table('library_loans')->where('id', $loan)->first();
+        $item = \App\Services\SchoolData::table('library_loans')->where('id', $loan)->first();
         abort_unless($item, 404);
         if ($item->returned_at !== null) {
             return back()->withErrors(['reminder' => 'Dit boek is al ingeleverd.']);
         }
         $today = now('Europe/Brussels')->toDateString();
-        if (DB::table('library_loan_notifications')->where('loan_id', $loan)
+        if (\App\Services\SchoolData::table('library_loan_notifications')->where('loan_id', $loan)
             ->where('type', 'manual')->where('scheduled_for', $today)->exists()) {
             return back()->withErrors(['reminder' => 'Voor deze uitlening werd vandaag al een handmatige herinnering geregistreerd.']);
         }
@@ -474,22 +474,22 @@ class LibraryLoanController extends Controller
     {
         app(\App\Services\LibraryAccess::class)->requirePermission(request(), 'bibliotheek.loans.extend');
         $result = DB::transaction(function () use ($loan) {
-            $item = DB::table('library_loans')->where('id', $loan)->lockForUpdate()->first();
+            $item = \App\Services\SchoolData::table('library_loans')->where('id', $loan)->lockForUpdate()->first();
             abort_unless($item, 404);
             if ($item->returned_at !== null) return back()->withErrors(['extend' => 'Een ingeleverd boek kan niet verlengd worden.']);
             if ((int) $item->extensions >= $this->setting('max_extensions', 2)) {
                 return back()->withErrors(['extend' => 'Maximaal aantal verlengingen bereikt.']);
             }
-            $book=DB::table('library_copies')->where('id',$item->copy_id)->value('book_id');
-            if (DB::table('external_library_requests')->where('request_type','reserve')->where('target_id',$book)->where(fn($q)=>$q->where('status','pending')->orWhere(fn($x)=>$x->where('status','approved')->where('reserved_until','>=',now('Europe/Brussels')->toDateString())))->where(fn($q)=>$item->staff_user_id ? $q->whereNull('staff_user_id')->orWhere('staff_user_id','<>',$item->staff_user_id) : $q->whereNull('leerling_id')->orWhere('leerling_id','<>',$item->leerling_id))->exists()) return back()->withErrors(['extend'=>'Een andere ontlener wacht op dit boek.']);
+            $book=\App\Services\SchoolData::table('library_copies')->where('id',$item->copy_id)->value('book_id');
+            if (\App\Services\SchoolData::table('external_library_requests')->where('request_type','reserve')->where('target_id',$book)->where(fn($q)=>$q->where('status','pending')->orWhere(fn($x)=>$x->where('status','approved')->where('reserved_until','>=',now('Europe/Brussels')->toDateString())))->where(fn($q)=>$item->staff_user_id ? $q->whereNull('staff_user_id')->orWhere('staff_user_id','<>',$item->staff_user_id) : $q->whereNull('leerling_id')->orWhere('leerling_id','<>',$item->leerling_id))->exists()) return back()->withErrors(['extend'=>'Een andere ontlener wacht op dit boek.']);
             $old = CarbonImmutable::parse($item->due_date, 'Europe/Brussels');
             $base = $old->isAfter(CarbonImmutable::today('Europe/Brussels')) ? $old : CarbonImmutable::today('Europe/Brussels');
             $newDue = app(\App\Services\LibraryCalendar::class)->due($base, $this->setting('extension_days', 21))->toDateString();
-            DB::table('library_loans')->where('id', $loan)->update([
+            \App\Services\SchoolData::table('library_loans')->where('id', $loan)->update([
                 'due_date' => $newDue,
                 'extensions' => (int) $item->extensions + 1, 'updated_at' => now(),
             ]);
-            DB::table('library_loan_events')->insert([
+            \App\Services\SchoolData::insert('library_loan_events',[
                 'loan_id' => $loan, 'action' => 'verlengd',
                 'actor' => $this->username(request()),
                 'details' => json_encode(['old_due' => $item->due_date, 'new_due' => $newDue]),
@@ -506,9 +506,9 @@ class LibraryLoanController extends Controller
     public function editReminders(int $loan): View
     {
         app(\App\Services\LibraryAccess::class)->requirePermission(request(), 'bibliotheek.reminders.edit');
-        $item = DB::table('library_loans as loans')
-            ->join('library_copies as copies', 'copies.id', '=', 'loans.copy_id')
-            ->join('library_books as books', 'books.id', '=', 'copies.book_id')
+        $item = \App\Services\SchoolData::table('library_loans as loans')
+            ->join('library_copies as copies',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_copies as copies','copies.id','=','loans.copy_id'))
+            ->join('library_books as books',fn($join)=>\App\Services\SchoolData::joinOn($join,'library_books as books','books.id','=','copies.book_id'))
             ->where('loans.id', $loan)->whereNull('loans.returned_at')
             ->select('loans.*', 'copies.barcode', 'books.title')->first();
         abort_unless($item, 404);
@@ -524,9 +524,9 @@ class LibraryLoanController extends Controller
             'remind_on_due_date' => ['nullable', 'in:0,1'],
         ]);
         $data['due_date'] = app(\App\Services\LibraryCalendar::class)->adjust(CarbonImmutable::parse($data['due_date'], 'Europe/Brussels'))->toDateString();
-        $item = DB::table('library_loans')->where('id', $loan)->whereNull('returned_at')->first();
+        $item = \App\Services\SchoolData::table('library_loans')->where('id', $loan)->whereNull('returned_at')->first();
         abort_unless($item, 404);
-        DB::table('library_loans')->where('id', $loan)->whereNull('returned_at')->update([
+        \App\Services\SchoolData::table('library_loans')->where('id', $loan)->whereNull('returned_at')->update([
             'due_date' => $data['due_date'],
             'reminder_days_before' => ($data['reminder_days_before'] ?? '') === ''
                 ? null : (int) $data['reminder_days_before'],
@@ -534,7 +534,7 @@ class LibraryLoanController extends Controller
                 ? null : (int) $data['remind_on_due_date'],
             'updated_at' => now(),
         ]);
-        DB::table('library_loan_events')->insert([
+        \App\Services\SchoolData::insert('library_loan_events',[
             'loan_id' => $loan, 'action' => 'herinneringen_aangepast',
             'actor' => $this->username($request),
             'details' => json_encode([
@@ -563,8 +563,8 @@ class LibraryLoanController extends Controller
     public function settings(): View
     {
         $this->authorizeSettings(request());
-        $settings = DB::table('library_settings')->pluck('value', 'key');
-        $staffOptions = DB::table('users')->where('schoolid', 1)->where('smartschool_active', 1)
+        $settings = \App\Services\SchoolData::table('library_settings')->pluck('value', 'key');
+        $staffOptions = DB::table('users')->where('schoolid', \App\Services\SchoolContext::id())->where('smartschool_active', 1)
             ->whereNotNull('smartschool_gebruikersnaam')->where('smartschool_gebruikersnaam', '<>', '')
             ->select('voornaam', 'name', 'smartschool_gebruikersnaam')->orderBy('name')->get();
         return view('bibliotheek.loans.settings', compact('settings', 'staffOptions'));
@@ -600,12 +600,12 @@ class LibraryLoanController extends Controller
             return back()->withInput()->withErrors(['overdue_escalate_after' =>
                 'Schakel eerst een herinnering na de inleverdatum in voordat je een escalatie instelt.']);
         }
-        if ($values['policy_alert_enabled'] === '1' && ((int) $values['overdue_escalate_after'] === 0 || ! DB::table('users')->where('schoolid', 1)->where('smartschool_active', 1)->where('smartschool_gebruikersnaam', $values['policy_alert_recipient'] ?? '')->exists())) {
+        if ($values['policy_alert_enabled'] === '1' && ((int) $values['overdue_escalate_after'] === 0 || ! DB::table('users')->where('schoolid', \App\Services\SchoolContext::id())->where('smartschool_active', 1)->where('smartschool_gebruikersnaam', $values['policy_alert_recipient'] ?? '')->exists())) {
             return back()->withInput()->withErrors(['policy_alert_recipient' => 'Stel een escalatiedrempel in en kies een actief personeelsaccount als ontvanger.']);
         }
         $values['policy_alert_recipient'] = $values['policy_alert_recipient'] ?? '';
         foreach ($values as $key => $value) {
-            DB::table('library_settings')->updateOrInsert(
+            \App\Services\SchoolData::updateOrInsert('library_settings',
                 ['key' => $key],
                 ['value' => (string) $value, 'updated_at' => now()]
             );
@@ -618,7 +618,7 @@ class LibraryLoanController extends Controller
     {
         $q = trim((string) $request->query('q', ''));
         if (mb_strlen($q) < 2) return response()->json([]);
-        $result = DB::table('leerlingen')->where('active', 1)
+        $result = DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())->where('active', 1)
             ->where(function ($query) use ($q) {
                 $query->where('voornaam', 'like', "%{$q}%")
                     ->orWhere('naam', 'like', "%{$q}%")
