@@ -31,7 +31,7 @@ $pendingCount=array_sum(array_map(fn($g)=>count($g['pending']??[]),$groups));
 <div class="ema-kpis">
 <div class="ema-kpi"><strong>{{ count(array_filter($groups,fn($g)=>($g['kind']??'vakgroep')==='vakgroep')) }}</strong><span>Vakgroepen</span></div>
 <div class="ema-kpi"><strong>{{ count($assigned) }}</strong><span>Gekoppelde personeelsleden</span></div>
-<button type="button" class="ema-kpi" id="sg-unassigned-toggle" aria-expanded="false" aria-controls="sg-unassigned-list" style="text-align:left;cursor:pointer;font:inherit;color:inherit"><strong>{{ $unassigned }}</strong><span>Actief, niet gekoppeld</span><span style="text-decoration:underline">Bekijk lijst ↓</span></button>
+<button type="button" class="ema-kpi" id="sg-unassigned-toggle" aria-expanded="false" aria-controls="sg-unassigned-list" style="text-align:left;cursor:pointer;font:inherit;color:inherit"><strong>{{ $unassigned }}</strong><span style="display:block">Actief, niet gekoppeld</span><span style="display:block;margin-top:5px;font-size:12px;font-weight:600;text-decoration:underline;text-underline-offset:2px">Bekijk lijst ↓</span></button>
 <div class="ema-kpi"><strong>{{ $pendingCount }}</strong><span>Namen te controleren</span></div>
 </div>
 <section class="library-form-card ema-card" id="sg-unassigned-list" hidden>
