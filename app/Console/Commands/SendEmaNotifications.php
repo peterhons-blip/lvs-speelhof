@@ -86,8 +86,9 @@ class SendEmaNotifications extends Command
                 $days=\Illuminate\Support\Carbon::parse($since)->startOfDay()->diffInWeekdays(now()->startOfDay());
                 $pending=DB::table('ema_reviewers')->where('request_id',$row->id)->where('revision',$row->revision)->where('step',$step)->where('status','pending')->pluck('user_id')->all();
                 if (!$pending) return;
-                $reminder=(int)($settings['reminder_days']??$live['reminder_days']);
-                $escalation=(int)($settings['escalation_days']??$live['escalation_days']);
+                $stepSettings=$settings['steps'][$step-1]??[];
+                $reminder=(int)($stepSettings['reminder_days']??$settings['reminder_days']??$live['reminder_days']);
+                $escalation=(int)($stepSettings['escalation_days']??$settings['escalation_days']??$live['escalation_days']);
                 if ($reminder>0 && $days >= $reminder) $ema->enqueue($row,'reminder',$settings,null,$step,$pending);
                 if ($escalation>0 && $days >= $escalation) {
                     $directors=array_filter($live['functions']['directeur']??[],fn($id)=>$staff->has($id) && $ema->staffCan($staff->get($id),'ema.all.view'));

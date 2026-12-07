@@ -41,7 +41,9 @@
 <progress value="{{ $finished }}" max="{{ max(1,$taskCount) }}" style="width:100%"></progress>
 @if($canPlan)<form method="post" action="{{ route('ema.plan',$row->id) }}">@csrf<input type="hidden" name="revision" value="{{ $row->revision }}"><input type="hidden" name="version" value="{{ hash('sha256',\App\Services\EmaWorkflow::encode([$row->status,$row->planning_note,$planningProgress])) }}">@endif
 <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Taak</th><th>Status</th><th>Laatst aangepast door</th></tr></thead><tbody>
+@php $taskGroups=['calendar'=>'Schoolorganisatie','untis'=>'Schoolorganisatie','substitutions'=>'Schoolorganisatie','supervision'=>'Schoolorganisatie','staff'=>'Schoolorganisatie','transport'=>'Vervoer en reserveringen','reservation'=>'Vervoer en reserveringen','timing'=>'Vervoer en reserveringen','parents'=>'Communicatie en financiën','students'=>'Communicatie en financiën','cost'=>'Communicatie en financiën','billing'=>'Communicatie en financiën','leaders'=>'Veiligheid','insurance'=>'Veiligheid','contacts'=>'Veiligheid']; $lastGroup=null; @endphp
 @foreach($tasks as $key=>$label)
+@if($lastGroup!==($taskGroups[$key]??'Andere taken')) @php $lastGroup=$taskGroups[$key]??'Andere taken'; @endphp <tr><th colspan="3" scope="rowgroup">{{ $lastGroup }}</th></tr> @endif
 @php $item=$planningProgress[$key]??[]; $state=$item['state']??'todo'; @endphp
 <tr><td>{{ $label }}</td><td>@if($canPlan)<select name="checklist[{{ $key }}]" aria-label="{{ $label }}">@foreach(['todo'=>'Te doen','done'=>'Afgewerkt','na'=>'Niet van toepassing'] as $value=>$text)<option value="{{ $value }}" @selected(old('checklist.'.$key,$state)===$value)>{{ $text }}</option>@endforeach</select>@else {{ ['todo'=>'Te doen','done'=>'Afgewerkt','na'=>'Niet van toepassing'][$state] }} @endif</td><td>{{ $item['actor_name']??'—' }}<div class="ema-help">{{ $item['at']??'' }}</div></td></tr>
 @endforeach
@@ -53,6 +55,10 @@
 @if($canReopen)<section class="library-form-card ema-card"><h2>Wijzigingen na goedkeuring</h2><p>Heropen bij een wijziging van datum, bestemming, deelnemers of kosten. Het oude besluit blijft in de historiek; de organisator moet opnieuw indienen.</p><form method="post" action="{{ route('ema.plan',$row->id) }}">@csrf<input type="hidden" name="revision" value="{{ $row->revision }}"><input type="hidden" name="version" value="{{ hash('sha256',\App\Services\EmaWorkflow::encode([$row->status,$row->planning_note,$planningProgress])) }}"><div class="ema-field"><label for="reopen-note">Reden</label><textarea id="reopen-note" name="note" required maxlength="3000"></textarea></div><button class="library-button library-button-secondary ema-danger" name="action" value="reopen">Goedkeuring heropenen</button></form></section>@endif
 <section class="library-form-card ema-card"><h2>Aanvraaggegevens</h2>@include('ema.partials.details')</section>
 <section class="library-form-card ema-card"><h2>Goedkeuringsstappen</h2>
+@if($row->status==='review')
+@php $pendingNames=$reviews->get($row->current_step,collect())->where('status','pending')->pluck('name')->all(); @endphp
+<div class="ema-notice"><strong>Stap {{ $row->current_step }} van {{ count($workflow['steps']??[]) }} · {{ $workflow['steps'][$row->current_step-1]['name']??'Beoordeling' }}</strong><p>Wacht op: {{ implode(', ',$pendingNames)?:'Geen openstaande beoordelaar' }}</p></div>
+@endif
 @forelse($workflow['steps']??[] as $index=>$step)
 <div class="ema-step {{ $row->status==='review' && (int)$row->current_step===$index+1?'active':'' }}">
 <h3>{{ $index+1 }}. {{ $step['name'] }} <span class="ema-help">· {{ $step['mode']==='all'?'Iedere toegewezen beoordelaar':'Eén toegewezen beoordelaar' }}</span></h3>

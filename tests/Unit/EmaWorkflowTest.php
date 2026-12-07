@@ -124,4 +124,11 @@ final class EmaWorkflowTest extends TestCase
         $row=(object)['workflow'=>EmaWorkflow::encode(['planning_tasks'=>['in'=>['calendar','staff']]]),'ema_category'=>'in'];
         self::assertSame(['calendar','staff'],array_keys(EmaWorkflow::planningTasks($row)));
     }
+    public function test_school_period_overlap_is_inclusive(): void
+    {
+        $periods=[['from'=>'2027-06-07','to'=>'2027-06-25','label'=>'Examens'],['from'=>'2027-10-01','to'=>'2027-10-01','label'=>'Studiedag']];
+        self::assertSame([$periods[0]],EmaWorkflow::schoolConflicts($periods,'2027-06-25 09:00:00','2027-06-25 16:00:00'));
+        self::assertSame([],EmaWorkflow::schoolConflicts($periods,'2027-06-26','2027-06-26'));
+        self::assertSame([],EmaWorkflow::schoolConflicts($periods,null,null));
+    }
 }

@@ -52,7 +52,9 @@ class EmaController extends Controller
         $canPlan=$this->access->has($request,'ema.plan');
         return $query->where(function($q)use($actor,$canReview,$canPlan){
             $q->where('ema_requests.applicant_id',$actor);
-            if ($canPlan) $q->orWhereIn('ema_requests.status',['approved','planning','planned','completed'])->orWhere(fn($x)=>$x->where('ema_requests.status','cancelled')->whereNotNull('ema_requests.approved_at'));
+            if ($canPlan) $q->orWhereIn('ema_requests.status',['approved','planning','planned','completed'])
+                ->orWhere(fn($x)=>$x->where('ema_requests.status','cancelled')->whereNotNull('ema_requests.approved_at'))
+                ->orWhere(fn($x)=>$x->where('ema_requests.status','rejected')->whereExists(fn($e)=>$e->selectRaw('1')->from('ema_events as ee')->whereColumn('ee.request_id','ema_requests.id')->whereColumn('ee.revision','ema_requests.revision')->where('ee.event','reopened')));
             if ($canReview) $q->orWhereExists(function($x)use($actor){
                 $x->selectRaw('1')->from('ema_reviewers as er')->whereColumn('er.request_id','ema_requests.id')->whereColumn('er.revision','ema_requests.revision')->where('er.user_id',$actor)
                     ->where(fn($z)=>$z->where('ema_requests.status','!=','review')->orWhereColumn('er.step','<=','ema_requests.current_step'));
@@ -186,7 +188,7 @@ class EmaController extends Controller
         $minimumDays=$settings['minimum_days']??[];
         $conflictHints=$this->visible($request,$actor)->whereIn('ema_requests.status',['approved','planning','planned'])->where('ema_requests.ends_at','>=',now())->when($row,fn($q)=>$q->where('ema_requests.id','!=',$row->id))->get(['id','starts_at','ends_at','details'])->map(function($r){
             $d=EmaWorkflow::decode($r->details);
-            return ['start'=>str_replace(' ','T',$r->starts_at),'end'=>str_replace(' ','T',$r->ends_at),'classes'=>$d['class_ids']??[],'team'=>$d['team_ids']??[],'room'=>$d['room']??'','bus'=>$d['school_bus']??''];
+            return ['start'=>substr(str_replace(' ','T',(string)$r->starts_at),0,16),'end'=>substr(str_replace(' ','T',(string)$r->ends_at),0,16),'classes'=>$d['class_ids']??[],'team'=>$d['team_ids']??[],'room'=>$d['room']??'','bus'=>$d['school_bus']??''];
         })->values();
         return $this->page('form',array_merge($choices,compact('row','details','applicant','attachments','applicationDate','ownGroups','schoolPeriods','minimumDays','conflictHints','actor')));
     }
@@ -237,7 +239,7 @@ class EmaController extends Controller
         if (in_array('none',$data['transport']??[],true) && count($data['transport'])>1) throw ValidationException::withMessages(['transport'=>'Geen vervoer kan niet worden gecombineerd met andere vervoerswijzen.']);
         if ($submit && in_array('own',$data['transport']??[],true) && !$driverIds) throw ValidationException::withMessages(['driver_ids'=>'Duid minstens één chauffeur aan bij eigen vervoer.']);
         if (array_diff($driverIds,$teamIds)) throw ValidationException::withMessages(['driver_ids'=>'Chauffeurs moeten ook deel uitmaken van het begeleidersteam.']);
-        $details=array_replace($data,EmaSchoolForm::normalize($data,$submit));unset($details['action'],$details['revision'],$details['updated_at']);
+        $details=array_replace($data,EmaSchoolForm::normalize($data,$submit));unset($details['action'],$details['revision'],$details['updated_at'],$details['autosave']);
         if (!isset($data['cost_student']) && isset($data['cost_total']) && !empty($data['student_count'])) $details['cost_student']=round($data['cost_total']/$data['student_count'],2);
         $details['leader_id']=$leader;
         $details['leader_name']=EmaWorkflow::name($staff->get($leader));
@@ -270,7 +272,7 @@ class EmaController extends Controller
         $actor=$this->actor($request,'ema.create');$this->ready();
         $this->ownEditable($this->row($request,$id,$actor),$actor);
         [$data,$values]=$this->input($request,$actor);
-        DB::transaction(function()use($data,$values,$id,$actor){
+        $saved=DB::transaction(function()use($data,$values,$id,$actor){
             $row=$this->locked($id);$this->ownEditable($row,$actor);
             if ((int)$row->revision!==(int)($data['revision']??-1) || (string)$row->updated_at!==($data['updated_at']??'')) throw ValidationException::withMessages(['revision'=>'De aanvraag is intussen gewijzigd. Vernieuw de pagina.']);
             if (isset($row->ema_number) && $row->ema_category!==$values['ema_category']) throw ValidationException::withMessages(['ema_category'=>'De categorie van een genummerde EMA kan niet meer veranderen.']);
@@ -278,9 +280,9 @@ class EmaController extends Controller
             $row=$this->locked($id);
             if ($data['action']==='submit' || !($data['autosave']??false)) $this->ema->event($row,$actor,'edited');
             if ($data['action']==='submit') $this->ema->beginReview($row,$this->ema->settings(),$actor);
+            return $row;
         },3);
         if ($request->expectsJson() && $data['action']==='draft' && !empty($data['autosave'])) {
-            $saved=$this->base()->where('id',$id)->first();
             return response()->json(['updated_at'=>(string)$saved->updated_at,'revision'=>(int)$saved->revision])->header('Cache-Control','private, no-store');
         }
         return redirect()->route('ema.show',$id)->with('success',$data['action']==='submit'?'Aanvraag ingediend.':'Aanvraag opgeslagen.');
@@ -358,6 +360,7 @@ class EmaController extends Controller
             if ($reject) {
                 $row->status=$refused?'refused':'rejected';$row->current_step=null;
                 $this->base()->where('id',$id)->update(['status'=>$row->status,'current_step'=>null,'updated_at'=>now()]);
+                DB::table('ema_reviewers')->where('request_id',$id)->where('revision',$row->revision)->where('status','pending')->update(['status'=>'not_needed']);
                 $this->ema->enqueue($row,$row->status,$settings,$note);
                 return;
             }

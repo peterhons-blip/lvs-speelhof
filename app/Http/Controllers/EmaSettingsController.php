@@ -151,7 +151,7 @@ class EmaSettingsController extends Controller
                 if ($old>count($config['steps']) || isset($mapping[$old])) throw ValidationException::withMessages(['steps'=>'De stapnummers zijn gewijzigd. Open de pagina opnieuw.']);
                 $mapping[$old]=$index+1;
             }
-            $steps[]=['name'=>$row['name'],'mode'=>$row['mode'],'min_cost'=>isset($row['min_cost']) && (float)$row['min_cost']>0?(float)$row['min_cost']:null];
+            $steps[]=['name'=>$row['name'],'mode'=>$row['mode'],'min_cost'=>isset($row['min_cost']) && (float)$row['min_cost']>0?(float)$row['min_cost']:null,'reminder_days'=>isset($row['reminder_days'])?(int)$row['reminder_days']:null,'escalation_days'=>isset($row['escalation_days'])?(int)$row['escalation_days']:null];
         }
         // The stored step numbers are the identity in the settings currently being edited.
         // Remap only future routing rules; requests already submitted keep their snapshot.
@@ -172,7 +172,7 @@ class EmaSettingsController extends Controller
         $head=$request->validate(['section'=>'required|in:steps,approvals,recipients,smartschool,planning','version'=>'required|string|size:64']);
         $tab=$head['section'];
         $validation=match($tab) {
-            'steps'=>['steps'=>'required|array|min:1|max:8','steps.*.name'=>'required|string|max:100','steps.*.mode'=>'required|in:any,all','steps.*.original_step'=>'required|integer|min:0|max:8','steps.*.min_cost'=>'nullable|numeric|min:0|max:1000000'],
+            'steps'=>['steps'=>'required|array|min:1|max:8','steps.*.name'=>'required|string|max:100','steps.*.mode'=>'required|in:any,all','steps.*.original_step'=>'required|integer|min:0|max:8','steps.*.min_cost'=>'nullable|numeric|min:0|max:1000000','steps.*.reminder_days'=>'nullable|integer|min:0|max:60','steps.*.escalation_days'=>'nullable|integer|min:0|max:60'],
             'approvals'=>$this->ruleValidation('approval_rules'),
             'recipients'=>$this->ruleValidation('recipient_rules'),
             'smartschool'=>['enabled'=>'nullable|in:1'],
@@ -233,7 +233,7 @@ class EmaSettingsController extends Controller
         $actor=$this->actor($request,'ema.templates.manage');
         $data=$request->validate(['event'=>'required|in:'.implode(',',array_keys(EmaWorkflow::EVENTS)),'subject'=>'required|string|max:180|not_regex:/[\r\n]/','body'=>'required|string|max:5000']);
         if (!str_contains($data['body'],'{link}')) throw ValidationException::withMessages(['body'=>'Voeg {link} toe zodat de ontvanger de aanvraag kan openen.']);
-        if ($data['event']==='rejected'&&!str_contains($data['body'],'{reden}')) throw ValidationException::withMessages(['body'=>'De afkeuringsreden {reden} is verplicht.']);
+        if (in_array($data['event'],['rejected','refused','reopened'],true)&&!str_contains($data['body'],'{reden}')) throw ValidationException::withMessages(['body'=>'De afkeuringsreden {reden} is verplicht.']);
         if ($data['event']==='transport'&&!str_contains($data['body'],'{vervoerlink}')) throw ValidationException::withMessages(['body'=>'Voeg {vervoerlink} toe voor het te ondertekenen formulier.']);
         $this->save($actor,function($config)use($data){$config['templates'][$data['event']]=['subject'=>$data['subject'],'body'=>$data['body']];return $config;});
         return back()->with('success','Smartschool-sjabloon opgeslagen.');
