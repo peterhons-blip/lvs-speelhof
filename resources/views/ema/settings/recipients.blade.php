@@ -20,7 +20,9 @@ $eventDescriptions=[
 @if(\App\Services\StaffFunctions::installed() && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.staff.manage'))
 <a class="library-button library-button-secondary" href="{{ route('beheer.staff-functions.index') }}">Personeelsfuncties beheren</a>
 @endif
+@if(app(\App\Services\LibraryAccess::class)->has(request(),'ema.templates.manage'))
 <a class="library-button library-button-secondary" href="{{ route('ema.templates') }}">Berichtsjablonen bekijken</a>
+@endif
 </div>
 <div class="ema-recipient-jump">
 @foreach($eventDescriptions as $event=>$description)
