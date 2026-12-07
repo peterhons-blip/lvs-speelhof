@@ -25,13 +25,13 @@ $automatic=\App\Services\SubjectGroupRoster::automaticMatch($person['name'],$sta
 @endif
 </td><td>
 <select name="matches[{{ $index }}]" aria-label="Personeelskoppeling voor {{ $person['name'] }}">
-<option value="0">Niet koppelen / later controleren</option>
+<option value="0" @selected((int)old('matches.'.$index,$automatic??0)===0)>Niet koppelen / later controleren</option>
 @if($automatic)
 @php $matched=$staff->get($automatic); @endphp
-<option value="{{ $automatic }}" selected>{{ \App\Services\EmaWorkflow::name($matched) }} ({{ $matched->username }})</option>
+<option value="{{ $automatic }}" @selected((int)old('matches.'.$index,$automatic)===$automatic)>{{ \App\Services\EmaWorkflow::name($matched) }} ({{ $matched->username }})</option>
 @else
 @foreach($activeStaff as $candidate)
-<option value="{{ $candidate->id }}">{{ \App\Services\EmaWorkflow::name($candidate) }} ({{ $candidate->username }}){{ in_array((int)$candidate->id,$matches,true)?' · mogelijke match':'' }}</option>
+<option value="{{ $candidate->id }}" @selected((int)old('matches.'.$index,0)===(int)$candidate->id)>{{ \App\Services\EmaWorkflow::name($candidate) }} ({{ $candidate->username }}){{ in_array((int)$candidate->id,$matches,true)?' · mogelijke match':'' }}</option>
 @endforeach
 @endif
 </select>

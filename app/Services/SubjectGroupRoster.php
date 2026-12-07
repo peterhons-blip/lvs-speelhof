@@ -106,6 +106,8 @@ final class SubjectGroupRoster
     {
         $index=0;
         foreach ($roster['groups'] as $name=>$incoming) {
+            // Preserve an existing spelling referenced by approval rules.
+            foreach (array_keys($current) as $key) if (SchoolSubjectGroups::key($key)===SchoolSubjectGroups::key($name)) {$name=$key;break;}
             $existing=$current[$name]??null;
             $record=$existing??array_replace(SchoolSubjectGroups::blank(),['room'=>$incoming['room'],'responsible_role'=>$incoming['responsible_role'],'kind'=>$incoming['kind']]);
             $pending=array_fill_keys($record['pending']??[],true);

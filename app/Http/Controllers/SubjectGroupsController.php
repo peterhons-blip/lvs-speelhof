@@ -89,12 +89,24 @@ class SubjectGroupsController extends Controller
             $roster=SubjectGroupRoster::read($data['roster']->getRealPath());
         } catch (ValidationException $e) { throw $e; }
         catch (\Throwable) { throw ValidationException::withMessages(['roster'=>'Het Excel-overzicht kon niet worden gelezen. Controleer het bestand.']); }
-        $staff=SchoolSubjectGroups::staff(self::SCHOOL);
         $token=Str::random(48);
         $request->session()->put('subject_group_import',[
             'token'=>$token,'actor'=>$actor,'expires'=>now()->addMinutes(30)->timestamp,
             'version'=>SchoolSubjectGroups::fingerprint(SchoolSubjectGroups::groups(self::SCHOOL)),'roster'=>$roster,
         ]);
+        return redirect()->route('beheer.subject-groups.import.review');
+    }
+
+    public function reviewImport(Request $request)
+    {
+        $actor=$this->actor($request);
+        $pending=$request->session()->get('subject_group_import');
+        if (!is_array($pending) || $pending['actor']!==$actor || $pending['expires']<now()->timestamp) {
+            $request->session()->forget('subject_group_import');
+            return redirect()->route('beheer.subject-groups.index')->withErrors(['roster'=>'Import verlopen. Open het Excel-bestand opnieuw.']);
+        }
+        $roster=$pending['roster'];$token=$pending['token'];
+        $staff=SchoolSubjectGroups::staff(self::SCHOOL);
         return response()->view('beheer.subject-groups-import',compact('roster','staff','token'))->header('Cache-Control','private, no-store');
     }
 

@@ -48,7 +48,14 @@ return new class extends Migration {
                     $config=$raw?json_decode($raw,true,512,JSON_THROW_ON_ERROR):[];
                     $legacy=array_replace($config['groups']??[],$legacy);
                 }
-                foreach (array_keys($legacy) as $name) if (!isset($groups[$name])) $groups[$name]=$blank;
+                foreach (array_keys($legacy) as $name) {
+                    if (isset($groups[$name])) continue;
+                    $same=null;
+                    foreach (array_keys($groups) as $key) if (mb_strtolower(trim($key))===mb_strtolower(trim($name))) {$same=$key;break;}
+                    if ($same!==null) {
+                        $groups[$name]=$groups[$same];unset($groups[$same]);
+                    } else $groups[$name]=$blank;
+                }
                 DB::table('school_staff_groups')->insert(['school_id'=>$school,'configuration'=>json_encode((object)$groups,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR),'created_at'=>now(),'updated_at'=>now()]);
             }
         });
