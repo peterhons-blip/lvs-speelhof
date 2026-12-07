@@ -59,6 +59,17 @@ final class StaffFunctions
         return $groups;
     }
 
+    /** Exact, case-insensitive name lookup; both first-name orders are accepted. */
+    public static function matchName(string $name,iterable $staff): array
+    {
+        $normalize=fn($value)=>mb_strtolower(trim((string)preg_replace('/\s+/u',' ',(string)$value)));
+        $needle=$normalize($name);$ids=[];
+        foreach ($staff as $person) {
+            if ($needle!=='' && in_array($needle,[$normalize($person->voornaam.' '.$person->name),$normalize($person->name.' '.$person->voornaam)],true)) $ids[]=(int)$person->id;
+        }
+        return $ids;
+    }
+
     public static function fingerprint(array $keys): string
     {
         sort($keys);

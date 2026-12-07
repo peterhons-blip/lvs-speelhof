@@ -5,6 +5,15 @@ $approvals=old('section')==='approvals'?array_values((array)old('approval_rules'
 <datalist id="ema-rule-groups">@foreach(array_keys($settings['groups']) as $group)<option value="{{ $group }}">@endforeach</datalist>
 <section class="library-form-card ema-card">
 <h2>Vakgroepverantwoordelijken</h2>
+<div class="ema-recipient-fixed"><strong>Finale goedkeuring · Directeur:</strong>
+@forelse($directorReviewStatus as $director)
+{{ $director['name'] }} ({{ $director['ready']?'EMA-rechten in orde':'controleer account en EMA-rechten' }})
+@empty Nog geen personeelsfunctie Directeur toegewezen.
+@endforelse
+@if(\App\Services\StaffFunctions::installed() && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.staff.manage'))
+ · <a href="{{ route('beheer.staff-functions.index') }}">Functies instellen</a>
+@endif
+</div>
 <p class="ema-help">De standaardketen gebruikt bij stap 1 de verantwoordelijke van de gekozen vakgroep en bij stap 2 de personeelsfunctie Directeur. Deze koppeling geldt automatisch voor iedere vakgroep; specifieke regels hieronder kunnen de standaardketen aanpassen. Controleer de actuele personen en hun rechten.</p>
 @php $readyGroups=count(array_filter($groupReviewStatus,fn($g)=>$g['status']==='Klaar voor beoordeling')); @endphp
 <div class="ema-actions" style="margin:12px 0">

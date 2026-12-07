@@ -74,6 +74,13 @@ class EmaSettingsController extends Controller
                 $groupStaff=SchoolSubjectGroups::installed()?SchoolSubjectGroups::staff(EmaWorkflow::SCHOOL):collect();
                 $rights=[];
                 $data['groupReviewStatus']=[];
+                $data['directorReviewStatus']=[];
+                foreach ($settings['functions']['directeur']??[] as $id) {
+                    $person=$groupStaff->get($id);
+                    $active=$data['staff']->get($id);
+                    $ok=$active && $this->ema->staffCan($active,'ema.view') && $this->ema->staffCan($active,'ema.approve');
+                    $data['directorReviewStatus'][]=['name'=>$person?EmaWorkflow::name($person):'Onbeschikbaar account #'.$id,'ready'=>(bool)$ok];
+                }
                 foreach ($settings['groups'] as $name=>$group) {
                     if (($group['kind']??'vakgroep')!=='vakgroep') continue;
                     $id=(int)($group['responsible_id']??0);

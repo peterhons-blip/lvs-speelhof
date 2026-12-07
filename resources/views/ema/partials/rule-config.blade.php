@@ -25,14 +25,15 @@
 <div class="ema-field"><label>Vervoer (optioneel)</label><select name="{{ $prefix }}[transport]"><option value="">Alle vervoer</option>@foreach(\App\Services\EmaWorkflow::TRANSPORT as $value=>$label)<option value="{{ $value }}" @selected(($rule['transport']??'')===$value)>{{ $label }}</option>@endforeach</select></div>
 <div class="ema-field"><label>Type ontvanger</label><select name="{{ $prefix }}[target]" data-ema-target>
 @foreach(\App\Services\EmaWorkflow::TARGETS as $value=>$label)
-@if($kind==='recipient_rules' || in_array($value,['user','role','group_responsible'],true))
+@if($kind==='recipient_rules' || in_array($value,['user','role','function','group_responsible'],true))
 <option value="{{ $value }}" @selected(($rule['target']??'user')===$value)>{{ $label }}</option>
 @endif
 @endforeach
 </select></div>
-<div class="ema-field" data-ema-value-field><label>Personeelslid / rol</label><select name="{{ $prefix }}[value]" data-ema-value><option value="">Kies...</option>
-<optgroup label="Schoolrollen" data-ema-option-group="role">@foreach(\App\Services\LibraryAccess::LABELS as $value=>$label)<option data-target-type="role" value="{{ $value }}" @selected((string)($rule['value']??'')===(string)$value)>{{ $label }}</option>@endforeach</optgroup>
-<optgroup label="Personeelsleden" data-ema-option-group="user">@foreach($staff as $person)<option data-target-type="user" value="{{ $person->id }}" @selected((string)($rule['value']??'')===(string)$person->id)>{{ \App\Services\EmaWorkflow::name($person) }}</option>@endforeach</optgroup>
+<div class="ema-field" data-ema-value-field><label>Personeelslid / rol / functie</label><select name="{{ $prefix }}[value]" data-ema-value><option value="">Kies...</option>
+<optgroup label="Schoolrollen" data-ema-option-group="role">@foreach(\App\Services\LibraryAccess::LABELS as $value=>$label)<option data-target-type="role" value="{{ $value }}" @selected(($rule['target']??'')==='role' && (string)($rule['value']??'')===(string)$value)>{{ $label }}</option>@endforeach</optgroup>
+<optgroup label="Personeelsfuncties" data-ema-option-group="function">@foreach(\App\Services\StaffFunctions::LABELS as $value=>$label)<option data-target-type="function" value="{{ $value }}" @selected(($rule['target']??'')==='function' && (string)($rule['value']??'')===(string)$value)>{{ $label }}</option>@endforeach</optgroup>
+<optgroup label="Personeelsleden" data-ema-option-group="user">@foreach($staff as $person)<option data-target-type="user" value="{{ $person->id }}" @selected(($rule['target']??'')==='user' && (string)($rule['value']??'')===(string)$person->id)>{{ \App\Services\EmaWorkflow::name($person) }}</option>@endforeach</optgroup>
 </select></div>
 <div class="ema-actions"><button type="button" class="library-button library-button-secondary ema-danger" data-ema-remove>Verwijderen</button></div>
 </div>

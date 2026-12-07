@@ -12,7 +12,7 @@
 <h2>{{ $label }} <span class="ema-help">· {{ count($ids) }} toegewezen</span></h2>
 <form method="post" action="{{ route('beheer.staff-functions.save') }}">
 @csrf
-<input type="hidden" name="function" value="{{ $key }}"><input type="hidden" name="version" value="{{ $version }}">
+<input type="hidden" name="function" value="{{ $key }}"><input type="hidden" name="version" value="{{ old('function')===$key?old('version',$version):$version }}">
 <div class="ema-field"><label>Medewerkers met deze functie</label>
 <p class="ema-help">{{ collect($ids)->map(fn($id)=>$staff->has($id)?\App\Services\EmaWorkflow::name($staff->get($id)):'Onbeschikbaar account #'.$id)->implode(', ')?:'Nog niet ingesteld' }}</p>
 <details @if(old('function')===$key) open @endif style="margin-top:10px">

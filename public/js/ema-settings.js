@@ -15,14 +15,37 @@
         const type=row.querySelector('[data-ema-target]');
         if(!type)return;
         const value=row.querySelector('[data-ema-value]');
-        const required=['user','role'].includes(type.value);
+        const required=['user','role','function'].includes(type.value);
         value.disabled=!required;
         value.required=required;
-        row.querySelector('[data-ema-value-field]').style.opacity=required?'1':'.45';
+        const field=row.querySelector('[data-ema-value-field]');
+        field.style.opacity=required?'1':'.45';
+        if(row.classList.contains('ema-recipient-row'))field.hidden=!required;
         value.querySelectorAll('option[data-target-type]').forEach(o=>{o.disabled=o.dataset.targetType!==type.value;o.hidden=o.disabled;});
         if(value.selectedOptions[0]&&value.selectedOptions[0].disabled)value.value='';
     }
+    function counts(){
+        form.querySelectorAll('[data-ema-recipient-list]').forEach(list=>{
+            const event=list.dataset.emaRecipientList,n=list.children.length;
+            const badge=form.querySelector('[data-ema-event-count="'+event+'"]');
+            const empty=form.querySelector('[data-ema-recipient-empty="'+event+'"]');
+            if(badge)badge.textContent=n+' extra '+(n===1?'regel':'regels');
+            if(empty)empty.hidden=n!==0;
+        });
+    }
     form.querySelectorAll('[data-ema-row]').forEach(target);
+    form.querySelectorAll('[data-ema-add-recipient]').forEach(button=>{
+        button.addEventListener('click',()=>{
+            const event=button.dataset.emaAddRecipient,list=document.getElementById('ema-recipient-'+event),template=document.getElementById('ema-recipient-template');
+            if(!list||!template)return;
+            if(form.querySelectorAll('[data-ema-recipient-list] > [data-ema-row]').length>=50){alert('Maximaal 50 ontvangersregels.');return;}
+            list.insertAdjacentHTML('beforeend',template.innerHTML.replaceAll('__INDEX__',String(index++)).replaceAll('__EVENT__',event));
+            target(list.lastElementChild);
+            counts();dirty=true;
+            list.lastElementChild.querySelector('[data-ema-target]').focus();
+        });
+    });
+    counts();
     form.querySelectorAll('[data-ema-add]').forEach(button=>{
         button.addEventListener('click',()=>{
             const key=button.dataset.emaAdd,list=lists[key],template=document.getElementById('ema-template-'+key);
@@ -43,7 +66,7 @@
         if(remove){
             const row=remove.closest('[data-ema-row]');
             if(row.parentElement===lists.steps&&lists.steps.children.length===1){alert('Behoud minstens één goedkeuringsstap.');return;}
-            row.remove();renumber();dirty=true;return;
+            row.remove();renumber();counts();dirty=true;return;
         }
         const move=e.target.closest('[data-ema-move]');
         if(move&&lists.steps){

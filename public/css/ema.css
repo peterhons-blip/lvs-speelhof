@@ -43,3 +43,22 @@
 .ema-school-details{margin-top:20px}
 .ema-school-details h2{margin-top:18px}
 .ema-school-summary td{overflow-wrap:anywhere;white-space:pre-wrap}
+
+
+/* EMA recipient settings: one compact routing section per event. */
+.ema-recipient-event{scroll-margin-top:16px}
+.ema-recipient-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:12px}
+.ema-recipient-heading h2{margin-bottom:4px}
+.ema-recipient-fixed{padding:10px 12px;background:#f2f6f8;border-radius:6px;color:#425b70;font-size:.86rem;margin:0 0 16px}
+.ema-recipient-event h3{margin:0 0 8px}
+.ema-recipient-row{padding:12px;border:1px solid #dce5ed;border-radius:8px;margin:0 0 10px}
+.ema-recipient-main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) auto;gap:10px;align-items:end}
+.ema-recipient-main>[hidden]{display:none!important}
+.ema-recipient-main>button{justify-self:end}
+.ema-recipient-filters{margin-top:10px;color:#52677b;font-size:.82rem}
+.ema-recipient-filters summary{cursor:pointer;line-height:1.5}
+.ema-recipient-filter-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.ema-recipient-jump{display:flex;flex-wrap:wrap;gap:8px 14px;padding-top:13px;font-size:.8rem}
+.ema-responsible-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media(max-width:850px){.ema-recipient-main{grid-template-columns:1fr 1fr}.ema-recipient-main>button{grid-column:1/-1}.ema-recipient-filter-grid,.ema-responsible-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:550px){.ema-recipient-main,.ema-recipient-filter-grid,.ema-responsible-grid{grid-template-columns:1fr}}
