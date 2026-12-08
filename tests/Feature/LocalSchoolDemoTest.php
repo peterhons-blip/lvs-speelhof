@@ -43,6 +43,14 @@ final class LocalSchoolDemoTest extends TestCase
         }
     }
 
+    public function test_legacy_preflight_refuses_non_mariadb_database(): void
+    {
+        config(['database.default'=>'sqlite','database.connections.sqlite.database'=>':memory:',
+            'database.connections.sqlite.url'=>null]);
+        \Illuminate\Support\Facades\DB::purge('sqlite');
+        $this->artisan('portal:multischool-preflight')->assertFailed();
+    }
+
     public function test_default_release_gate_is_unchanged(): void
     {
         config(['portal_tenancy.local_demo'=>false]);

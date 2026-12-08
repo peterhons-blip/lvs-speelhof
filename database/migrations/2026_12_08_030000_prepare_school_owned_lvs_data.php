@@ -11,6 +11,24 @@ return new class extends Migration {
     public function up(): void
     {
         if (!config('portal_tenancy.legacy_lvs_school_verified')) throw new \RuntimeException('Bevestig eerst de eigenaar van alle historische LVS-, kalender- en auditgegevens op een gecontroleerde kopie.');
+        $this->assertReady();
+        foreach (SchoolData::CORE_TABLES as $table) {
+            if (!LegacyDatabaseSchema::hasColumn($table,'school_id')) Schema::table($table,fn(Blueprint $t)=>$t->unsignedBigInteger('school_id')->default(1)->index('tenant_'.$table));
+        }
+        $columns=['school_id','school_year','name','source'];
+        if (!collect($this->indexes('school_calendar_closures'))->contains(fn($i)=>$i['unique'] && $i['columns']===$columns)) {
+            Schema::table('school_calendar_closures',fn(Blueprint $t)=>$t->unique($columns,'tenant_calendar_closure_unique'));
+        }
+        foreach ($this->indexes('school_calendar_closures') as $name=>$index) {
+            if ($name==='PRIMARY' || !$index['unique'] || $index['columns']!==['school_year','name','source']) continue;
+            if (!preg_match('/\A[a-zA-Z0-9_]+\z/D',$name)) throw new \RuntimeException('Onverwachte indexnaam.');
+            Schema::table('school_calendar_closures',fn(Blueprint $t)=>$t->dropUnique($name));
+        }
+    }
+
+    /** Read-only checks; shared with the deployment preflight. */
+    public function assertReady(): void
+    {
         if (!in_array(DB::connection()->getDriverName(),['mysql','mariadb'],true)) throw new \RuntimeException('Deze datamigratie vereist MariaDB/MySQL.');
         foreach (SchoolData::CORE_TABLES as $table) {
             if (!Schema::hasTable($table)) throw new \RuntimeException('Ontbrekende tabel: '.$table);
@@ -48,18 +66,6 @@ return new class extends Migration {
                     throw new \RuntimeException('Onverwachte globale unieke sleutel '.$name.' in '.$table.'; beoordeel de echte schema-inventaris.');
                 }
             }
-        }
-        foreach (SchoolData::CORE_TABLES as $table) {
-            if (!LegacyDatabaseSchema::hasColumn($table,'school_id')) Schema::table($table,fn(Blueprint $t)=>$t->unsignedBigInteger('school_id')->default(1)->index('tenant_'.$table));
-        }
-        $columns=['school_id','school_year','name','source'];
-        if (!collect($this->indexes('school_calendar_closures'))->contains(fn($i)=>$i['unique'] && $i['columns']===$columns)) {
-            Schema::table('school_calendar_closures',fn(Blueprint $t)=>$t->unique($columns,'tenant_calendar_closure_unique'));
-        }
-        foreach ($this->indexes('school_calendar_closures') as $name=>$index) {
-            if ($name==='PRIMARY' || !$index['unique'] || $index['columns']!==['school_year','name','source']) continue;
-            if (!preg_match('/\A[a-zA-Z0-9_]+\z/D',$name)) throw new \RuntimeException('Onverwachte indexnaam.');
-            Schema::table('school_calendar_closures',fn(Blueprint $t)=>$t->dropUnique($name));
         }
     }
 

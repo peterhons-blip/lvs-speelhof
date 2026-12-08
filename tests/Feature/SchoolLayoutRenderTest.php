@@ -35,10 +35,22 @@ final class SchoolLayoutRenderTest extends TestCase
             $t->string('campus');
             $t->string('city');
             $t->text('modules');
+            foreach (['portal_host','smartschool_host','oauth_client_id','oauth_client_secret','soap_accesscode','soap_path','smartschool_sender'] as $field) $t->string($field)->nullable();
         });
+        Schema::create('scholen',function(Blueprint $t){$t->id();$t->string('schoolnaam');$t->unsignedInteger('instellingsnummer');});
+        DB::table('scholen')->insert([
+            ['id'=>1,'schoolnaam'=>'Testschool A','instellingsnummer'=>900001],
+            ['id'=>2,'schoolnaam'=>'Testschool B','instellingsnummer'=>900002],
+        ]);
+        Schema::create('school_portal_audit',function(Blueprint $t){$t->id();});
+        Schema::create('school_sync_settings',function(Blueprint $t){$t->unsignedBigInteger('school_id')->primary();});
+        Schema::create('school_task_settings',function(Blueprint $t){$t->unsignedBigInteger('school_id');$t->string('task_key');$t->boolean('enabled');$t->string('run_at')->nullable();});
         DB::table('school_portal_settings')->insert([
             'school_id'=>2,'portal_name'=>'Testportaal B','school_name'=>'Testschool B',
             'campus'=>'Testcampus B','city'=>'Testgemeente','modules'=>'["lvs","bibliotheek","persoonlijke_bibliotheek","ema"]',
+            'portal_host'=>'school-b.example.be','smartschool_host'=>'test-b.smartschool.be',
+            'oauth_client_id'=>'demo-client','oauth_client_secret'=>'never-render-oauth-secret',
+            'soap_accesscode'=>'never-render-soap-secret','soap_path'=>'/Webservices/V3?wsdl',
         ]);
         Schema::create('groups',function(Blueprint $t){$t->id();$t->string('groupname');});
         Schema::create('users',function(Blueprint $t){
@@ -102,6 +114,23 @@ final class SchoolLayoutRenderTest extends TestCase
         $html=$response->getContent();
         self::assertStringContainsString('portal-platform-link',$html);
         self::assertLessThan(strpos($html,'WERKOMGEVING'),strpos($html,'portal-platform-link'));
+    }
+
+    public function test_platform_overview_and_settings_render_for_authorized_admin_without_secrets(): void
+    {
+        $context=new SchoolContext();
+        $context->bind(1);
+        $this->app->instance(SchoolContext::class,$context);
+        config(['portal_tenancy.platform_admin_ids'=>'11','app.url'=>'https://school-a.example.be',
+            'portal_tenancy.hosts_json'=>'{"school-a.example.be":1,"school-b.example.be":2}']);
+        $this->withSession(['ss_user'=>$this->identity('collega','Collega A',11,'ICT-coördinator',1)])
+            ->get('/platform/scholen')->assertOk()->assertSee('Geregistreerde scholen')
+            ->assertSee('school-b.example.be')->assertSee('Voorbereiding');
+        $this->get('/platform/scholen/2/instellen')->assertOk()->assertSee('Schoolidentiteit')
+            ->assertSee('Smartschool-koppeling')->assertSee('Synchronisaties')->assertSee('Geplande taken')
+            ->assertSee('Schoollogo')->assertSee('https://school-b.example.be/auth/smartschool/callback')
+            ->assertDontSee('never-render-oauth-secret')->assertDontSee('never-render-soap-secret');
+        $this->get('/platform/scholen/nieuw')->assertOk()->assertSee('School registreren');
     }
 
     public function test_secondary_ict_cannot_open_platform_management_even_with_allowlisted_id(): void

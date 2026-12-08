@@ -7,6 +7,14 @@ use Illuminate\Support\Facades\Schema;
 return new class extends Migration {
     public function up(): void
     {
+        $clauses=$this->plannedClauses();
+        // One ALTER, new scoped keys first. Existing numeric IDs and permissions remain intact.
+        if ($clauses) DB::statement('ALTER TABLE users '.implode(', ',$clauses));
+    }
+
+    /** Read-only checks; returns the clauses, never executes them. */
+    public function plannedClauses(): array
+    {
         if (!in_array(DB::connection()->getDriverName(),['mysql','mariadb'],true)) {
             throw new \RuntimeException('Schoolgebonden personeelsidentiteiten vereisen MariaDB/MySQL.');
         }
@@ -54,8 +62,7 @@ return new class extends Migration {
             throw new \RuntimeException('Onverwacht type voor users.schoolid.');
         }
         if ($column->nullable==='YES') $clauses[]='MODIFY COLUMN schoolid INT NOT NULL';
-        // One ALTER, new scoped keys first. Existing numeric IDs and permissions remain intact.
-        if ($clauses) DB::statement('ALTER TABLE users '.implode(', ',$clauses));
+        return $clauses;
     }
 
     public function down(): void

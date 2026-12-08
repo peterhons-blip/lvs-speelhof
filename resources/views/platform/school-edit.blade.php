@@ -91,7 +91,7 @@
                     <div class="platform-field"><label for="oauth_client_id">Client-ID</label><input id="oauth_client_id" name="oauth_client_id" maxlength="200" value="{{ old('oauth_client_id',$settings->oauth_client_id??'') }}" autocomplete="off"></div>
                     <div class="platform-field"><label for="oauth_client_secret">Client secret</label><input id="oauth_client_secret" type="password" name="oauth_client_secret" maxlength="2000" autocomplete="new-password"><small>{{ !empty($settings->has_oauth_secret)?'Ingesteld; leeg laten om te behouden.':'Niet ingesteld.' }}</small></div>
                 </div>
-                <div class="platform-info"><p><strong>Callback-URL voor Smartschool</strong></p><code>{{ $portalHost?'https://'.$portalHost.'/auth/smartschool/callback':'https://&lt;portaalhost&gt;/auth/smartschool/callback' }}</code><p>Gebruik de opgeslagen portaalhost; na een adreswijziging moet ook de callbackregistratie bijgewerkt worden.</p></div>
+                <div class="platform-info"><p><strong>Callback-URL voor Smartschool</strong></p><code>{{ $portalHost?'https://'.$portalHost.'/auth/smartschool/callback':'https://<portaalhost>/auth/smartschool/callback' }}</code><p>Gebruik de opgeslagen portaalhost; na een adreswijziging moet ook de callbackregistratie bijgewerkt worden.</p></div>
             </div>
             <div class="platform-subsection">
                 <h3>Webservices (SOAP)</h3>
