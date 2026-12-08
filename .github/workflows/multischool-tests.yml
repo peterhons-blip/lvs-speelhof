@@ -33,4 +33,4 @@ jobs:
       - name: PHP syntax
         run: find app config routes database/migrations tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Tenant isolation tests
-        run: php artisan test --filter='SchoolContextTest|SchoolDataIsolationTest|SchoolOperationsIsolationTest|SchoolRegistrationTest|LegacyBootstrapMigrationsTest|StaffRolePolicyTest|LibraryOverviewIsolationTest'
+        run: php artisan test --filter='SchoolContextTest|SchoolDataIsolationTest|SchoolOperationsIsolationTest|SchoolRegistrationTest|LegacyBootstrapMigrationsTest|StaffRolePolicyTest|LibraryOverviewIsolationTest|MultiSchoolStaffIdentityTest'

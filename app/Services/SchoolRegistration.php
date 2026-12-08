@@ -9,7 +9,7 @@ use Illuminate\Validation\ValidationException;
 final class SchoolRegistration
 {
     /** Derive only known identity fields; refuse unknown mandatory legacy columns. */
-    public static function legacyValues(array $columns,string $name,string $number): array
+    public static function legacyValues(array $columns,string $name,string $number,?string $smartschoolHost=null): array
     {
         $byName=collect($columns)->keyBy('column_name');
         $id=$byName->get('id');
@@ -19,7 +19,33 @@ final class SchoolRegistration
         foreach (['schoolnaam','instellingsnummer'] as $required) {
             if (!$byName->has($required)) throw ValidationException::withMessages(['school_name'=>'De legacy-kolom '.$required.' ontbreekt.']);
         }
+        $numberColumn=$byName->get('instellingsnummer');
+        if (($numberColumn->data_type??null)==='int') {
+            $digits=ltrim($number,'0');
+            $limit=str_contains(strtolower($numberColumn->column_type??''),'unsigned')?'4294967295':'2147483647';
+            if (!preg_match('/\A[0-9]{1,12}\z/D',$number) || $digits==='' || strlen($digits)>strlen($limit)
+                || (strlen($digits)===strlen($limit) && strcmp($digits,$limit)>0)) {
+                throw ValidationException::withMessages(['institution_number'=>'Instellingsnummer valt buiten het bereik van de bestaande scholen-tabel.']);
+            }
+            $number=$digits;
+        }
         $values=['schoolnaam'=>$name,'instellingsnummer'=>$number];
+        // Known mandatory legacy columns in the inspected Speelhof schema.
+        // Leave sender/recipient lists empty, and never copy any credentials.
+        if ($byName->has('smartschooladres')) {
+            if ($smartschoolHost===null || !SchoolPortalSettings::validSmartschoolHost($smartschoolHost)) {
+                throw ValidationException::withMessages(['smartschool_host'=>'De bestaande scholen-tabel vereist een geldige Smartschool-host.']);
+            }
+            $values['smartschooladres']=$smartschoolHost;
+        }
+        foreach (['smartschool_verzender','smartschool_verzender_secretariaat','smartschool_verzender_beleid',
+            'ontvangers_overzicht_18','ontvangers_overzicht_18_ssaccount'] as $field) {
+            if ($byName->has($field)) $values[$field]='';
+        }
+        foreach (['smartschool_wsdl','smartschool_accesscode','smartschool_user_identifier_field','smartschool_oauth_url',
+            'smartschool_client_id','smartschool_client_secret','smartschool_redirect_uri'] as $field) {
+            if ($byName->get($field)?->nullable==='YES') $values[$field]=null;
+        }
         foreach (['created_at','updated_at'] as $timestamp) if ($byName->has($timestamp)) $values[$timestamp]=now();
         $missing=[];
         foreach ($columns as $column) {
@@ -31,9 +57,9 @@ final class SchoolRegistration
         if ($missing) {
             throw ValidationException::withMessages(['school_name'=>'De legacy-schoolstructuur vereist bijkomende velden: '.implode(', ',$missing).'. Registratie gestopt; geen standaardwaarden gegokt.']);
         }
-        foreach (['schoolnaam','instellingsnummer'] as $key) {
+        foreach ($values as $key=>$value) {
             $max=$byName->get($key)->max_length;
-            if ($max!==null && mb_strlen($values[$key])>(int)$max) throw ValidationException::withMessages(['school_name'=>'De invoer is te lang voor '.$key.'.']);
+            if (is_string($value) && $max!==null && mb_strlen($value)>(int)$max) throw ValidationException::withMessages(['school_name'=>'De invoer is te lang voor '.$key.'.']);
         }
         return $values;
     }
@@ -47,8 +73,8 @@ final class SchoolRegistration
         $tables=['scholen','school_portal_settings','school_portal_audit'];
         $engines=DB::table('information_schema.TABLES')->where('TABLE_SCHEMA',DB::getDatabaseName())->whereIn('TABLE_NAME',$tables)->pluck('ENGINE','TABLE_NAME');
         foreach ($tables as $table) if (strcasecmp((string)$engines->get($table),'InnoDB')!==0) throw ValidationException::withMessages(['school_name'=>'Tabel '.$table.' ontbreekt of ondersteunt geen gecontroleerde InnoDB-transactie.']);
-        $columns=DB::select('SELECT COLUMN_NAME AS column_name,COLUMN_KEY AS column_key,EXTRA AS extra,IS_NULLABLE AS nullable,COLUMN_DEFAULT AS default_value,CHARACTER_MAXIMUM_LENGTH AS max_length FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? ORDER BY ORDINAL_POSITION',['scholen']);
-        $values=self::legacyValues($columns,$data['school_name'],$data['institution_number']);
+        $columns=DB::select('SELECT COLUMN_NAME AS column_name,COLUMN_KEY AS column_key,EXTRA AS extra,IS_NULLABLE AS nullable,COLUMN_DEFAULT AS default_value,CHARACTER_MAXIMUM_LENGTH AS max_length,DATA_TYPE AS data_type,COLUMN_TYPE AS column_type FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? ORDER BY ORDINAL_POSITION',['scholen']);
+        $values=self::legacyValues($columns,$data['school_name'],$data['institution_number'],$data['smartschool_host']);
         $host=$data['portal_host'];
         if (!SchoolPortalSettings::validPortalHost($host) || !SchoolPortalSettings::validSmartschoolHost($data['smartschool_host'])
             || SchoolContext::resolveHost($host,(string)config('portal_tenancy.hosts_json'))!==null

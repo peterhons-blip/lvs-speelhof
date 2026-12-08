@@ -85,8 +85,8 @@ class SmartschoolSyncStaff extends Command
                     return self::FAILURE;
                 }
                 $username = mb_strtolower(trim((string) ($row['gebruikersnaam'] ?? '')));
-                if ($username === '') {
-                    $this->error('Een personeelsaccount mist een gebruikersnaam. Niets gewijzigd.');
+                if ($username === '' || mb_strlen($username)>50) {
+                    $this->error('Een personeelsaccount heeft geen geldige gebruikersnaam (maximaal 50 tekens). Niets gewijzigd.');
                     return self::FAILURE;
                 }
                 if (! isset($accounts[$username])) {
@@ -235,12 +235,7 @@ class SmartschoolSyncStaff extends Command
                     // Handmatige loginblokkeringen blijven behouden.
                     DB::table('users')->where('schoolid',$schoolId)->where('id', $current->id)->update($fields);
                 } else {
-                    $email = filter_var($row['email'], FILTER_VALIDATE_EMAIL)
-                        ? $row['email'] : 'staff-'.$schoolId.'-'.substr(hash('sha256',$username),0,40).'@staff.invalid';
-                    // Een bestaande e-mail kan al bij een ander account horen: nooit accounts samenvoegen op e-mail.
-                    if (DB::table('users')->where('email', $email)->exists()) {
-                        $email = 'staff-'.$schoolId.'-'.hash('sha256', $username).'@staff.invalid';
-                    }
+                    $email = \App\Services\StaffAccountIdentity::emailForNewAccount($schoolId,$username,$row['email']);
                     DB::table('users')->insert([
                         'schoolid' => $schoolId,
                         // Behoud een aparte unieke legacy gebruikersnaam zonder Google-login als vereiste.
