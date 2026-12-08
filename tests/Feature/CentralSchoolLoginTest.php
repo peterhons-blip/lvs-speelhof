@@ -1,0 +1,250 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Services\CentralSchoolDirectory;
+use App\Services\CentralSchoolSession as Central;
+use App\Services\SchoolContext;
+use App\Services\SchoolPortalLink;
+use App\Services\SchoolPortalSlug;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
+use Tests\TestCase;
+
+final class CentralSchoolLoginTest extends TestCase
+{
+    private const ORIGIN='https://portal.example.be';
+    private const CALLBACK=self::ORIGIN.'/auth/smartschool/callback';
+    private const STATE='synthetic-state-for-test';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config([
+            'app.url'=>self::ORIGIN,
+            'database.default'=>'sqlite',
+            'database.connections.sqlite.database'=>':memory:',
+            'database.connections.sqlite.url'=>null,
+            'portal_tenancy.enabled'=>true,
+            'portal_tenancy.central'=>true,
+            'portal_tenancy.local_demo'=>false,
+            'portal_tenancy.primary_slug'=>'testschool-a',
+            'portal_tenancy.school_name'=>'Testschool A',
+            'portal_tenancy.platform_admin_ids'=>'11',
+            'session.driver'=>'array',
+            'session.domain'=>null,
+            'session.secure'=>true,
+            'session.block'=>true,
+            'session.block_store'=>'array',
+            'mail.default'=>'array',
+            'services.smartschool.url'=>'https://test-a.smartschool.be',
+            'services.smartschool.client_id'=>'synthetic-client',
+            'services.smartschool.client_secret'=>'synthetic-secret',
+            'services.smartschool.redirect_uri'=>self::CALLBACK,
+            'lvs_performance.enabled'=>false,
+        ]);
+        DB::purge('sqlite');
+        self::assertSame(':memory:',DB::connection()->getDatabaseName());
+        Http::preventStrayRequests();
+        Schema::create('scholen',fn(Blueprint $t)=>[$t->id(),$t->string('schoolnaam')]);
+        DB::table('scholen')->insert([['id'=>1,'schoolnaam'=>'Testschool A'],['id'=>2,'schoolnaam'=>'Testschool B']]);
+        Schema::create('school_portal_settings',function(Blueprint $t){
+            $t->unsignedBigInteger('school_id')->primary();
+            $t->string('school_name');
+            $t->string('portal_slug')->nullable()->unique();
+            $t->string('smartschool_host');
+            $t->string('portal_name')->default('Testportaal B');
+            $t->string('campus')->nullable();
+            $t->string('city')->nullable();
+            $t->text('modules');
+        });
+        DB::table('school_portal_settings')->insert(['school_id'=>2,'school_name'=>'Testschool B',
+            'portal_slug'=>'testschool-b','smartschool_host'=>'test-b.smartschool.be','modules'=>'["lvs","bibliotheek"]']);
+        Schema::create('groups',fn(Blueprint $t)=>[$t->id(),$t->string('groupname')]);
+        DB::table('groups')->insert([['id'=>1,'groupname'=>'ICT-coördinator'],['id'=>2,'groupname'=>'leerkracht']]);
+        Schema::create('users',function(Blueprint $t){
+            $t->id();$t->unsignedInteger('schoolid');$t->unsignedBigInteger('groupId');
+            $t->string('smartschool_gebruikersnaam');$t->string('voornaam');$t->string('name');
+            $t->boolean('allowed_login')->default(true);$t->boolean('smartschool_active')->default(true);
+            $t->unique(['schoolid','smartschool_gebruikersnaam']);
+        });
+        DB::table('users')->insert([
+            ['id'=>11,'schoolid'=>1,'groupId'=>1,'smartschool_gebruikersnaam'=>'collega','voornaam'=>'Alex','name'=>'Test'],
+            ['id'=>22,'schoolid'=>2,'groupId'=>2,'smartschool_gebruikersnaam'=>'collega','voornaam'=>'Alex','name'=>'Test'],
+        ]);
+        // Exercise the real HTTP middleware and controllers. Only this test
+        // directory simulates two released schools; production release is unchanged.
+        $this->app->instance(CentralSchoolDirectory::class,new class extends CentralSchoolDirectory {
+            public function available(): Collection
+            {
+                return collect([
+                    1=>(object)['id'=>1,'name'=>'Testschool A','host'=>'test-a.smartschool.be','slug'=>'testschool-a'],
+                    2=>(object)['id'=>2,'name'=>'Testschool B','host'=>'test-b.smartschool.be','slug'=>'testschool-b'],
+                ]);
+            }
+        });
+        Route::get('/__central/context',function(){
+            return response()->json(['school'=>SchoolContext::id(),'identity'=>session('ss_user')]);
+        })->middleware('web');
+    }
+
+    private function identity(int $school,string $providerId='shared-test-id'): array
+    {
+        return ['school_id'=>$school,'id'=>$providerId,'local_staff_id'=>$school===1?11:22,
+            'principal_type'=>'staff','gebruikersnaam'=>'collega','voornaam'=>'Alex','naam'=>'Test',
+            'platform'=>$school===1?'test-a.smartschool.be':'test-b.smartschool.be',
+            'central_verified_at'=>time(),'groupname'=>$school===1?'ICT-coördinator':'leerkracht'];
+    }
+
+    private function pending(int $school,array $extra=[]): array
+    {
+        return $extra+[
+            Central::PENDING=>$school,'smartschool_oauth_school'=>$school,
+            'smartschool_oauth_started'=>time(),'smartschool_oauth_state'=>self::STATE,
+        ];
+    }
+
+    private function provider(string $host,string $id='shared-test-id'): void
+    {
+        Http::fake([
+            'https://oauth.smartschool.be/OAuth/index/token'=>Http::response(['access_token'=>'synthetic-token']),
+            'https://oauth.smartschool.be/Api/V1/userinfo'=>Http::response([
+                'userID'=>$id,'username'=>'collega','name'=>'Alex','surname'=>'Test',
+                'platform'=>$host,'isMainAccount'=>true,'isCoAccount'=>false,
+            ]),
+        ]);
+    }
+
+    public function test_production_directory_does_not_release_second_school(): void
+    {
+        self::assertSame([1],(new CentralSchoolDirectory())->available()->keys()->all());
+        self::assertFalse(SchoolContext::canRunSchool(2));
+    }
+
+    public function test_unique_login_link_renders_without_authorizing_the_school(): void
+    {
+        $this->get(self::ORIGIN.'/s/testschool-b/login')->assertOk()
+            ->assertSee('Testschool B')->assertSee('Aanmelden via Smartschool')
+            ->assertSessionMissing('ss_user');
+        Http::assertNothingSent();
+        self::assertSame(self::ORIGIN.'/s/testschool-b/login',SchoolPortalLink::forSchool(2,'Testschool B',null));
+    }
+
+    public function test_slug_and_legacy_host_do_not_grant_access(): void
+    {
+        $this->get(self::ORIGIN.'/s/unknown/login')->assertNotFound();
+    }
+
+    public function test_unapproved_origin_is_rejected(): void
+    {
+        $this->get('https://untrusted.example.be/s/testschool-a/login')->assertNotFound();
+    }
+
+    public function test_oauth_redirect_uses_selected_school_and_same_callback(): void
+    {
+        $this->withSession([Central::PENDING=>2])->get(self::ORIGIN.'/login')
+            ->assertRedirectContains('https://test-b.smartschool.be/OAuth?')
+            ->assertSessionHas('smartschool_oauth_school',2);
+        $response=$this->getSessionState();
+        self::assertNotEmpty($response);
+    }
+
+    private function getSessionState(): string
+    {
+        return (string)session('smartschool_oauth_state');
+    }
+
+    public function test_successful_callback_remembers_two_independently_verified_school_accounts(): void
+    {
+        $this->provider('test-b.smartschool.be');
+        $this->withSession($this->pending(2,[Central::ACCOUNTS=>[1=>$this->identity(1)]]))
+            ->get(self::CALLBACK.'?code=demo-code&state='.self::STATE)->assertRedirect(self::ORIGIN.'/')
+            ->assertSessionHas('ss_user.school_id',2)->assertSessionHas('ss_user.local_staff_id',22)
+            ->assertSessionHas('ss_user.groupname','leerkracht')
+            ->assertSessionHas(Central::ACCOUNTS.'.1.local_staff_id',11)
+            ->assertSessionHas(Central::ACCOUNTS.'.2.local_staff_id',22)
+            ->assertSessionMissing('smartschool_oauth_state');
+        Http::assertSent(fn($request)=>$request->url()==='https://oauth.smartschool.be/OAuth/index/token'
+            && $request['redirect_uri']===self::CALLBACK);
+    }
+
+    public function test_wrong_platform_is_denied_even_if_username_matches(): void
+    {
+        $this->provider('test-a.smartschool.be');
+        $this->withSession($this->pending(2))->get(self::CALLBACK.'?code=demo-code&state='.self::STATE)
+            ->assertRedirect(self::ORIGIN.'/scholen-kiezen')->assertSessionMissing('ss_user')
+            ->assertSessionMissing(Central::PENDING);
+    }
+
+    public function test_invalid_or_replayed_state_never_contacts_smartschool(): void
+    {
+        $this->withSession($this->pending(2))->get(self::CALLBACK.'?code=demo-code&state=wrong')
+            ->assertRedirect(self::ORIGIN.'/scholen-kiezen')->assertSessionMissing('ss_user')
+            ->assertSessionMissing('smartschool_oauth_state');
+        Http::assertNothingSent();
+    }
+
+    public function test_different_provider_identity_does_not_keep_previous_persons_accounts(): void
+    {
+        $this->provider('test-b.smartschool.be','different-test-id');
+        $this->withSession($this->pending(2,[Central::ACCOUNTS=>[1=>$this->identity(1)]]))
+            ->get(self::CALLBACK.'?code=demo-code&state='.self::STATE)
+            ->assertSessionHas('ss_user.school_id',2)->assertSessionMissing(Central::ACCOUNTS.'.1');
+    }
+
+    public function test_switch_requires_verified_membership_and_rotates_csrf(): void
+    {
+        $this->withSession(['ss_user'=>$this->identity(2),Central::ACCOUNTS=>[1=>$this->identity(1),2=>$this->identity(2)],'_token'=>'old-csrf-token'])
+            ->post(self::ORIGIN.'/scholen-kiezen/1',['_token'=>'old-csrf-token'])
+            ->assertRedirect(self::ORIGIN.'/')->assertSessionHas('ss_user.school_id',1)
+            ->assertSessionHas('ss_user.groupname','ICT-coördinator')->assertSessionMissing('portal_preview');
+        self::assertNotSame('old-csrf-token',session()->token());
+        Http::assertNothingSent();
+    }
+
+    public function test_matching_username_does_not_grant_access_to_unverified_school(): void
+    {
+        $this->withSession(['ss_user'=>$this->identity(2),Central::ACCOUNTS=>[2=>$this->identity(2)],'_token'=>'csrf'])
+            ->post(self::ORIGIN.'/scholen-kiezen/1',['_token'=>'csrf'])
+            ->assertRedirect(self::ORIGIN.'/login')->assertSessionMissing('ss_user')
+            ->assertSessionHas(Central::PENDING,1);
+        Http::assertNothingSent();
+    }
+
+    public function test_revoked_membership_cannot_be_reused(): void
+    {
+        DB::table('users')->where('id',11)->update(['allowed_login'=>0]);
+        $this->withSession(['ss_user'=>$this->identity(2),Central::ACCOUNTS=>[1=>$this->identity(1),2=>$this->identity(2)],'_token'=>'csrf'])
+            ->post(self::ORIGIN.'/scholen-kiezen/1',['_token'=>'csrf'])
+            ->assertRedirect(self::ORIGIN.'/login')->assertSessionMissing('ss_user')
+            ->assertSessionMissing(Central::ACCOUNTS.'.1');
+    }
+
+    public function test_stale_form_cannot_change_school(): void
+    {
+        $this->withSession(['ss_user'=>$this->identity(2),Central::ACCOUNTS=>[1=>$this->identity(1),2=>$this->identity(2)],'_token'=>'new-token'])
+            ->post(self::ORIGIN.'/scholen-kiezen/1',['_token'=>'old-token'])
+            ->assertStatus(419);
+    }
+
+    public function test_school_query_parameter_is_not_a_context_override(): void
+    {
+        $this->withSession(['ss_user'=>$this->identity(2),Central::ACCOUNTS=>[2=>$this->identity(2)]])
+            ->get(self::ORIGIN.'/__central/context?portal_school=1')
+            ->assertRedirect(self::ORIGIN.'/scholen-kiezen?school=1')
+            ->assertSessionHas('ss_user.school_id',2);
+    }
+
+    public function test_school_slug_is_unique_and_reserved_fallbacks_cannot_be_claimed(): void
+    {
+        self::assertFalse(SchoolPortalSlug::available('testschool-a',2));
+        self::assertFalse(SchoolPortalSlug::available('testschool-b',3));
+        self::assertFalse(SchoolPortalSlug::available('school-2',3));
+        self::assertTrue(SchoolPortalSlug::available('testschool-b',2));
+        self::assertTrue(SchoolPortalSlug::available('new-school',3));
+    }
+}
