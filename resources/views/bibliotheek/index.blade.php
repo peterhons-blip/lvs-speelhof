@@ -25,14 +25,16 @@
             $canCountBooks=$libraryAccess->has(request(),'bibliotheek.books.view');
             $canCountLoans=$libraryAccess->has(request(),'bibliotheek.loans.view');
         @endphp
-        @if($canCountBooks || $canCountLoans)
         <style>
             .bib-overview-counts {display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:0 0 20px}
             .bib-overview-count {display:flex;flex-direction:column;gap:4px;padding:14px 16px;border:1px solid #dce5ec;border-radius:12px;background:#fff;color:inherit;text-decoration:none}
             .bib-overview-count strong {font-size:28px;line-height:1.2;font-variant-numeric:tabular-nums;color:#12365b}
             .bib-overview-count span {font-size:13px;color:#526b83}
             .bib-overview-count.is-late strong {color:#b42318}
+            .bib-overview-count.is-pending strong {color:#91601b}
+            .bib-overview-count:hover {border-color:#7c9aaf;background:#f7fafb}
         </style>
+        @if($canCountBooks || $canCountLoans)
         <div class="bib-overview-counts" aria-label="Bibliotheek in cijfers">
             @if($canCountBooks)
                 @php
@@ -49,9 +51,25 @@
                 @endphp
                 <a class="bib-overview-count" href="{{ route('bibliotheek.loans.index',['filter'=>'all']) }}"><span>Uitleningen (totaal)</span><strong>{{ number_format($loanCounts->total,0,',','.') }}</strong></a>
                 <a class="bib-overview-count" href="{{ route('bibliotheek.loans.index',['filter'=>'open']) }}"><span>Momenteel uitgeleend</span><strong>{{ number_format($loanCounts->open_count,0,',','.') }}</strong></a>
-                <a class="bib-overview-count {{ $loanCounts->overdue_count ? 'is-late' : '' }}" href="{{ route('bibliotheek.loans.index',['filter'=>'overdue']) }}"><span>Te laat</span><strong>{{ number_format($loanCounts->overdue_count,0,',','.') }}</strong></a>
             @endif
         </div>
+        @endif
+
+        @php
+            $followup=app(\App\Services\LibraryOverview::class)->followup(request(), isset($loanCounts)?(int)$loanCounts->overdue_count:null);
+        @endphp
+        @if($followup)
+            <h2 style="font-size:1.15rem;margin:22px 0 6px">Opvolging</h2>
+            <p style="font-size:.87rem;color:#526b83;margin:0 0 12px">Openstaande acties en aandachtspunten. Klik op een cijfer om de betreffende lijst te openen.</p>
+            <div class="bib-overview-counts" aria-label="Opvolging bibliotheek">
+                @foreach($followup as $action)
+                    <a class="bib-overview-count {{ $action['count']>0?($action['danger']?'is-late':'is-pending'):'' }}" href="{{ $action['url'] }}">
+                        <span>{{ $action['label'] }}</span>
+                        <strong>{{ number_format($action['count'],0,',','.') }}</strong>
+                        <span aria-hidden="true" style="margin-top:auto">Bekijken →</span>
+                    </a>
+                @endforeach
+            </div>
         @endif
 
         @if($libraryAccess->has(request(),'bibliotheek.books.view') || $libraryAccess->has(request(),'bibliotheek.books.create') || $libraryAccess->has(request(),'bibliotheek.import.manage') || $libraryAccess->has(request(),'bibliotheek.import.history') || $libraryAccess->has(request(),'bibliotheek.qr.view') || $libraryAccess->has(request(),'bibliotheek.stock.export'))
