@@ -1,28 +1,55 @@
 @extends('layouts.app')
 @section('title','Platformbeheer · Scholen')
+@push('styles')
+<link rel="stylesheet" href="{{ asset('css/platform.css') }}?v=1">
+@endpush
+@section('breadcrumbs')
+@include('partials.breadcrumbs',['items'=>[['label'=>'Platformbeheer'],['label'=>'Scholen']]])
+@endsection
 @section('content')
-<main class="library-page">
-<div class="library-page-head"><div><p class="portal-eyebrow">PLATFORMBEHEER</p><h1>Scholen</h1><p>Centraal overzicht van de geregistreerde scholen.</p></div>@if($ready)<a class="library-button library-button-primary" href="{{ route('platform.schools.create') }}">+ Nieuwe school</a>@endif</div>
-@if(session('success'))<p role="status">{{ session('success') }}</p>@endif
-@if(!$ready)<p>De nieuwe schoolconfiguratietabellen zijn nog niet geïnstalleerd in deze testomgeving.</p>@endif
-<section class="library-form-card"><p>Open een beschikbaar schoolportaal in een nieuw tabblad. Je meldt je daar aan met het account en de rechten van die school. Platformbeheer verleent geen automatische toegang tot andere schoolportalen.</p>
-@if(\App\Services\LocalSchoolDemo::enabled())
-<p>Lokale testomgeving: uitsluitend de twee fictieve schoolportalen zijn toegankelijk. Externe koppelingen en geplande taken zijn geblokkeerd.</p>
-@else
-<p>Andere scholen worden pas vrijgegeven na controle van alle modules, rechten en achtergrondtaken.</p>
-@endif
-<div class="library-table-wrap"><table class="library-table"><thead><tr><th>School-ID</th><th>School</th><th>Instellingsnummer</th><th>Portaalhost</th><th>Portaalstatus</th><th>Acties</th></tr></thead><tbody>
-@forelse($schools as $school)
-<tr>
-    <td>{{ $school->id }}</td><td>{{ $school->schoolnaam }}</td><td>{{ $school->instellingsnummer }}</td>
-    <td>{{ (int)$school->id===1?parse_url(config('app.url'),PHP_URL_HOST):($configured->get($school->id)->portal_host??'—') }}</td>
-    <td>{{ $portalLinks->get($school->id)?(\App\Services\LocalSchoolDemo::enabled()?'Lokale testomgeving':'Beschikbaar'):($configured->has($school->id)?'Geconfigureerd · geblokkeerd':'Nog niet beschikbaar') }}</td>
-    <td><div style="display:flex;flex-wrap:wrap;gap:6px">
-        @if($portalLinks->get($school->id))<a class="library-button library-button-secondary" href="{{ $portalLinks->get($school->id) }}" target="_blank" rel="noopener noreferrer">Portaal openen ↗</a>@endif
-        @if($ready && (int)$school->id>1)<a class="library-button library-button-secondary" href="{{ route('platform.schools.edit',$school->id) }}">Instellen</a>@endif
-    </div></td>
-</tr>
-@empty<tr><td colspan="6">Geen scholen geregistreerd.</td></tr>@endforelse
-</tbody></table></div></section>
+@php
+    $demo = \App\Services\LocalSchoolDemo::enabled();
+    $available = $portalLinks->filter()->count();
+@endphp
+<main class="library-page platform-page">
+    <div class="library-page-head">
+        <div class="platform-heading"><p class="portal-eyebrow">PLATFORMBEHEER</p><h1>Scholen</h1><p>Beheer schoolportalen, afzonderlijke koppelingen en schoolinstellingen.</p></div>
+        @if($ready)<a class="library-button library-button-primary" href="{{ route('platform.schools.create') }}">+ Nieuwe school</a>@endif
+    </div>
+    @if(session('success'))<div role="status" class="platform-notice">{{ session('success') }}</div>@endif
+    @if(!$ready)<div class="platform-notice is-error">De schoolconfiguratietabellen zijn nog niet geïnstalleerd.</div>@endif
+    <div class="platform-overview">
+        <div class="platform-metric"><span>Geregistreerde scholen</span><strong>{{ $schools->count() }}</strong></div>
+        <div class="platform-metric"><span>Beschikbare portalen</span><strong>{{ $available }}</strong></div>
+        <div class="platform-metric"><span>Nog niet beschikbaar</span><strong>{{ $schools->count()-$available }}</strong></div>
+    </div>
+    <div class="platform-school-list">
+        @forelse($schools as $school)
+            @php
+                $link = $portalLinks->get($school->id);
+                $schoolHost = (int)$school->id===1?parse_url(config('app.url'),PHP_URL_HOST):($configured->get($school->id)->portal_host??null);
+            @endphp
+            <article class="platform-school-row">
+                <div class="platform-school-name">
+                    <span class="platform-school-icon" aria-hidden="true">▦</span>
+                    <div><strong>{{ $school->schoolnaam }}</strong><span class="platform-muted">School-ID {{ $school->id }} · {{ $school->instellingsnummer }}</span></div>
+                </div>
+                <div class="platform-school-host">
+                    <span class="platform-status {{ $link?'':'is-pending' }}">{{ $link?($demo?'Lokale testomgeving':'Beschikbaar'):($configured->has($school->id)?'Voorbereiding · geblokkeerd':'Nog niet beschikbaar') }}</span>
+                    @if($schoolHost)<code>{{ $schoolHost }}</code>@else<span class="platform-muted">Geen portaalhost ingesteld</span>@endif
+                </div>
+                <div class="platform-row-actions">
+                    @if($link)<a class="library-button library-button-secondary" href="{{ $link }}" target="_blank" rel="noopener noreferrer">Portaal openen ↗</a>@endif
+                    @if($ready && (int)$school->id>1)<a class="library-button library-button-primary" href="{{ route('platform.schools.edit',$school->id) }}">Instellingen</a>@elseif((int)$school->id===1)<span class="platform-muted">Bestaande configuratie</span>@endif
+                </div>
+            </article>
+        @empty
+            <div class="platform-section"><p>Er zijn nog geen scholen geregistreerd.</p></div>
+        @endforelse
+    </div>
+    <div class="platform-info">
+        <p><strong>Toegang per school.</strong> Een portaal opent in een nieuw tabblad. Je meldt je daar aan met het account en de rechten van die school. Platformbeheer verleent geen automatische toegang tot andere schoolportalen.</p>
+        <p>{{ $demo?'Lokale testomgeving: uitsluitend de twee fictieve schoolportalen zijn toegankelijk. Externe koppelingen en geplande taken zijn geblokkeerd.':'Nieuwe scholen worden pas vrijgegeven na controle van modules, rechten en achtergrondtaken.' }}</p>
+    </div>
 </main>
 @endsection

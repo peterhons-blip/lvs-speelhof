@@ -183,6 +183,6 @@ final class PlatformSchoolsController extends Controller
             else DB::table('school_portal_settings')->insert($values+['school_id'=>$school,'created_at'=>now()]);
             DB::table('school_portal_audit')->insert(['school_id'=>$school,'actor_id'=>$actor,'event'=>'configuration_saved','changed_fields'=>json_encode(array_unique($changed),JSON_THROW_ON_ERROR),'created_at'=>now()]);
         },3);
-        return redirect()->route('platform.schools.index')->with('success','Schoolinstellingen opgeslagen. De school blijft geblokkeerd tot de technische vrijgave.');
+        return redirect()->route('platform.schools.edit',$school)->with('success','Schoolinstellingen opgeslagen. Externe koppelingen en automatische taken blijven geblokkeerd.');
     }
 }

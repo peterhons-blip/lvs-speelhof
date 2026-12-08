@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="{{ asset('css/lvs.css') }}">
     <link rel="stylesheet" href="{{ asset('css/portal.css') }}?v=57">
     <link rel="stylesheet" href="{{ asset('css/lvs-modern.css') }}?v=6">
+    @stack('styles')
 </head>
 <body class="portal-body">
 @if($ss_user)
