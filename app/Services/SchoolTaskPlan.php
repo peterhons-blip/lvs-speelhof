@@ -21,7 +21,7 @@ final class SchoolTaskPlan
     public static function forSchool(int $school): array
     {
         if ($school<1) throw new \LogicException('Invalid school ID.');
-        $rows=Schema::hasTable('school_task_settings')?DB::table('school_task_settings')->where('school_id',$school)->get()->keyBy('task_key'):collect();
+        $rows=$school!==1 && Schema::hasTable('school_task_settings')?DB::table('school_task_settings')->where('school_id',$school)->get()->keyBy('task_key'):collect();
         $result=[];
         foreach (self::TASKS as $key=>$task) {
             $row=$rows->get($key);
@@ -31,6 +31,20 @@ final class SchoolTaskPlan
             $result[$key]['released']=SchoolContext::canRunSchool($school);
         }
         return $result;
+    }
+
+    /** Return only enabled and released tasks with valid, fixed-format times. */
+    public static function schedules(): array
+    {
+        $scheduled=[];
+        foreach (SchoolContext::releasedSchools() as $school) {
+            foreach (self::forSchool($school) as $key=>$task) {
+                if (!$task['enabled'] || !$task['released']) continue;
+                if ($key!=='ema_outbox' && !preg_match('/\A(?:[01]\d|2[0-3]):[0-5]\d\z/D',(string)$task['time'])) continue;
+                $scheduled[]=['school_id'=>$school,'task_key'=>$key,'time'=>$task['time']];
+            }
+        }
+        return $scheduled;
     }
 
     public static function mayExecute(int $school,string $key): bool

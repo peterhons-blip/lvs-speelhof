@@ -37,6 +37,11 @@ class RunScheduledTask extends Command
             return self::FAILURE;
         }
 
+        if (!\App\Services\SchoolTaskPlan::mayExecute($schoolId,$key)) {
+            $this->error('Deze taak is niet ingeschakeld voor deze school.');
+            return self::FAILURE;
+        }
+
         if (! Schema::hasTable('scheduled_task_runs')) {
             // Monitoring must never stop the underlying pupil/privacy jobs.
             // Keep scheduled commands running even when a new migration is pending.

@@ -54,3 +54,6 @@ Alle zeven gemonitorde taken en de EMA-outbox accepteren expliciet `--schoolid`.
 
 ## Registratie van bijkomende scholen
 Platformbeheer heeft een registratieformulier dat de werkelijke MariaDB-metadata controleert en één nieuwe, geblokkeerde `scholen`-rij met aparte configuratie en audit in één InnoDB-transactie aanmaakt. Onbekende verplichte legacy-velden, ontbrekende auto-increment-ID, te lange waarden of conflicterende hostnamen stoppen de registratie. Geen overname van legacy-geheimen, leerlingen, personeel of rechten; modules en verzending beginnen uitgeschakeld. De echte `scholen`-structuur moet nog gecontroleerd worden. Registratie blijft los van technische vrijgave.
+
+## Scheduler
+De scheduler wordt opgebouwd vanuit SchoolTaskPlan voor de expliciete vrijgavelijst in SchoolContext. School 1 behoudt alle acht bestaande tijdstippen en logbestanden; geplande taken voor een niet-vrijgegeven school worden niet geregistreerd. De taakcommandos controleren tevens de ingeschakelde planning. De vrijgavelijst blijft `[1]`; het opslaan van een school of planning activeert geen andere school. Een geïsoleerde integratietest moet aantonen dat de nieuwe context ook tijdens alle echte achtergrondtaken behouden blijft.

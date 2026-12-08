@@ -56,7 +56,13 @@ final class SchoolContext
     public static function canRunSchool(int $school): bool
     {
         // Release gate applies to both web and command entry points.
-        return $school===1;
+        return in_array($school,self::releasedSchools(),true);
+    }
+
+    /** Explicit code-level release list; configuration alone cannot add schools. */
+    public static function releasedSchools(): array
+    {
+        return [1];
     }
 
     public static function mayViewPlatformOperations(int $staffId): bool

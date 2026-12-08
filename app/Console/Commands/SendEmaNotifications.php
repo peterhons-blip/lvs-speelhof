@@ -17,7 +17,7 @@ class SendEmaNotifications extends Command
     public function handle(EmaWorkflow $ema): int
     {
         $schoolId=(int)$this->option('schoolid');
-        if (!\App\Services\SchoolContext::canRunSchool($schoolId)) { $this->error('School niet vrijgegeven voor deze taak.'); return self::FAILURE; }
+        if (!\App\Services\SchoolTaskPlan::mayExecute($schoolId,'ema_outbox')) { $this->error('School niet vrijgegeven voor deze taak.'); return self::FAILURE; }
         app(\App\Services\SchoolContext::class)->bind($schoolId);
         if (!EmaWorkflow::ready()) return self::SUCCESS;
         if ($this->option('dry-run')) {

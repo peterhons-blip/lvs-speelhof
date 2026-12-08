@@ -120,6 +120,16 @@ final class SchoolOperationsIsolationTest extends TestCase
         self::assertTrue(SchoolTaskPlan::mayExecute(1,'birthdays'));
     }
 
+    public function test_scheduler_registers_only_released_schools_and_preserves_times(): void
+    {
+        DB::table('school_task_settings')->insert(['school_id'=>2,'task_key'=>'birthdays','enabled'=>true,'run_at'=>'06:30']);
+        $scheduled=collect(SchoolTaskPlan::schedules());
+        self::assertCount(8,$scheduled);
+        self::assertSame([1],$scheduled->pluck('school_id')->unique()->values()->all());
+        self::assertSame('02:00',$scheduled->firstWhere('task_key','birthdays')['time']);
+        self::assertNull($scheduled->firstWhere('task_key','ema_outbox')['time']);
+    }
+
     public function test_unreleased_school_commands_fail_before_sending_or_syncing(): void
     {
         foreach ([
