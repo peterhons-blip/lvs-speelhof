@@ -14,7 +14,7 @@
     @if($schoolBrand['favicon_url'])<link rel="icon" type="{{ $schoolBrand['favicon_type'] }}" href="{{ $schoolBrand['favicon_url'] }}">@endif
     @if($schoolBrand['mark_url'])<link rel="apple-touch-icon" href="{{ $schoolBrand['mark_url'] }}">@endif
     <link rel="stylesheet" href="{{ asset('css/lvs.css') }}">
-    <link rel="stylesheet" href="{{ asset('css/portal.css') }}?v=59">
+    <link rel="stylesheet" href="{{ asset('css/portal.css') }}?v=60">
     <link rel="stylesheet" href="{{ asset('css/lvs-modern.css') }}?v=6">
     @stack('styles')
 </head>

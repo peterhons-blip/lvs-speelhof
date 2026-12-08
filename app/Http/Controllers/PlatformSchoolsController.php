@@ -7,6 +7,7 @@ use App\Services\SchoolContext;
 use App\Services\CentralSchoolSession as Central;
 use App\Services\SchoolPortalSlug;
 use App\Services\SchoolPortalSettings;
+use App\Services\PlatformLoginSettings;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Validator;
@@ -35,7 +36,29 @@ final class PlatformSchoolsController extends Controller
         $portalLinks=$schools->mapWithKeys(fn($school)=>[
             $school->id=>\App\Services\SchoolPortalLink::forSchool((int)$school->id,$school->schoolnaam,$configured->get($school->id)?->portal_host),
         ]);
-        return response()->view('platform.schools',compact('schools','ready','configured','portalLinks'))->header('Cache-Control','private, no-store');
+        $loginReady=Central::enabled() && PlatformLoginSettings::ready() && Schema::hasTable('school_portal_audit');
+        $loginChoices=Central::enabled()?PlatformLoginSettings::choices():collect();
+        $defaultSchool=Central::enabled()?PlatformLoginSettings::defaultSchool():null;
+        return response()->view('platform.schools',compact('schools','ready','configured','portalLinks','loginReady','loginChoices','defaultSchool'))->header('Cache-Control','private, no-store');
+    }
+
+    public function updateDefaultSchool(Request $request,LibraryAccess $access)
+    {
+        $actor=$this->authorizePlatform($request,$access);
+        abort_unless(Central::enabled() && PlatformLoginSettings::ready() && Schema::hasTable('school_portal_audit'),409);
+        $data=$request->validate(['default_school_id'=>['required','integer','min:0',Rule::in([0,...PlatformLoginSettings::choices()->keys()->all()])]]);
+        $id=(int)$data['default_school_id'];
+        DB::transaction(function()use($id,$actor){
+            abort_unless(DB::table('scholen')->where('id',1)->lockForUpdate()->first(['id']),409);
+            abort_unless($id===0 || PlatformLoginSettings::choices()->has($id),422);
+            DB::table('platform_login_settings')->upsert([[
+                'id'=>1,'default_school_id'=>$id,'updated_by'=>$actor,'created_at'=>now(),'updated_at'=>now(),
+            ]],['id'],['default_school_id','updated_by','updated_at']);
+            DB::table('school_portal_audit')->insert([
+                'school_id'=>1,'actor_id'=>$actor,'event'=>'default_school_saved','changed_fields'=>'["default_school_id"]','created_at'=>now(),
+            ]);
+        });
+        return redirect()->route('platform.schools.index')->with('success','Standaard aanmeldpagina opgeslagen.');
     }
 
     public function create(Request $request,LibraryAccess $access)

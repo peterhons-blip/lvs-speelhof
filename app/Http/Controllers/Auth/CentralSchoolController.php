@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Services\CentralSchoolSession as Central;
 use App\Services\LocalSchoolDemo;
+use App\Services\PlatformLoginSettings;
+use App\Services\SchoolPortalSettings;
 use Illuminate\Http\Request;
 
 final class CentralSchoolController extends Controller
@@ -19,9 +21,16 @@ final class CentralSchoolController extends Controller
     public function index(Request $request)
     {
         $this->authorizeChoice($request);
-        return response()->view('auth.choose-school',[
-            'schools'=>Central::choices($request),'preferred'=>(int)$request->query('school',0),
-        ])->header('Cache-Control','private, no-store');
+        $preferred=(int)$request->query('school',0);
+        $available=PlatformLoginSettings::choices();
+        $schools=Central::choices($request)->filter(fn($school)=>$available->has($school->id))
+            ->sortBy(fn($school)=>$school->id===$preferred?0:($school->current?1:($school->account?2:3)))
+            ->values()->map(function($school){
+                $school->brand=app(SchoolPortalSettings::class)->loginBranding($school->id);
+                return $school;
+            });
+        $defaultSchool=PlatformLoginSettings::defaultSchool();
+        return response()->view('auth.choose-school',compact('schools','preferred','defaultSchool'))->header('Cache-Control','private, no-store');
     }
 
     public function schoolLogin(Request $request,string $slug)

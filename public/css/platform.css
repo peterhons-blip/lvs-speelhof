@@ -70,3 +70,15 @@
 .platform-page .platform-row-actions .library-button{white-space:normal;min-height:40px;padding:8px 12px;line-height:1.35;text-align:center}
 @media(max-width:1050px){.platform-page .platform-school-row{grid-template-columns:repeat(2,minmax(0,1fr))}.platform-page .platform-row-actions{grid-column:1/-1;justify-content:flex-start}}
 @media(max-width:720px){.platform-page .platform-section{padding:18px 16px;scroll-margin-top:20px}.platform-page .platform-grid,.platform-page .platform-grid.is-three,.platform-page .platform-choice-grid,.platform-page .platform-task-grid,.platform-page .platform-logo-grid,.platform-page .platform-school-row{grid-template-columns:1fr}.platform-page .platform-overview{grid-template-columns:1fr;gap:8px}.platform-page .platform-metric{padding:12px 15px}.platform-page .platform-actions{align-items:flex-start}.platform-page .platform-row-actions{grid-column:auto}.platform-page .platform-jump{padding:9px}.platform-page .platform-section-head{margin-bottom:18px}}
+
+/* Platform-wide landing preference */
+.platform-page .platform-default-login{padding:21px 24px}
+.platform-page .platform-default-login .platform-section-head{margin-bottom:17px}
+.platform-page .platform-default-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:14px;align-items:start;max-width:760px}
+.platform-page .platform-default-form select{min-height:44px;width:100%;margin:0;padding:10px 12px;border:1px solid #cbd9e4;border-radius:8px;font:inherit;color:#173b60;background:#fff}
+.platform-page .platform-default-form button{margin-top:24px}
+.platform-page .platform-default-preview{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;border-top:1px solid #e1e9f0;padding-top:14px;margin-top:16px;font-size:.84rem;color:#5a7185}
+.platform-page .platform-default-preview strong{color:#173b60}
+.platform-page .platform-default-preview a{margin-left:auto}
+.platform-page .platform-default-tag{font-size:.77rem;font-weight:700;color:#087e86}
+@media(max-width:620px){.platform-page .platform-default-login{padding:18px 16px}.platform-page .platform-default-form{grid-template-columns:1fr}.platform-page .platform-default-form button{margin:0;justify-self:start}.platform-page .platform-default-preview a{margin-left:0}}

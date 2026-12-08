@@ -29,6 +29,7 @@ Route::post('/mijn-portaal/aanvragen', [\App\Http\Controllers\ExternalLibraryWor
 // ===== Protected (na SSO) =====
 Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\RecordManagementActivity::class])->group(function () {
     Route::get('/platform/scholen',[\App\Http\Controllers\PlatformSchoolsController::class,'index'])->name('platform.schools.index');
+    Route::post('/platform/scholen/standaard',[\App\Http\Controllers\PlatformSchoolsController::class,'updateDefaultSchool'])->middleware('throttle:10,1')->name('platform.schools.default');
     Route::get('/platform/scholen/nieuw',[\App\Http\Controllers\PlatformSchoolsController::class,'create'])->name('platform.schools.create');
     Route::post('/platform/scholen',[\App\Http\Controllers\PlatformSchoolsController::class,'store'])->middleware('throttle:5,1')->name('platform.schools.store');
     Route::get('/platform/scholen/{school}/instellen',[\App\Http\Controllers\PlatformSchoolsController::class,'edit'])->whereNumber('school')->name('platform.schools.edit');

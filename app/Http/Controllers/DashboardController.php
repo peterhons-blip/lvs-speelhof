@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 use Illuminate\Http\RedirectResponse;
 use App\Services\CentralSchoolSession as Central;
+use App\Services\PlatformLoginSettings;
 
 class DashboardController extends Controller
 {
@@ -15,11 +16,11 @@ class DashboardController extends Controller
         // De root-route toont ook de publieke login. Geen tellingen zonder Smartschool-sessie.
         if (! session('ss_user')) {
             if (Central::enabled()) {
-                $id=filter_var(config('portal_tenancy.default_school_id'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
-                if ($id && ($school=Central::school($id))) {
-                    session()->reflash();
-                    return redirect()->route('central.school.login',$school->slug);
-                }
+                session()->reflash();
+                $school=PlatformLoginSettings::defaultSchool();
+                return $school
+                    ?redirect()->route('central.school.login',$school->slug)
+                    :redirect()->route('central.schools.index');
             }
             return view('home');
         }

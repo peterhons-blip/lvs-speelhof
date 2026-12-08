@@ -1191,3 +1191,49 @@ a.portal-page-link:hover,a.portal-page-link:focus-visible{border-color:#81b7c5;b
 .portal-school-login-form+.portal-school-login-form{margin-top:10px}
 .portal-school-login-form .portal-login-cta{width:100%;border:0;cursor:pointer;text-align:left;white-space:normal;font-family:inherit}
 .portal-other-school-link{margin-top:16px}
+
+/* School directory: distinguish the active school, verified accounts and new sign-ins. */
+.portal-school-directory{width:100%;max-width:1060px;margin:12px auto 36px;color:#19354e;box-sizing:border-box}
+.portal-public .portal-school-directory{margin:0 auto}
+.portal-directory-header{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;flex-wrap:wrap;padding:clamp(22px,3vw,34px);border:1px solid #dce8ee;border-radius:18px;background:linear-gradient(120deg,#fff 20%,#e9f5f5 100%);margin-bottom:26px}
+.portal-directory-heading{min-width:0;flex:1 1 260px}
+.portal-directory-heading h1{font-size:clamp(1.9rem,3vw,2.7rem);line-height:1.15;letter-spacing:-.03em;color:#12304c;margin:8px 0 9px}
+.portal-directory-heading p:not(.portal-eyebrow){color:#536a80;line-height:1.6;margin:0;font-size:.95rem;max-width:580px}
+.portal-directory-back{align-self:center;display:inline-flex;align-items:center;min-height:40px;padding:8px 13px;border:1px solid #d6e4ea;background:#fff;border-radius:8px;color:#173b60;font-weight:650;font-size:.85rem;text-decoration:none}
+.portal-directory-back:hover{background:#f2f7f8}
+.portal-directory-section-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 0 13px}
+.portal-directory-section-head h2{color:#173b60;font-size:1.08rem;margin:0}
+.portal-directory-section-head>span{font-size:.82rem;color:#63788b}
+.portal-directory-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:18px;align-items:stretch}
+.portal-directory-grid.is-single{max-width:590px}
+.portal-directory-card{min-width:0;display:flex;flex-direction:column;gap:17px;padding:22px;border:1px solid #d8e4ed;border-radius:16px;background:#fff;box-shadow:0 4px 16px rgba(20,44,68,.05)}
+.portal-directory-card.is-current{border-color:#7eb9b9;box-shadow:0 0 0 1px #b1dbd9}
+.portal-directory-card.is-preferred{border-color:#7eb9b9}
+.portal-directory-card-top{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;min-width:0}
+.portal-directory-logo{display:flex;align-items:center;justify-content:flex-start;min-width:0;min-height:62px;flex:1}
+.portal-directory-logo img{display:block;max-width:min(100%,200px);max-height:62px;object-fit:contain;object-position:left}
+.portal-directory-logo svg{width:52px;height:52px;box-sizing:border-box;background:#e6f3f4;color:#087e86;padding:12px;border-radius:12px}
+.portal-directory-status{flex:none;display:inline-flex;align-items:center;gap:6px;border-radius:20px;padding:5px 9px;font-size:.72rem;font-weight:700;line-height:1.4;background:#f0f3f6;color:#536b80}
+.portal-directory-status:before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.portal-directory-status.is-active,.portal-directory-status.is-verified{background:#e8f5ef;color:#22644c}
+.portal-directory-school h3{margin:0 0 5px;color:#12304c;font-size:1.18rem;line-height:1.35;overflow-wrap:anywhere}
+.portal-directory-school p{color:#65798b;font-size:.86rem;line-height:1.5;margin:0}
+.portal-directory-description{color:#536a80;font-size:.88rem;line-height:1.6;margin:0}
+.portal-directory-account{display:flex;align-items:center;gap:11px;padding:12px;background:#f3f7f9;border-radius:10px;min-width:0}
+.portal-directory-avatar{width:36px;height:36px;flex:none;display:grid;place-items:center;border-radius:50%;background:#dfedf2;color:#234b63;font-weight:750}
+.portal-directory-account>div{min-width:0}
+.portal-directory-account strong,.portal-directory-account small{display:block;overflow-wrap:anywhere;line-height:1.45}
+.portal-directory-account strong{color:#173b60;font-size:.87rem}
+.portal-directory-account small{color:#5d7183;font-size:.78rem}
+.portal-directory-actions{display:flex;flex-direction:column;gap:12px;align-items:center;margin-top:auto}
+.portal-directory-actions form,.portal-directory-primary{width:100%;margin:0}
+.portal-directory-primary{display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;min-height:46px}
+.portal-directory-primary span{margin-left:auto}
+.portal-directory-note{display:flex;align-items:center;gap:10px;color:#63788b;margin:23px 0 0;font-size:.84rem;line-height:1.5}
+.portal-directory-note svg{width:20px;height:20px;flex:none;color:#087e86}
+.portal-directory-note p{margin:0}
+.portal-directory-empty{padding:24px;border:1px dashed #cbdce5;border-radius:12px;background:#fff;color:#536a80}
+.portal-directory-empty strong{color:#173b60}
+.portal-directory-empty p{margin:8px 0 0}
+@media(max-width:600px){.portal-directory-header{padding:20px;gap:13px;margin-bottom:20px}.portal-directory-back{align-self:flex-start}.portal-directory-card{padding:18px}.portal-directory-logo img{max-width:min(100%,160px);max-height:52px}.portal-directory-card-top{gap:8px}.portal-directory-section-head h2{font-size:1rem}}
+@media(max-width:340px){.portal-directory-card-top{flex-wrap:wrap}.portal-directory-status{align-self:flex-start}}

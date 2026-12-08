@@ -53,12 +53,15 @@ final class CentralSchoolLoginTest extends TestCase
         DB::purge('sqlite');
         self::assertSame(':memory:',DB::connection()->getDatabaseName());
         Http::preventStrayRequests();
-        Schema::create('scholen',fn(Blueprint $t)=>[$t->id(),$t->string('schoolnaam')]);
+        Schema::create('scholen',fn(Blueprint $t)=>[$t->id(),$t->string('schoolnaam'),$t->unsignedInteger('instellingsnummer')->default(900001)]);
+        (require database_path('migrations/2026_12_08_080000_create_platform_login_settings.php'))->up();
+        Schema::create('school_portal_audit',fn(Blueprint $t)=>[$t->id(),$t->unsignedBigInteger('school_id'),$t->unsignedBigInteger('actor_id'),$t->string('event'),$t->text('changed_fields'),$t->timestamp('created_at')]);
         DB::table('scholen')->insert([['id'=>1,'schoolnaam'=>'Testschool A'],['id'=>2,'schoolnaam'=>'Testschool B']]);
         Schema::create('school_portal_settings',function(Blueprint $t){
             $t->unsignedBigInteger('school_id')->primary();
             $t->string('school_name');
             $t->string('portal_slug')->nullable()->unique();
+            $t->string('portal_host')->nullable();
             $t->string('smartschool_host');
             $t->string('portal_name')->default('Testportaal B');
             $t->string('campus')->nullable();
@@ -165,8 +168,65 @@ final class CentralSchoolLoginTest extends TestCase
     public function test_root_stays_neutral_without_a_released_default_school(): void
     {
         config(['portal_tenancy.default_school_id'=>99]);
-        $this->get(self::ORIGIN.'/')->assertOk()->assertSee('Kies je school');
+        $this->get(self::ORIGIN.'/')->assertRedirect(self::ORIGIN.'/scholen-kiezen');
         Http::assertNothingSent();
+    }
+
+    public function test_database_default_school_overrides_environment(): void
+    {
+        DB::table('platform_login_settings')->insert(['id'=>1,'default_school_id'=>2,'updated_by'=>11]);
+        $this->get(self::ORIGIN.'/')->assertRedirect(self::ORIGIN.'/s/testschool-b/login')->assertSessionMissing('ss_user');
+        Http::assertNothingSent();
+    }
+
+    public function test_database_choice_for_general_school_page_overrides_environment(): void
+    {
+        DB::table('platform_login_settings')->insert(['id'=>1,'default_school_id'=>0,'updated_by'=>11]);
+        $this->get(self::ORIGIN.'/')->assertRedirect(self::ORIGIN.'/scholen-kiezen');
+        Http::assertNothingSent();
+    }
+
+    public function test_school_directory_uses_public_branding_and_no_automatic_login(): void
+    {
+        $this->get(self::ORIGIN.'/scholen-kiezen')->assertOk()
+            ->assertSee('Beschikbare scholen')->assertSee('Testschool A')->assertSee('Testschool B')
+            ->assertSee('images/logo.jpg')->assertSee('portal-directory-card')
+            ->assertSee('Aanmelden via Smartschool')->assertSessionMissing('ss_user');
+        Http::assertNothingSent();
+    }
+
+    public function test_platform_admin_can_save_default_school_with_audit(): void
+    {
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf'])
+            ->post(self::ORIGIN.'/platform/scholen/standaard',['_token'=>'csrf','default_school_id'=>'2'])
+            ->assertRedirect(self::ORIGIN.'/platform/scholen');
+        $this->assertDatabaseHas('platform_login_settings',['id'=>1,'default_school_id'=>2,'updated_by'=>11]);
+        $this->assertDatabaseHas('school_portal_audit',['school_id'=>1,'actor_id'=>11,'event'=>'default_school_saved']);
+        Http::assertNothingSent();
+    }
+
+    public function test_platform_default_rejects_unreleased_school(): void
+    {
+        $this->app->instance(CentralSchoolDirectory::class,new CentralSchoolDirectory());
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf'])
+            ->postJson(self::ORIGIN.'/platform/scholen/standaard',['_token'=>'csrf','default_school_id'=>2])
+            ->assertUnprocessable();
+        $this->assertDatabaseCount('platform_login_settings',0);
+    }
+
+    public function test_secondary_school_user_cannot_change_platform_default(): void
+    {
+        $this->withSession(['ss_user'=>$this->identity(2),'_token'=>'csrf'])
+            ->post(self::ORIGIN.'/platform/scholen/standaard',['_token'=>'csrf','default_school_id'=>1])
+            ->assertForbidden();
+        $this->assertDatabaseCount('platform_login_settings',0);
+    }
+
+    public function test_platform_default_rejects_missing_csrf(): void
+    {
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf'])
+            ->post(self::ORIGIN.'/platform/scholen/standaard',['default_school_id'=>1])->assertStatus(419);
+        $this->assertDatabaseCount('platform_login_settings',0);
     }
 
     public function test_slug_and_legacy_host_do_not_grant_access(): void
