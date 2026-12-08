@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Services\LibraryAccess;
 use App\Services\SchoolContext;
+use App\Services\CentralSchoolSession as Central;
+use App\Services\SchoolPortalSlug;
 use App\Services\SchoolPortalSettings;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Crypt;
@@ -26,7 +28,9 @@ final class PlatformSchoolsController extends Controller
     {
         $this->authorizePlatform($request,$access);
         $ready=Schema::hasTable('school_portal_settings') && Schema::hasTable('school_portal_audit');
-        $configured=$ready?DB::table('school_portal_settings')->select('school_id','portal_host','smartschool_host')->get()->keyBy('school_id'):collect();
+        $columns=['school_id','portal_host','smartschool_host'];
+        if ($ready && Schema::hasColumn('school_portal_settings','portal_slug')) $columns[]='portal_slug';
+        $configured=$ready?DB::table('school_portal_settings')->select($columns)->get()->keyBy('school_id'):collect();
         $schools=DB::table('scholen')->select('id','schoolnaam','instellingsnummer')->orderBy('schoolnaam')->get();
         $portalLinks=$schools->mapWithKeys(fn($school)=>[
             $school->id=>\App\Services\SchoolPortalLink::forSchool((int)$school->id,$school->schoolnaam,$configured->get($school->id)?->portal_host),
@@ -47,7 +51,8 @@ final class PlatformSchoolsController extends Controller
         $data=$request->validate([
             'school_name'=>'required|string|max:180','institution_number'=>'required|string|regex:/^\d{1,12}$/D',
             'campus'=>'nullable|string|max:120','city'=>'required|string|max:120',
-            'portal_host'=>['required','string','max:253',fn($a,$v,$fail)=>SchoolPortalSettings::validPortalHost($v)?:$fail('Ongeldige portaalhost.')],
+            'portal_host'=>Central::enabled()?['exclude']:['required','string','max:253',fn($a,$v,$fail)=>SchoolPortalSettings::validPortalHost($v)?:$fail('Ongeldige portaalhost.')],
+            'portal_slug'=>Central::enabled()?['required','string','max:80',fn($a,$v,$fail)=>SchoolPortalSlug::available($v)?:$fail('Gebruik een unieke schoolcode (kleine letters, cijfers en koppeltekens).')]:['exclude'],
             'smartschool_host'=>['required','string','max:253',fn($a,$v,$fail)=>SchoolPortalSettings::validSmartschoolHost($v)?:$fail('Ongeldige Smartschool-host.')],
         ]);
         try {
@@ -66,11 +71,13 @@ final class PlatformSchoolsController extends Controller
         $record=DB::table('scholen')->where('id',$school)->first(['id','schoolnaam','instellingsnummer']);
         abort_unless($record,404);
         // Never send stored secrets to the browser.
-        $settings=DB::table('school_portal_settings')->where('school_id',$school)->first([
+        $columns=[
             'portal_host','school_name','campus','city','portal_name','smartschool_host','oauth_client_id','soap_path','smartschool_sender','modules',
             DB::raw('CASE WHEN oauth_client_secret IS NULL THEN 0 ELSE 1 END AS has_oauth_secret'),
             DB::raw('CASE WHEN soap_accesscode IS NULL THEN 0 ELSE 1 END AS has_soap_secret'),
-        ]);
+        ];
+        if (Schema::hasColumn('school_portal_settings','portal_slug')) $columns[]='portal_slug';
+        $settings=DB::table('school_portal_settings')->where('school_id',$school)->first($columns);
         $modules=SchoolPortalSettings::MODULES;
         $selected=$settings?json_decode($settings->modules,true,512,JSON_THROW_ON_ERROR):[];
         $sync=Schema::hasTable('school_sync_settings')?DB::table('school_sync_settings')->where('school_id',$school)->first():null;
@@ -124,12 +131,13 @@ final class PlatformSchoolsController extends Controller
         abort_unless($school>1 && Schema::hasTable('school_portal_settings') && Schema::hasTable('school_portal_audit'),409);
         abort_unless(DB::table('scholen')->where('id',$school)->exists(),404);
         $validator=Validator::make($request->all(),[
-            'portal_host'=>['required','string','max:253',Rule::unique('school_portal_settings','portal_host')->ignore($school,'school_id'),
+            'portal_host'=>Central::enabled()?['exclude']:['required','string','max:253',Rule::unique('school_portal_settings','portal_host')->ignore($school,'school_id'),
                 fn($a,$v,$fail)=>SchoolPortalSettings::validPortalHost($v)?:$fail('Gebruik een geldige hostnaam zonder https:// of pad.')],
+            'portal_slug'=>Central::enabled()?['required','string','max:80',fn($a,$v,$fail)=>SchoolPortalSlug::available($v,$school)?:$fail('Gebruik een unieke schoolcode (kleine letters, cijfers en koppeltekens).')]:['exclude'],
             'school_name'=>'required|string|max:180','campus'=>'nullable|string|max:120','city'=>'required|string|max:120',
             'portal_name'=>'required|string|max:120',
             'smartschool_host'=>['required','string','max:253',fn($a,$v,$fail)=>SchoolPortalSettings::validSmartschoolHost($v)?:$fail('Gebruik de exacte schoolnaam.smartschool.be-hostnaam.')],
-            'oauth_client_id'=>'nullable|string|max:200','oauth_client_secret'=>'nullable|string|max:2000',
+            'oauth_client_id'=>Central::enabled()?'exclude':'nullable|string|max:200','oauth_client_secret'=>Central::enabled()?'exclude':'nullable|string|max:2000',
             'soap_accesscode'=>'nullable|string|max:2000',
             'soap_path'=>['nullable','string','max:200',fn($a,$v,$fail)=>SchoolPortalSettings::validSoapPath($v)?:$fail('Gebruik een Webservices-versie, bv. /Webservices/V3?wsdl.')],
             'teacher_group'=>'nullable|string|max:200','administration_group'=>'nullable|string|max:200|different:teacher_group',
@@ -144,21 +152,27 @@ final class PlatformSchoolsController extends Controller
             if (!Schema::hasTable('school_sync_settings') || empty($data['teacher_group']) || empty($data['administration_group']) || !SchoolPortalSettings::splitIdentifiers($data['student_class_codes']??null) || empty($data['min_teachers']) || empty($data['min_administration']) || empty($data['min_total'])) return back()->withErrors(['teacher_group'=>'Vul beide groepen, de drie minimumaantallen en de gecontroleerde klascodes in.'])->withInput($request->except(['oauth_client_secret','soap_accesscode']));
             foreach (SchoolPortalSettings::splitIdentifiers($data['student_class_codes']) as $code) if(mb_strlen($code)>200 || preg_match('/[\x00-\x1f\x7f]/',$code)) return back()->withErrors(['student_class_codes'=>'Een klascode is ongeldig.'])->withInput($request->except(['oauth_client_secret','soap_accesscode']));
         }
-        $mapped=SchoolContext::resolveHost($data['portal_host'],(string)config('portal_tenancy.hosts_json'));
-        $currentHost=parse_url((string)config('app.url'),PHP_URL_HOST);
-        if (($mapped!==null && $mapped!==$school) || strcasecmp((string)$currentHost,$data['portal_host'])===0) return back()->withErrors(['portal_host'=>'Deze hostnaam behoort tot een andere school.'])->withInput($request->except(['oauth_client_secret','soap_accesscode']));
+        if (!Central::enabled()) {
+            $mapped=SchoolContext::resolveHost($data['portal_host'],(string)config('portal_tenancy.hosts_json'));
+            $currentHost=parse_url((string)config('app.url'),PHP_URL_HOST);
+            if (($mapped!==null && $mapped!==$school) || strcasecmp((string)$currentHost,$data['portal_host'])===0) return back()->withErrors(['portal_host'=>'Deze hostnaam behoort tot een andere school.'])->withInput($request->except(['oauth_client_secret','soap_accesscode']));
+        }
         DB::transaction(function()use($data,$school,$actor){
             // Lock the legacy school row so parallel first-time updates serialize.
             abort_unless(DB::table('scholen')->where('id',$school)->lockForUpdate()->exists(),404);
             $old=DB::table('school_portal_settings')->where('school_id',$school)->lockForUpdate()->first();
-            $values=array_intersect_key($data,array_flip(['portal_host','school_name','campus','city','portal_name','smartschool_host','oauth_client_id','soap_path','smartschool_sender']));
-            $values+=['campus'=>null,'oauth_client_id'=>null,'soap_path'=>null,'smartschool_sender'=>null];
+            $values=array_intersect_key($data,array_flip(['portal_host','portal_slug','school_name','campus','city','portal_name','smartschool_host','oauth_client_id','soap_path','smartschool_sender']));
+            $values+=['campus'=>null,'soap_path'=>null,'smartschool_sender'=>null];
+            if (Central::enabled()) {
+                // In central mode old per-school hosts and OAuth credentials are not edited.
+                if (!SchoolPortalSlug::available($data['portal_slug'],$school)) throw \Illuminate\Validation\ValidationException::withMessages(['portal_slug'=>'Deze schoolcode is reeds in gebruik.']);
+            } else $values+=['oauth_client_id'=>null];
             $values['modules']=json_encode(array_values($data['modules']??[]),JSON_THROW_ON_ERROR);
             $changed=[];
             foreach($values as $key=>$value) if (!$old || $old->$key!==$value) $changed[]=$key;
             // Do not retain credentials when the platform or client ID changes.
             $platformChanged=$old && $old->smartschool_host!==$values['smartschool_host'];
-            $clientChanged=$old && $old->oauth_client_id!==$values['oauth_client_id'];
+            $clientChanged=$old && array_key_exists('oauth_client_id',$values) && $old->oauth_client_id!==$values['oauth_client_id'];
             foreach(['oauth_client_secret','soap_accesscode'] as $field){
                 if (!empty($data[$field])) {$values[$field]=Crypt::encryptString($data[$field]);$changed[]=$field;}
                 elseif ($platformChanged || ($field==='oauth_client_secret' && $clientChanged)) {$values[$field]=null;$changed[]=$field;}

@@ -1155,3 +1155,33 @@ a.portal-page-link:hover,a.portal-page-link:focus-visible{border-color:#81b7c5;b
 /* Platform-wide administration belongs in the account bar, not the school navigation. */
 .portal-platform-link{margin-left:0;white-space:nowrap}
 .portal-platform-link[aria-current="page"]{background:rgba(255,255,255,.17);border-color:#BCDCDD}
+
+/* Single-domain school choice and dedicated school login. */
+.portal-school-picker-title{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.portal-school-menu-heading{margin:0 0 5px;color:#17365d;font-size:.95rem;font-weight:750}
+.portal-school-current,.portal-school-choice-link{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:10px 8px;line-height:1.4;border-bottom:1px solid #edf1f5;border-radius:6px;color:#17365d;font-size:.88rem;text-decoration:none}
+.portal-school-current{background:#e5f3f4}
+.portal-school-current small,.portal-school-choice-link small{color:#627489;font-size:.76rem}
+.portal-school-choice-link:hover{background:#eef4fa}
+.portal-school-menu-all{display:block;color:#126f82;font-size:.82rem;font-weight:700;padding:10px 8px 0;text-decoration:none}
+.portal-central-page{max-width:1020px;width:100%;margin:24px auto 40px;padding:0 18px;box-sizing:border-box;color:#19354e}
+.portal-central-head{margin:0 0 24px}
+.portal-central-head h1,.portal-school-login-card h1{font-size:clamp(1.8rem,3vw,2.6rem);line-height:1.2;color:#12304c;margin:8px 0 12px;overflow-wrap:anywhere}
+.portal-central-head p,.portal-school-login-card p{line-height:1.6;color:#536a80}
+.portal-central-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px;margin:20px 0}
+.portal-central-card{background:white;border:1px solid #d5e2eb;border-radius:15px;box-shadow:0 4px 18px rgba(20,44,68,.05);padding:24px;min-width:0;display:flex;align-items:flex-start;flex-direction:column;gap:14px}
+.portal-central-card.is-current,.portal-central-card.is-preferred{border-color:#82c3c7}
+.portal-central-card-head{display:flex;align-items:center;gap:12px}
+.portal-central-card-head h2{margin:0 0 5px;font-size:1.12rem;line-height:1.4;color:#12304c;overflow-wrap:anywhere}
+.portal-central-card-head p{margin:0;font-size:.84rem;color:#5a7185}
+.portal-central-icon{width:44px;height:44px;display:grid;place-items:center;flex:none;border-radius:12px;background:#e5f3f4;color:#087e86;font-size:1.25rem}
+.portal-central-account,.portal-central-note{background:#eff6f7;border-radius:9px;padding:12px 14px;line-height:1.5;font-size:.86rem;color:#315b67;margin:0}
+.portal-central-link{color:#176e84;text-decoration:none;font-size:.87rem;font-weight:650;display:inline-block}
+.portal-central-link:hover{text-decoration:underline}
+.portal-school-login-page{max-width:660px}
+.portal-school-login-card{margin-top:16px;padding:clamp(20px,4vw,36px)}
+.portal-school-login-card .portal-eyebrow,.portal-school-login-card h1,.portal-school-login-card p{margin:0}
+.portal-school-login-card form{width:100%;margin:0}
+.portal-school-login-card button.portal-login-cta{border:0;cursor:pointer;text-align:left;white-space:normal;width:100%}
+.portal-demo-buttons{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+@media(max-width:700px){.portal-school-picker-title{max-width:125px}.portal-central-page{padding:0 8px}.portal-central-card{padding:18px}}

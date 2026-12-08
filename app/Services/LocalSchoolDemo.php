@@ -67,7 +67,7 @@ final class LocalSchoolDemo
         abort_unless($users->count()===1,403,'Testaccount niet actief.');
         $user=$users->first();
         $identity=[
-            'id'=>(string)$user->id,'principal_type'=>'staff','school_id'=>$school,
+            'id'=>$central?($username==='demo.collega'?'demo-shared-colleague':'demo-'.$school.'-'.$user->id):(string)$user->id,'principal_type'=>'staff','school_id'=>$school,
             'voornaam'=>$user->voornaam,'naam'=>$user->name,
             'gebruikersnaam'=>$user->smartschool_gebruikersnaam,
             'platform'=>$school===1?'lvs-demo-a.smartschool.be':'lvs-demo-b.smartschool.be',

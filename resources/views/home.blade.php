@@ -21,7 +21,10 @@
                 <p class="portal-eyebrow">{{ mb_strtoupper($schoolBrand['campus']?:$schoolBrand['school_name']) }}</p>
                 <h1 id="login-title">{{ $schoolBrand['name'] }}</h1>
                 <p class="portal-login-lead">Eén centrale plek voor leerlingenbegeleiding, aanvragen en schooladministratie.</p>
-                @if(\App\Services\LocalSchoolDemo::enabled())
+                @if(\App\Services\CentralSchoolSession::enabled())
+                    <a class="portal-login-cta" href="{{ route('central.schools.index') }}">Kies je school <span aria-hidden="true">→</span></a>
+                    <p class="portal-login-help">Meld je aan met je eigen Smartschool-account. Heb je toegang tot meerdere scholen, dan kun je die na aanmelding kiezen.</p>
+                @elseif(\App\Services\LocalSchoolDemo::enabled())
                     <a class="portal-login-cta" href="{{ url('/fake-login') }}">Aanmelden als testcollega <span aria-hidden="true">→</span></a>
                     <p class="portal-login-help">Lokale testomgeving met fictieve accounts. <a href="{{ url('/fake-login?as=ict') }}">Testen als ICT-coördinator</a></p>
                 @else
@@ -43,7 +46,7 @@
                 <div class="portal-art-label">Samen werken aan sterke schoolorganisatie.</div>
             </aside>
         </main>
-        <footer class="portal-public-footer">{{ $schoolBrand['school_name'] }} · {{ $schoolBrand['campus'] }}</footer>
+        <footer class="portal-public-footer">{{ $schoolBrand['school_name'] }}@if($schoolBrand['campus']) · {{ $schoolBrand['campus'] }}@endif</footer>
     @else
         <main class="portal-dashboard" aria-labelledby="dashboard-title">
             <div class="portal-dashboard-intro">

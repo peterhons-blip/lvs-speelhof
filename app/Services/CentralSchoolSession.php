@@ -133,8 +133,9 @@ final class CentralSchoolSession
         $verified=$identity['central_verified_at']??null;
         if (!is_int($school) || !is_int($verified) || $verified>time() || $verified<time()-self::MAX_AGE) return false;
         $record=self::school($school);
-        return $record && self::platformHost($identity['platform']??null)===$record->host
+        return $record && is_string($identity['platform']??null) && self::platformHost($identity['platform'])===$record->host
             && is_string($identity['gebruikersnaam']??null) && trim($identity['gebruikersnaam'])!==''
+            && is_scalar($identity['id']??null) && trim((string)$identity['id'])!==''
             && in_array($identity['principal_type']??null,['staff','leerling','coaccount'],true);
     }
 
@@ -157,7 +158,7 @@ final class CentralSchoolSession
     public static function account(Request $request,int $school): ?array
     {
         $identity=$request->session()->get(self::ACCOUNTS.'.'.$school);
-        return is_array($identity)?self::verifiedStaff($identity):null;
+        return is_array($identity) && ($identity['school_id']??null)===$school?self::verifiedStaff($identity):null;
     }
 
     public static function choices(Request $request): Collection
@@ -222,6 +223,10 @@ final class CentralSchoolSession
             $identity=self::verifiedStaff($identity);
             abort_unless($identity,403);
             $accounts=self::bank($request);
+            // Do not remember a previous person's accounts on a shared browser.
+            // Retain separately authenticated identities only when their verified
+            // Smartschool identifier agrees. If it differs, require a new login.
+            $accounts=array_filter($accounts,fn($account)=>(string)$account['id']===(string)$identity['id']);
             $accounts[$school]=$identity;
         } else {
             // Parent/student sessions never carry other users' remembered staff accounts.

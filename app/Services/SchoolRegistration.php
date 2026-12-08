@@ -75,26 +75,37 @@ final class SchoolRegistration
         foreach ($tables as $table) if (strcasecmp((string)$engines->get($table),'InnoDB')!==0) throw ValidationException::withMessages(['school_name'=>'Tabel '.$table.' ontbreekt of ondersteunt geen gecontroleerde InnoDB-transactie.']);
         $columns=DB::select('SELECT COLUMN_NAME AS column_name,COLUMN_KEY AS column_key,EXTRA AS extra,IS_NULLABLE AS nullable,COLUMN_DEFAULT AS default_value,CHARACTER_MAXIMUM_LENGTH AS max_length,DATA_TYPE AS data_type,COLUMN_TYPE AS column_type FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? ORDER BY ORDINAL_POSITION',['scholen']);
         $values=self::legacyValues($columns,$data['school_name'],$data['institution_number'],$data['smartschool_host']);
-        $host=$data['portal_host'];
-        if (!SchoolPortalSettings::validPortalHost($host) || !SchoolPortalSettings::validSmartschoolHost($data['smartschool_host'])
+        $central=CentralSchoolSession::enabled();
+        $host=$central?null:($data['portal_host']??'');
+        $slug=$central?($data['portal_slug']??''):null;
+        if (!SchoolPortalSettings::validSmartschoolHost($data['smartschool_host'])) {
+            throw ValidationException::withMessages(['smartschool_host'=>'Gebruik een geldige Smartschool-host.']);
+        }
+        if ($central) {
+            if (!is_string($slug) || !SchoolPortalSlug::available($slug)) throw ValidationException::withMessages(['portal_slug'=>'Gebruik een unieke schoolcode met kleine letters, cijfers en koppeltekens.']);
+        } elseif (!SchoolPortalSettings::validPortalHost($host)
             || SchoolContext::resolveHost($host,(string)config('portal_tenancy.hosts_json'))!==null
             || strcasecmp((string)parse_url((string)config('app.url'),PHP_URL_HOST),$host)===0) {
-            throw ValidationException::withMessages(['portal_host'=>'Gebruik een geldige, nog niet toegewezen portaalhost en Smartschool-host.']);
+            throw ValidationException::withMessages(['portal_host'=>'Gebruik een geldige, nog niet toegewezen portaalhost.']);
         }
-        return DB::transaction(function()use($data,$actor,$values,$host){
+        return DB::transaction(function()use($data,$actor,$values,$host,$slug,$central){
             // All registrations take the same existing lock; concurrent host writes
             // are also protected by the unique portal_host index.
             if (!DB::table('scholen')->where('id',1)->lockForUpdate()->first()) throw ValidationException::withMessages(['school_name'=>'De bestaande school 1 ontbreekt.']);
             if (DB::table('scholen')->where('schoolnaam',$data['school_name'])->where('instellingsnummer',$data['institution_number'])->exists()) throw ValidationException::withMessages(['school_name'=>'Deze schoolidentiteit bestaat al.']);
-            if (DB::table('school_portal_settings')->where('portal_host',$host)->exists()) throw ValidationException::withMessages(['portal_host'=>'Deze portaalhost is reeds in gebruik.']);
+            if ($central) {
+                if (!SchoolPortalSlug::available($slug)) throw ValidationException::withMessages(['portal_slug'=>'Deze schoolcode is reeds in gebruik.']);
+            } elseif (DB::table('school_portal_settings')->where('portal_host',$host)->exists()) throw ValidationException::withMessages(['portal_host'=>'Deze portaalhost is reeds in gebruik.']);
             $school=(int)DB::table('scholen')->insertGetId($values);
             if ($school<=1) throw new \LogicException('Een nieuwe school moet een afzonderlijk school-ID krijgen.');
-            DB::table('school_portal_settings')->insert([
+            $settings=[
                 'school_id'=>$school,'school_name'=>$data['school_name'],'campus'=>$data['campus']??null,
                 'city'=>$data['city'],'portal_name'=>'Schoolportaal','portal_host'=>$host,'smartschool_host'=>$data['smartschool_host'],
                 'modules'=>'[]','external_messages_enabled'=>false,'updated_by'=>$actor,'created_at'=>now(),'updated_at'=>now(),
-            ]);
-            DB::table('school_portal_audit')->insert(['school_id'=>$school,'actor_id'=>$actor,'event'=>'school_registered_blocked','changed_fields'=>'["school_identity","portal_host"]','created_at'=>now()]);
+            ];
+            if ($central) $settings['portal_slug']=$slug;
+            DB::table('school_portal_settings')->insert($settings);
+            DB::table('school_portal_audit')->insert(['school_id'=>$school,'actor_id'=>$actor,'event'=>'school_registered_blocked','changed_fields'=>json_encode(['school_identity',$central?'portal_slug':'portal_host'],JSON_THROW_ON_ERROR),'created_at'=>now()]);
             return $school;
         },3);
     }

@@ -14,7 +14,7 @@
     @if($schoolBrand['favicon_url'])<link rel="icon" type="{{ $schoolBrand['favicon_type'] }}" href="{{ $schoolBrand['favicon_url'] }}">@endif
     @if($schoolBrand['mark_url'])<link rel="apple-touch-icon" href="{{ $schoolBrand['mark_url'] }}">@endif
     <link rel="stylesheet" href="{{ asset('css/lvs.css') }}">
-    <link rel="stylesheet" href="{{ asset('css/portal.css') }}?v=57">
+    <link rel="stylesheet" href="{{ asset('css/portal.css') }}?v=58">
     <link rel="stylesheet" href="{{ asset('css/lvs-modern.css') }}?v=6">
     @stack('styles')
 </head>
@@ -37,6 +37,9 @@
                     <strong>{{ trim(($ss_user['voornaam'] ?? '') . ' ' . ($ss_user['naam'] ?? '')) }}</strong>
                     <small>{{ $ss_user['groupname'] ?? 'Personeelslid' }}</small>
                 </span>
+                @if(\App\Services\CentralSchoolSession::enabled() && !$isExternal && !session('portal_preview'))
+                    @include('partials.school-switcher')
+                @endif
                 @if(!session('portal_preview') && app(\App\Services\LibraryAccess::class)->role(request()) === 'ict_coordinator')
                     @include('partials.portal-preview-picker')
                 @endif
