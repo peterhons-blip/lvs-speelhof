@@ -29,7 +29,7 @@ final class PlatformSchoolsController extends Controller
     {
         $this->authorizePlatform($request,$access);
         $ready=Schema::hasTable('school_portal_settings') && Schema::hasTable('school_portal_audit');
-        $columns=['school_id','portal_host','smartschool_host'];
+        $columns=['school_id','portal_host','smartschool_host','school_name','campus'];
         if ($ready && Schema::hasColumn('school_portal_settings','portal_slug')) $columns[]='portal_slug';
         $configured=$ready?DB::table('school_portal_settings')->select($columns)->get()->keyBy('school_id'):collect();
         $schools=DB::table('scholen')->select('id','schoolnaam','instellingsnummer')->orderBy('schoolnaam')->get();
@@ -90,9 +90,20 @@ final class PlatformSchoolsController extends Controller
     public function edit(Request $request,LibraryAccess $access,int $school)
     {
         $this->authorizePlatform($request,$access);
-        abort_unless($school>1 && Schema::hasTable('school_portal_settings') && Schema::hasTable('school_portal_audit'),409);
+        abort_unless(($school>1 || ($school===1 && Central::enabled())) && Schema::hasTable('school_portal_settings') && Schema::hasTable('school_portal_audit'),409);
         $record=DB::table('scholen')->where('id',$school)->first(['id','schoolnaam','instellingsnummer']);
         abort_unless($record,404);
+        if ($school===1) {
+            $released=Central::school(1);
+            abort_unless($released,409);
+            $brand=app(SchoolPortalSettings::class)->loginBranding(1);
+            $sync=app(SchoolPortalSettings::class)->sync();
+            $tasks=\App\Services\SchoolTaskPlan::forSchool(1);
+            $link=\App\Services\SchoolPortalLink::forSchool(1,$record->schoolnaam,null);
+            $oauthReady=Central::oauthReady() && !\App\Services\LocalSchoolDemo::enabled();
+            $soapReady=filled(config('services.smartschool.wsdl')) && filled(config('services.smartschool.accesscode')) && !\App\Services\LocalSchoolDemo::enabled();
+            return response()->view('platform.primary-school-edit',compact('record','brand','released','sync','tasks','link','oauthReady','soapReady'))->header('Cache-Control','private, no-store');
+        }
         // Never send stored secrets to the browser.
         $columns=[
             'portal_host','school_name','campus','city','portal_name','smartschool_host','oauth_client_id','soap_path','smartschool_sender','modules',
@@ -134,14 +145,16 @@ final class PlatformSchoolsController extends Controller
     public function logo(Request $request,LibraryAccess $access,int $school)
     {
         $this->authorizePlatform($request,$access);
-        abort_unless($school>1 && DB::table('scholen')->where('id',$school)->exists(),404);
+        abort_unless(($school>1 || ($school===1 && Central::enabled() && Central::school(1))) && DB::table('scholen')->where('id',$school)->exists(),404);
         return \App\Services\SchoolBrand::response($school);
     }
 
     public function uploadLogo(Request $request,LibraryAccess $access,int $school)
     {
         $actor=$this->authorizePlatform($request,$access);
-        abort_unless($school>1 && Schema::hasTable('school_portal_audit') && DB::table('school_portal_settings')->where('school_id',$school)->exists(),409);
+        abort_unless(Schema::hasTable('school_portal_audit') && Schema::hasTable('school_portal_settings')
+            && (($school===1 && Central::enabled() && Central::school(1))
+                || ($school>1 && DB::table('school_portal_settings')->where('school_id',$school)->exists())),409);
         $request->validate(['logo'=>'required|file|mimes:png|max:2048|dimensions:max_width=2000,max_height=2000']);
         \App\Services\SchoolBrand::save($school,$request->file('logo'));
         DB::table('school_portal_audit')->insert(['school_id'=>$school,'actor_id'=>$actor,'event'=>'branding_logo_saved','changed_fields'=>'["logo"]','created_at'=>now()]);
@@ -151,8 +164,9 @@ final class PlatformSchoolsController extends Controller
     public function update(Request $request,LibraryAccess $access,int $school)
     {
         $actor=$this->authorizePlatform($request,$access);
-        abort_unless($school>1 && Schema::hasTable('school_portal_settings') && Schema::hasTable('school_portal_audit'),409);
+        abort_unless(($school>1 || ($school===1 && Central::enabled())) && Schema::hasTable('school_portal_settings') && Schema::hasTable('school_portal_audit'),409);
         abort_unless(DB::table('scholen')->where('id',$school)->exists(),404);
+        if ($school===1) return $this->updatePrimaryIdentity($request,$actor);
         $validator=Validator::make($request->all(),[
             'portal_host'=>Central::enabled()?['exclude']:['required','string','max:253',Rule::unique('school_portal_settings','portal_host')->ignore($school,'school_id'),
                 fn($a,$v,$fail)=>SchoolPortalSettings::validPortalHost($v)?:$fail('Gebruik een geldige hostnaam zonder https:// of pad.')],
@@ -222,4 +236,39 @@ final class PlatformSchoolsController extends Controller
         },3);
         return redirect()->route('platform.schools.edit',$school)->with('success','Schoolinstellingen opgeslagen. Externe koppelingen en automatische taken blijven geblokkeerd.');
     }
+    private function updatePrimaryIdentity(Request $request,int $actor)
+    {
+        $school=Central::school(1);
+        abort_unless($school,409);
+        // Never accept credentials, module flags, school IDs, release state or sync values on this endpoint.
+        $input=$request->only(['school_name','campus','city','portal_name']);
+        $validator=Validator::make($input,[
+            'school_name'=>'required|string|max:180','campus'=>'nullable|string|max:120',
+            'city'=>'required|string|max:120','portal_name'=>'required|string|max:120',
+        ]);
+        if ($validator->fails()) return back()->withErrors($validator)->withInput($input);
+        $values=$validator->validated()+['campus'=>null];
+        DB::transaction(function()use($values,$school,$actor){
+            abort_unless(DB::table('scholen')->where('id',1)->lockForUpdate()->first(['id']),404);
+            $old=DB::table('school_portal_settings')->where('school_id',1)->lockForUpdate()->first(['school_id','school_name','campus','city','portal_name']);
+            $changed=[];
+            foreach ($values as $key=>$value) if (!$old || $old->$key!==$value) $changed[]=$key;
+            $values+=['updated_by'=>$actor,'updated_at'=>now()];
+            if ($old) {
+                DB::table('school_portal_settings')->where('school_id',1)->update($values);
+            } else {
+                DB::table('school_portal_settings')->insert($values+[
+                    'school_id'=>1,'portal_host'=>null,'portal_slug'=>null,
+                    'smartschool_host'=>$school->host,'modules'=>json_encode(array_keys(SchoolPortalSettings::MODULES),JSON_THROW_ON_ERROR),
+                    'created_at'=>now(),
+                ]);
+            }
+            DB::table('school_portal_audit')->insert([
+                'school_id'=>1,'actor_id'=>$actor,'event'=>'branding_saved',
+                'changed_fields'=>json_encode($changed,JSON_THROW_ON_ERROR),'created_at'=>now(),
+            ]);
+        },3);
+        return redirect()->route('platform.schools.edit',1)->with('success','Schoolidentiteit en vormgeving opgeslagen. De technische koppelingen zijn ongewijzigd.');
+    }
+
 }

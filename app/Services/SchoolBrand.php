@@ -10,13 +10,13 @@ final class SchoolBrand
 {
     private static function path(int $school): string
     {
-        if ($school<2) throw new \LogicException('Legacy school branding is managed separately.');
+        if ($school<1) throw new \LogicException('Ongeldig school-ID.');
         return storage_path('app/private/school-brand/'.$school.'/logo.png');
     }
 
     public static function hasLogo(int $school): bool
     {
-        return $school>1 && is_file(self::path($school)) && !is_link(self::path($school));
+        return $school>0 && is_file(self::path($school)) && !is_link(self::path($school));
     }
 
     public static function save(int $school,UploadedFile $file): void

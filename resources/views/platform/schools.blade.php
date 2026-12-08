@@ -1,7 +1,7 @@
 @extends('layouts.app')
 @section('title','Platformbeheer · Scholen')
 @push('styles')
-<link rel="stylesheet" href="{{ asset('css/platform.css') }}?v=2">
+<link rel="stylesheet" href="{{ asset('css/platform.css') }}?v=3">
 @endpush
 @section('breadcrumbs')
 @include('partials.breadcrumbs',['items'=>[['label'=>'Platformbeheer'],['label'=>'Scholen']]])
@@ -66,7 +66,9 @@
             <article class="platform-school-row">
                 <div class="platform-school-name">
                     <span class="platform-school-icon" aria-hidden="true">▦</span>
-                    <div><strong>{{ $school->schoolnaam }}</strong><span class="platform-muted">School-ID {{ $school->id }} · {{ $school->instellingsnummer }}</span></div>
+                    <div><strong>{{ $configured->get($school->id)?->school_name??$school->schoolnaam }}</strong>
+                    @if($configured->get($school->id)?->campus)<div class="platform-muted">{{ $configured->get($school->id)->campus }}</div>@endif
+                    <span class="platform-muted">School-ID {{ $school->id }} · {{ $school->instellingsnummer }}</span></div>
                 </div>
                 <div class="platform-school-host">
                     <span class="platform-status {{ $link?'':'is-pending' }}">{{ $link?($demo?'Lokale testomgeving':'Beschikbaar'):($configured->has($school->id)?'Voorbereiding · geblokkeerd':'Nog niet beschikbaar') }}</span>
@@ -75,7 +77,7 @@
                 </div>
                 <div class="platform-row-actions">
                     @if($link)<a class="library-button library-button-secondary" href="{{ $link }}" @unless($central) target="_blank" rel="noopener noreferrer" @endunless>Portaal openen</a>@endif
-                    @if($ready && (int)$school->id>1)<a class="library-button library-button-primary" href="{{ route('platform.schools.edit',$school->id) }}">Instellingen</a>@elseif((int)$school->id===1)<span class="platform-muted">Bestaande configuratie</span>@endif
+                    @if($ready && ((int)$school->id>1 || ($central && $link)))<a class="library-button library-button-primary" href="{{ route('platform.schools.edit',$school->id) }}">Instellingen</a>@endif
                 </div>
             </article>
         @empty

@@ -82,3 +82,14 @@
 .platform-page .platform-default-preview a{margin-left:auto}
 .platform-page .platform-default-tag{font-size:.77rem;font-weight:700;color:#087e86}
 @media(max-width:620px){.platform-page .platform-default-login{padding:18px 16px}.platform-page .platform-default-form{grid-template-columns:1fr}.platform-page .platform-default-form button{margin:0;justify-self:start}.platform-page .platform-default-preview a{margin-left:0}}
+
+/* Read-only technical details are deliberately separated from editable presentation. */
+.platform-page .platform-readonly-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 16px}
+.platform-page .platform-readonly-grid>div{background:#f6f9fb;border:1px solid #e0e9ef;border-radius:9px;padding:12px 14px;min-width:0}
+.platform-page .platform-readonly-grid dt{font-size:.77rem;line-height:1.4;color:#60768a;margin:0 0 4px}
+.platform-page .platform-readonly-grid dd{font-size:.88rem;font-weight:650;line-height:1.5;color:#173b60;margin:0;overflow-wrap:anywhere}
+.platform-page .platform-link-box{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:#f6f9fb;border:1px solid #e0e9ef;border-radius:10px;padding:12px 14px}
+.platform-page .platform-link-box code{min-width:0;flex:1 1 270px;font-size:.81rem;overflow-wrap:anywhere;white-space:normal}
+.platform-page .platform-management-links .platform-choice{justify-content:space-between;text-decoration:none;color:#087e86}
+.platform-page .platform-management-links .platform-choice:hover{border-color:#a9cfd2;background:#f0f8f8}
+@media(max-width:620px){.platform-page .platform-readonly-grid{grid-template-columns:1fr}}

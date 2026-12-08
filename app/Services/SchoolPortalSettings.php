@@ -75,11 +75,21 @@ final class SchoolPortalSettings
 
     private function primaryBranding(): array
     {
+        // School 1 retains the existing OAuth, SOAP, task and permission configuration.
+        // Only presentation fields may override the legacy environment values.
+        $stored=CentralSchoolSession::enabled() && Schema::hasTable('school_portal_settings')
+            ?DB::table('school_portal_settings')->where('school_id',1)->first(['portal_name','school_name','campus','city'])
+            :null;
+        $customLogo=CentralSchoolSession::enabled() && SchoolBrand::hasLogo(1);
+        $logo=$customLogo?route('central.school.logo',SchoolPortalSlug::forSchool(1)):asset(config('portal_tenancy.logo'));
         return [
-            'name'=>config('portal_tenancy.name'),'school_name'=>config('portal_tenancy.school_name'),
-            'campus'=>config('portal_tenancy.campus'),'city'=>config('portal_tenancy.city'),
-            'logo'=>config('portal_tenancy.logo'),
-            'logo_url'=>asset(config('portal_tenancy.logo')),'mark_url'=>asset('images/atheneum-portaal-icon.png'),'favicon_url'=>asset('atheneum-portaal-favicon.svg').'?v=1','favicon_type'=>'image/svg+xml',
+            'name'=>$stored?->portal_name??config('portal_tenancy.name'),
+            'school_name'=>$stored?->school_name??config('portal_tenancy.school_name'),
+            'campus'=>$stored?$stored->campus:config('portal_tenancy.campus'),
+            'city'=>$stored?->city??config('portal_tenancy.city'),
+            'logo'=>$customLogo?null:config('portal_tenancy.logo'),
+            'logo_url'=>$logo,'mark_url'=>asset('images/atheneum-portaal-icon.png'),
+            'favicon_url'=>asset('atheneum-portaal-favicon.svg').'?v=1','favicon_type'=>'image/svg+xml',
         ];
     }
 

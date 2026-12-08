@@ -50,7 +50,7 @@ final class CentralSchoolController extends Controller
     {
         abort_unless(Central::enabled(),404);
         $school=Central::bySlug($slug);
-        abort_unless($school && $school->id>1,404);
+        abort_unless($school,404);
         return \App\Services\SchoolBrand::response($school->id);
     }
 

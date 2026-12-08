@@ -67,6 +67,8 @@ final class CentralSchoolLoginTest extends TestCase
             $t->string('campus')->nullable();
             $t->string('city')->nullable();
             $t->text('modules');
+            $t->unsignedBigInteger('updated_by')->nullable();
+            $t->timestamps();
         });
         DB::table('school_portal_settings')->insert(['school_id'=>2,'school_name'=>'Testschool B',
             'portal_slug'=>'testschool-b','smartschool_host'=>'test-b.smartschool.be','modules'=>'["lvs","bibliotheek"]']);
@@ -227,6 +229,47 @@ final class CentralSchoolLoginTest extends TestCase
         $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf'])
             ->post(self::ORIGIN.'/platform/scholen/standaard',['default_school_id'=>1])->assertStatus(419);
         $this->assertDatabaseCount('platform_login_settings',0);
+    }
+
+    public function test_primary_school_settings_render_for_platform_admin(): void
+    {
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf'])
+            ->get(self::ORIGIN.'/platform/scholen/1/instellen')->assertOk()
+            ->assertSee('Schoolidentiteit')->assertSee('Schoollogo')->assertSee('Testportaal A')
+            ->assertSee('test-a.smartschool.be')->assertSee('Schoolinstellingen bewaren')
+            ->assertDontSee('synthetic-secret');
+        Http::assertNothingSent();
+    }
+
+    public function test_primary_school_save_changes_branding_without_changing_integration_or_access(): void
+    {
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf'])
+            ->post(self::ORIGIN.'/platform/scholen/1/instellen',[
+                '_token'=>'csrf','school_name'=>'Nieuwe testschool','portal_name'=>'Nieuw portaal',
+                'campus'=>'Nieuwe campus','city'=>'Teststad','smartschool_host'=>'wrong.smartschool.be',
+                'portal_slug'=>'wrong-slug','modules'=>[],'school_id'=>2,
+            ])->assertRedirect(self::ORIGIN.'/platform/scholen/1/instellen');
+        $this->assertDatabaseHas('school_portal_settings',['school_id'=>1,'school_name'=>'Nieuwe testschool',
+            'portal_name'=>'Nieuw portaal','campus'=>'Nieuwe campus','city'=>'Teststad',
+            'smartschool_host'=>'test-a.smartschool.be','portal_slug'=>null,'updated_by'=>11]);
+        $this->assertDatabaseHas('school_portal_settings',['school_id'=>2,'school_name'=>'Testschool B']);
+        $this->assertDatabaseHas('school_portal_audit',['school_id'=>1,'event'=>'branding_saved','actor_id'=>11]);
+        $this->assertDatabaseHas('scholen',['id'=>1,'schoolnaam'=>'Testschool A']);
+        $brand=app(\App\Services\SchoolPortalSettings::class)->loginBranding(1);
+        self::assertSame('Nieuw portaal',$brand['name']);
+        self::assertSame('Nieuwe campus',$brand['campus']);
+        self::assertSame('Nieuwe testschool',(new CentralSchoolDirectory())->available()->get(1)->name);
+        self::assertSame('testschool-a',(new CentralSchoolDirectory())->available()->get(1)->slug);
+        self::assertTrue(Central::oauthReady());
+        Http::assertNothingSent();
+    }
+
+    public function test_other_school_cannot_edit_primary_settings(): void
+    {
+        $this->withSession(['ss_user'=>$this->identity(2),'_token'=>'csrf'])
+            ->get(self::ORIGIN.'/platform/scholen/1/instellen')->assertForbidden();
+        $this->post(self::ORIGIN.'/platform/scholen/1/instellen',['_token'=>'csrf','school_name'=>'Wrong'])->assertForbidden();
+        $this->assertDatabaseMissing('school_portal_settings',['school_id'=>1]);
     }
 
     public function test_slug_and_legacy_host_do_not_grant_access(): void
