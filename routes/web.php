@@ -355,7 +355,8 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
 
 // Development-only helper: never allow a forged Smartschool identity on production.
 Route::get('/fake-login', function (\Illuminate\Http\Request $request) {
-    abort_unless(app()->environment('local') && in_array($request->ip(), ['127.0.0.1', '::1'], true), 404);
+    if (\App\Services\LocalSchoolDemo::enabled()) return \App\Services\LocalSchoolDemo::login($request);
+    abort_unless(!config('portal_tenancy.enabled') && app()->environment('local') && in_array($request->ip(), ['127.0.0.1', '::1'], true), 404);
 
     $request->session()->put('ss_user', [
         'id'                => '143',

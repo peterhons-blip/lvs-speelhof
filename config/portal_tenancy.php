@@ -2,6 +2,7 @@
 
 return [
     'enabled' => env('PORTAL_TENANCY_ENABLED', false),
+    'local_demo' => env('PORTAL_LOCAL_DEMO', false),
     'legacy_library_school_verified' => env('PORTAL_LEGACY_LIBRARY_SCHOOL_VERIFIED',false),
     'legacy_lvs_school_verified' => env('PORTAL_LEGACY_LVS_SCHOOL_VERIFIED',false),
     // Server-maintained JSON object mapping exact hostnames to school IDs.

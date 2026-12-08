@@ -62,12 +62,13 @@ final class SchoolContext
     /** Explicit code-level release list; configuration alone cannot add schools. */
     public static function releasedSchools(): array
     {
-        return [1];
+        // Demo browser access is handled separately; no school is released for jobs.
+        return LocalSchoolDemo::enabled()?[]:[1];
     }
 
     public static function mayViewPlatformOperations(int $staffId): bool
     {
-        if (self::id()!==1 || $staffId<1) return false;
+        if (LocalSchoolDemo::enabled() || self::id()!==1 || $staffId<1) return false;
         return !config('portal_tenancy.enabled') || self::mayManagePlatform($staffId);
     }
 

@@ -67,6 +67,7 @@ final class SchoolPortalSettings
 
     public function oauth(): array
     {
+        if (LocalSchoolDemo::enabled()) throw new RuntimeException('Smartschool is uitgeschakeld in de lokale testomgeving.');
         if (SchoolContext::id()===1) return [
             'client_id'=>config('services.smartschool.client_id'),
             'client_secret'=>config('services.smartschool.client_secret'),
@@ -82,6 +83,7 @@ final class SchoolPortalSettings
 
     public function soap(): array
     {
+        if (LocalSchoolDemo::enabled()) throw new RuntimeException('Smartschool is uitgeschakeld in de lokale testomgeving.');
         if (SchoolContext::id()===1) return [
             'wsdl'=>config('services.smartschool.wsdl'),'accesscode'=>config('services.smartschool.accesscode'),
             'sender'=>config('services.smartschool.sender'),
@@ -106,6 +108,7 @@ final class SchoolPortalSettings
     /** Read the legacy school-1 endpoint from its school record for existing sync jobs. */
     public function syncSoap(object $school): array
     {
+        if (LocalSchoolDemo::enabled()) throw new RuntimeException('Smartschool is uitgeschakeld in de lokale testomgeving.');
         if ((int)$school->id!==SchoolContext::id()) throw new RuntimeException('Schoolcontext komt niet overeen.');
         if (SchoolContext::id()!==1) return $this->soap();
         $wsdl=trim((string)$school->smartschool_wsdl);
@@ -155,6 +158,7 @@ final class SchoolPortalSettings
 
     public function externalMessagesAllowed(): bool
     {
+        if (LocalSchoolDemo::enabled()) return false;
         if (SchoolContext::id()===1) return true; // Existing module-specific switches continue to apply.
         // Secondary-school sending remains blocked during the isolation audit.
         return false;
