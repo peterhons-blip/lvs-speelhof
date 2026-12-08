@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\LibraryAccess;
 use App\Services\SchoolContext;
+use App\Services\StaffRolePolicy;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -17,9 +18,9 @@ class PortalPermissionsController extends Controller
         $name = LibraryAccess::ROLES[$role] ?? null;
         abort_unless($name, 422);
 
-        $id = DB::table('groups')->where('groupname', $name)->value('id');
-        abort_unless($id, 422, "Schoolgroep {$name} bestaat niet. Voer de groepsmigratie uit.");
-        return (int) $id;
+        $ids = DB::table('groups')->where('groupname', $name)->limit(2)->pluck('id');
+        abort_unless($ids->count()===1, 422, "Schoolgroep {$name} is niet eenduidig ingesteld.");
+        return (int) $ids->first();
     }
 
     public function index(Request $request, LibraryAccess $access): View
@@ -103,6 +104,16 @@ class PortalPermissionsController extends Controller
         return redirect()->route('beheer.permissions.individual',['user_id'=>$user])->with('success','Individuele rechten opgeslagen.');
     }
 
+    private function canChangeRoles(Request $request,LibraryAccess $access): bool
+    {
+        return StaffRolePolicy::mayChangeRoles($access->role($request),$request->session()->has('portal_preview'));
+    }
+
+    private function requireLoginManagement(Request $request,LibraryAccess $access,bool $targetIsIct): void
+    {
+        abort_unless(StaffRolePolicy::mayChangeLogin($access->role($request),$request->session()->has('portal_preview'),$targetIsIct),403,'Deze aanmeldtoegang mag je niet wijzigen.');
+    }
+
     public function users(Request $request, LibraryAccess $access): View
     {
         $access->requirePermission($request, 'beheer.staff.manage');
@@ -145,11 +156,13 @@ class PortalPermissionsController extends Controller
             ->orderBy('users.name')->orderBy('users.voornaam')->orderBy('users.id')
             ->paginate(40)->withQueryString();
         $roles = LibraryAccess::LABELS;
+        $canChangeRoles=$this->canChangeRoles($request,$access);
+        $canChangeLogins=StaffRolePolicy::mayChangeLogin($access->role($request),$request->session()->has('portal_preview'),false);
         $groups = DB::table('groups')->pluck('id', 'groupname');
         $functionsInstalled=\App\Services\StaffFunctions::installed();
         $staffFunctions=\App\Services\StaffFunctions::map(SchoolContext::id());
         $functionLabels=\App\Services\StaffFunctions::LABELS;
-        return view('beheer.users', compact('users', 'roles', 'groups','functionsInstalled','staffFunctions','functionLabels'));
+        return view('beheer.users', compact('users', 'roles', 'groups','functionsInstalled','staffFunctions','functionLabels','canChangeRoles','canChangeLogins'));
     }
 
     public function searchUsers(Request $request, LibraryAccess $access): \Illuminate\Http\JsonResponse
@@ -181,6 +194,7 @@ class PortalPermissionsController extends Controller
     public function storeUser(Request $request, LibraryAccess $access): RedirectResponse
     {
         $access->requirePermission($request, 'beheer.staff.manage');
+        abort_unless($this->canChangeRoles($request,$access),403,'Alleen ICT mag schoolrollen toekennen.');
         $data = $request->validate([
             'smartschool_username' => ['required', 'string', 'max:120'],
             'role' => ['required', Rule::in(array_keys(LibraryAccess::ROLES))],
@@ -199,6 +213,7 @@ class PortalPermissionsController extends Controller
     public function updateUser(Request $request, LibraryAccess $access, int $staff): RedirectResponse
     {
         $access->requirePermission($request, 'beheer.staff.manage');
+        abort_unless($this->canChangeRoles($request,$access),403,'Alleen ICT mag schoolrollen toekennen.');
         $data = $request->validate([
             'role' => ['required', Rule::in(array_keys(LibraryAccess::ROLES))],
         ]);
@@ -214,6 +229,7 @@ class PortalPermissionsController extends Controller
         return DB::transaction(function () use ($request, $access, $staff, $allowed) {
             $user = DB::table('users')->where('schoolid',SchoolContext::id())->where('id', $staff)->lockForUpdate()->first();
             abort_unless($user, 404);
+            $this->requireLoginManagement($request,$access,(int)$user->groupId===$this->groupId('ict_coordinator'));
 
             $self = mb_strtolower((string) $user->smartschool_gebruikersnaam) === $access->username($request);
             if ($self && $allowed === 0) {
@@ -253,6 +269,8 @@ class PortalPermissionsController extends Controller
 
         $ids = array_map('intval', $data['ids']);
         $action = $data['action'];
+        if ($action==='role') abort_unless($this->canChangeRoles($request,$access),403,'Alleen ICT mag schoolrollen toekennen.');
+        else $this->requireLoginManagement($request,$access,false);
         DB::transaction(function () use ($request, $access, $ids, $action, $data) {
             $staff = DB::table('users')->where('schoolid',SchoolContext::id())->whereIn('id', $ids)->lockForUpdate()->get();
             if ($staff->count() !== count($ids)) {
@@ -267,6 +285,7 @@ class PortalPermissionsController extends Controller
 
             $removedIct = 0;
             foreach ($staff as $user) {
+                if ($action!=='role') $this->requireLoginManagement($request,$access,(int)$user->groupId===$ictId);
                 if ($user->smartschool_active !== null && (int) $user->smartschool_active === 0) {
                     throw \Illuminate\Validation\ValidationException::withMessages(['ids' => 'Een geselecteerd account is niet meer actief in Smartschool.']);
                 }

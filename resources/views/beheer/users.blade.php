@@ -69,7 +69,7 @@
                     <label for="staff-bulk-action">1. Welke wijziging?</label>
                     <select id="staff-bulk-action" data-bulk-action name="action" required>
                         <option value="">Selecteer een actie...</option>
-                        <option value="role">Schoolrol aanpassen</option>
+                        @if($canChangeRoles)<option value="role">Schoolrol aanpassen</option>@endif
                         <option value="allow">Toegang tot LVS toestaan</option>
                         <option value="block">Toegang tot LVS blokkeren</option>
                     </select>
@@ -113,6 +113,7 @@
                             @else — @endif
                         </td>
                         <td>
+                            @if($canChangeRoles)
                             <form action="{{ route('beheer.users.update', $user->id) }}" method="post" class="portal-user-row portal-user-role-form">
                                 @csrf
                                 @method('PUT')
@@ -123,8 +124,10 @@
                                 </select>
                                 <button type="submit" class="library-button library-button-secondary">Opslaan</button>
                             </form>
+                            @else {{ $roles[$current]??$user->groupname??'—' }} @endif
                         </td>
                         <td>
+                            @if($canChangeLogins && ($current!=='ict_coordinator' || $canChangeRoles))
                             <form action="{{ route('beheer.users.login', $user->id) }}" method="post" class="portal-login-toggle-form" @if((int) $user->allowed_login) onsubmit="return confirm('Aanmelding blokkeren voor {{ $user->gebruikersnaam }}?');" @endif>
                                 @csrf
                                 @method('PATCH')
@@ -132,6 +135,7 @@
                                 <span class="portal-login-status {{ (int) $user->allowed_login ? 'portal-login-status-yes' : 'portal-login-status-no' }}">{{ (int) $user->allowed_login ? 'Toegang actief' : 'Geblokkeerd' }}</span>
                                 <button type="submit" class="library-button library-button-secondary">{{ (int) $user->allowed_login ? 'Blokkeren' : 'Toestaan' }}</button>
                             </form>
+                            @else <span>{{ (int)$user->allowed_login?'Toegang actief':'Geblokkeerd' }}</span> @endif
                         </td>
                     </tr>
                 @empty

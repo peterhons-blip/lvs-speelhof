@@ -57,3 +57,6 @@ Platformbeheer heeft een registratieformulier dat de werkelijke MariaDB-metadata
 
 ## Scheduler
 De scheduler wordt opgebouwd vanuit SchoolTaskPlan voor de expliciete vrijgavelijst in SchoolContext. School 1 behoudt alle acht bestaande tijdstippen en logbestanden; geplande taken voor een niet-vrijgegeven school worden niet geregistreerd. De taakcommandos controleren tevens de ingeschakelde planning. De vrijgavelijst blijft `[1]`; het opslaan van een school of planning activeert geen andere school. Een geïsoleerde integratietest moet aantonen dat de nieuwe context ook tijdens alle echte achtergrondtaken behouden blijft.
+
+## Personeelsbeheer en privilegegrenzen
+Gedelegeerd personeelsbeheer mag geen schoolrollen wijzigen of de login van een ICT-coördinator aanpassen. Alleen een echte ICT-coördinator van de huidige school mag die acties uitvoeren. Voorvertoning blokkeert deze wijzigingen; gedelegeerde loginwijzigingen voor gewone medewerkers blijven toegestaan via het bestaande beheerrecht. Globale rol-ID's moeten eenduidig zijn. Deze beleidskeuze staat alleen op de multischoolbranch en moet voor vrijgave worden bevestigd.
