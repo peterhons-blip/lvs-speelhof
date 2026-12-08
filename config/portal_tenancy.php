@@ -2,6 +2,9 @@
 
 return [
     'enabled' => env('PORTAL_TENANCY_ENABLED', false),
+    // One canonical host; school selection requires a separately verified account.
+    'central' => env('PORTAL_CENTRAL_LOGIN', false),
+    'central_name' => env('PORTAL_CENTRAL_NAME', 'Schoolportaal'),
     'local_demo' => env('PORTAL_LOCAL_DEMO', false),
     'legacy_library_school_verified' => env('PORTAL_LEGACY_LIBRARY_SCHOOL_VERIFIED',false),
     'legacy_lvs_school_verified' => env('PORTAL_LEGACY_LVS_SCHOOL_VERIFIED',false),

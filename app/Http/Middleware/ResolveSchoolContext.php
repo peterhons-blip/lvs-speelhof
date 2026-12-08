@@ -10,6 +10,9 @@ final class ResolveSchoolContext
 {
     public function handle(Request $request,Closure $next)
     {
+        // Central mode needs the decrypted, server-side session. The later
+        // middleware runs before route model binding and authorization.
+        if (\App\Services\CentralSchoolSession::enabled()) return $next($request);
         $school=config('portal_tenancy.enabled')
             ? SchoolContext::resolveHost($request->getHost(),(string)config('portal_tenancy.hosts_json'))
             : 1;

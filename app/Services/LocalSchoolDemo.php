@@ -36,6 +36,7 @@ final class LocalSchoolDemo
     {
         if (!in_array($request->server('REMOTE_ADDR'),['127.0.0.1','::1'],true)
             || !config('portal_tenancy.enabled') || !self::safeDatabase()) return false;
+        if (CentralSchoolSession::enabled()) return CentralSchoolSession::acceptsRequest($request) && CentralSchoolSession::school($school)!==null;
         if ($request->getHost()===self::HOST_A && $school===1) {
             return DB::table('scholen')->where('id',1)->where('schoolnaam',self::SCHOOL_A)->exists();
         }
@@ -49,7 +50,9 @@ final class LocalSchoolDemo
     {
         $school=SchoolContext::id();
         abort_unless(self::allowsRequest($request,$school),404);
-        $option=$request->query('as','colleague');
+        $central=CentralSchoolSession::enabled();
+        if ($central) abort_unless($request->session()->get(CentralSchoolSession::PENDING)===$school,403);
+        $option=$central?$request->session()->get('central_demo_role','colleague'):$request->query('as','colleague');
         abort_unless(in_array($option,['colleague','ict','teacher'],true),404);
         $username=match($option) {
             'ict'=>$school===1?'demo.collega':'demo.ict',
@@ -63,15 +66,20 @@ final class LocalSchoolDemo
             ->limit(2)->get();
         abort_unless($users->count()===1,403,'Testaccount niet actief.');
         $user=$users->first();
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
-        $request->session()->put('ss_user',[
+        $identity=[
             'id'=>(string)$user->id,'principal_type'=>'staff','school_id'=>$school,
             'voornaam'=>$user->voornaam,'naam'=>$user->name,
             'gebruikersnaam'=>$user->smartschool_gebruikersnaam,
             'platform'=>$school===1?'lvs-demo-a.smartschool.be':'lvs-demo-b.smartschool.be',
             'groupId'=>$user->groupId,'groupname'=>$user->groupname,
-        ]);
+        ];
+        if ($central) {
+            CentralSchoolSession::establish($request,$identity,(int)$user->id);
+            return redirect(CentralSchoolSession::destination($request,$school));
+        }
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+        $request->session()->put('ss_user',$identity);
         return redirect()->route('home');
     }
 }

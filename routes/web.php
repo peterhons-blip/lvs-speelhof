@@ -15,6 +15,12 @@ Route::get('/school-logo.png',[\App\Http\Controllers\SchoolBrandController::clas
 Route::get('/login', [SmartschoolController::class, 'redirect'])->name('login');
 Route::get('/auth/smartschool/callback', [SmartschoolController::class, 'callback'])->name('smartschool.callback');
 Route::get('/logout', [SmartschoolController::class, 'logout'])->name('logout');
+Route::get('/scholen-kiezen',[\App\Http\Controllers\Auth\CentralSchoolController::class,'index'])->name('central.schools.index');
+Route::post('/scholen-kiezen/{school}',[\App\Http\Controllers\Auth\CentralSchoolController::class,'select'])->whereNumber('school')->middleware('throttle:30,1')->name('central.schools.select');
+Route::get('/scholen-kiezen/test-login',function(\Illuminate\Http\Request $request){
+    abort_unless(\App\Services\CentralSchoolSession::enabled() && \App\Services\LocalSchoolDemo::enabled(),404);
+    return \App\Services\LocalSchoolDemo::login($request);
+})->name('central.demo.login');
 
 Route::get('/mijn-portaal', [\App\Http\Controllers\ExternalPortalController::class,'index'])->name('external.dashboard');
 Route::post('/mijn-portaal/aanvragen', [\App\Http\Controllers\ExternalLibraryWorkflowController::class,'submit'])->name('external.requests.submit')->middleware('throttle:20,1');
@@ -355,6 +361,7 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
 
 // Development-only helper: never allow a forged Smartschool identity on production.
 Route::get('/fake-login', function (\Illuminate\Http\Request $request) {
+    if (\App\Services\CentralSchoolSession::enabled()) return redirect()->route('central.schools.index');
     if (\App\Services\LocalSchoolDemo::enabled()) return \App\Services\LocalSchoolDemo::login($request);
     abort_unless(!config('portal_tenancy.enabled') && app()->environment('local') && in_array($request->ip(), ['127.0.0.1', '::1'], true), 404);
 

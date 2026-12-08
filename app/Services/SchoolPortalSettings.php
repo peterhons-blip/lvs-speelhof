@@ -68,6 +68,7 @@ final class SchoolPortalSettings
     public function oauth(): array
     {
         if (LocalSchoolDemo::enabled()) throw new RuntimeException('Smartschool is uitgeschakeld in de lokale testomgeving.');
+        if (CentralSchoolSession::enabled()) return CentralSchoolSession::oauth(SchoolContext::id());
         if (SchoolContext::id()===1) return [
             'client_id'=>config('services.smartschool.client_id'),
             'client_secret'=>config('services.smartschool.client_secret'),
@@ -145,6 +146,12 @@ final class SchoolPortalSettings
     /** Create canonical links from trusted school settings, not the incoming Host header. */
     public function portalRoute(string $name,array|int|string $parameters=[]): string
     {
+        if (CentralSchoolSession::enabled()) {
+            $base=CentralSchoolSession::origin();
+            if ($base===null) throw new RuntimeException('Ongeldige centrale APP_URL.');
+            $path=route($name,$parameters,false);
+            return $base.'/'.ltrim($path,'/').(str_contains($path,'?')?'&':'?').'portal_school='.SchoolContext::id();
+        }
         if (SchoolContext::id()===1) {
             $base=rtrim((string)config('app.url'),'/');
             if (!filter_var($base,FILTER_VALIDATE_URL) || !in_array(parse_url($base,PHP_URL_SCHEME),['https','http'],true)) throw new RuntimeException('Ongeldige APP_URL.');

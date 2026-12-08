@@ -1,0 +1,258 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use RuntimeException;
+
+/**
+ * One origin, one active school, independently authenticated staff identities.
+ * Never infer a cross-school identity from an email, name or matching username.
+ * Only OAuth callback or the strictly isolated demo may establish an account.
+ */
+final class CentralSchoolSession
+{
+    public const ACCOUNTS='central_verified_staff';
+    public const PENDING='central_pending_school';
+    public const INTENDED='central_intended';
+    private const MAX_AGE=28800;
+
+    public static function enabled(): bool
+    {
+        return (bool)config('portal_tenancy.central');
+    }
+
+    /** Canonical origin from server configuration, never the incoming Host header. */
+    public static function origin(): ?string
+    {
+        $base=rtrim((string)config('app.url'),'/');
+        $url=parse_url($base);
+        if (!is_array($url) || isset($url['user'],$url['pass']) || isset($url['user']) || isset($url['pass'])
+            || isset($url['query']) || isset($url['fragment']) || !empty($url['path'])) return null;
+        $host=$url['host']??'';
+        $scheme=$url['scheme']??'';
+        if (!SchoolPortalSettings::validPortalHost($host)) return null;
+        if ($scheme!=='https' && !($scheme==='http' && LocalSchoolDemo::enabled() && app()->environment('local'))) return null;
+        return $scheme.'://'.$host.(isset($url['port'])?':'.$url['port']:'');
+    }
+
+    public static function acceptsRequest(Request $request): bool
+    {
+        $origin=self::origin();
+        return self::enabled() && config('portal_tenancy.enabled') && $origin!==null
+            && $origin===$request->getSchemeAndHttpHost()
+            && !config('session.domain') && config('session.driver')!=='cookie';
+    }
+
+    public static function platformHost(?string $value): ?string
+    {
+        $raw=trim((string)$value);
+        $url=parse_url(str_contains($raw,'://')?$raw:'https://'.$raw);
+        if (!is_array($url) || ($url['scheme']??null)!=='https'
+            || isset($url['user']) || isset($url['pass']) || isset($url['port'])
+            || isset($url['query']) || isset($url['fragment'])
+            || !in_array($url['path']??'',['','/'],true)) return null;
+        $host=strtolower($url['host']??'');
+        return SchoolPortalSettings::validSmartschoolHost($host) && $host!=='oauth.smartschool.be'?$host:null;
+    }
+
+    /** Only code-released schools, or the two synthetic schools on the guarded demo DB. */
+    public static function schools(): Collection
+    {
+        $load=static function(){
+            $demo=LocalSchoolDemo::enabled();
+            if ($demo && !LocalSchoolDemo::safeDatabase()) return collect();
+            $ids=$demo?[1,2]:SchoolContext::releasedSchools();
+            if (!$ids || !Schema::hasTable('scholen')) return collect();
+            $settings=Schema::hasTable('school_portal_settings')
+                ? DB::table('school_portal_settings')->whereIn('school_id',$ids)->get(['school_id','school_name','smartschool_host'])->keyBy('school_id')
+                : collect();
+            return DB::table('scholen')->whereIn('id',$ids)->orderBy('schoolnaam')->get(['id','schoolnaam'])
+                ->map(function($row)use($settings,$demo){
+                    $id=(int)$row->id;
+                    $config=$settings->get($id);
+                    if ($demo && (($id===1 && $row->schoolnaam!==LocalSchoolDemo::SCHOOL_A)
+                        || ($id===2 && $row->schoolnaam!==LocalSchoolDemo::SCHOOL_B))) return null;
+                    $host=$id===1
+                        ? ($demo?'lvs-demo-a.smartschool.be':self::platformHost(config('services.smartschool.url')))
+                        : self::platformHost($config?->smartschool_host);
+                    if (!$host || ($demo && $id===2 && $host!=='lvs-demo-b.smartschool.be')) return null;
+                    return (object)['id'=>$id,'name'=>$config?->school_name??$row->schoolnaam,'host'=>$host];
+                })->filter()->keyBy('id');
+        };
+        // Same immutable release/host snapshot within one HTTP request.
+        $request=request();
+        if (!$request->isMethodSafe()) return $load();
+        if (!$request->attributes->has('central.school_choices')) $request->attributes->set('central.school_choices',$load());
+        return $request->attributes->get('central.school_choices');
+    }
+
+    public static function school(int $id): ?object
+    {
+        return self::schools()->get($id);
+    }
+
+    public static function oauthReady(): bool
+    {
+        $origin=self::origin();
+        return $origin!==null && str_starts_with($origin,'https://')
+            && filled(config('services.smartschool.client_id'))
+            && filled(config('services.smartschool.client_secret'))
+            && config('services.smartschool.redirect_uri')===$origin.'/auth/smartschool/callback';
+    }
+
+    public static function oauth(int $school): array
+    {
+        if (LocalSchoolDemo::enabled()) throw new RuntimeException('Smartschool is uitgeschakeld in de lokale testomgeving.');
+        $record=self::school($school);
+        if (!$record || !self::oauthReady()) throw new RuntimeException('De centrale Smartschool-aanmelding is nog niet geconfigureerd.');
+        return [
+            'client_id'=>config('services.smartschool.client_id'),
+            'client_secret'=>config('services.smartschool.client_secret'),
+            'redirect_uri'=>config('services.smartschool.redirect_uri'),
+            // Smartschool permits starting at the known platform with a multi-platform client.
+            'url'=>'https://'.$record->host,
+        ];
+    }
+
+    public static function validIdentity(array $identity): bool
+    {
+        $school=$identity['school_id']??null;
+        $verified=$identity['central_verified_at']??null;
+        if (!is_int($school) || !is_int($verified) || $verified>time() || $verified<time()-self::MAX_AGE) return false;
+        $record=self::school($school);
+        return $record && self::platformHost($identity['platform']??null)===$record->host
+            && is_string($identity['gebruikersnaam']??null) && trim($identity['gebruikersnaam'])!==''
+            && in_array($identity['principal_type']??null,['staff','leerling','coaccount'],true);
+    }
+
+    public static function verifiedStaff(array $identity): ?array
+    {
+        if (($identity['principal_type']??null)!=='staff' || !self::validIdentity($identity)
+            || !is_int($identity['local_staff_id']??null) || $identity['local_staff_id']<1) return null;
+        $user=DB::table('users as u')->join('groups as g','g.id','=','u.groupId')
+            ->where('u.id',$identity['local_staff_id'])->where('u.schoolid',$identity['school_id'])
+            ->where('u.smartschool_gebruikersnaam',$identity['gebruikersnaam'])->where('u.allowed_login',1)
+            ->where(fn($q)=>$q->whereNull('u.smartschool_active')->orWhere('u.smartschool_active',1))
+            ->first(['u.id','u.groupId','g.groupname']);
+        if (!$user || !in_array(mb_strtolower($user->groupname),array_map('mb_strtolower',array_values(LibraryAccess::ROLES)),true)) return null;
+        // Current permissions, not the role at the time of the old OAuth callback.
+        $identity['groupId']=$user->groupId;
+        $identity['groupname']=$user->groupname;
+        return $identity;
+    }
+
+    public static function account(Request $request,int $school): ?array
+    {
+        $identity=$request->session()->get(self::ACCOUNTS.'.'.$school);
+        return is_array($identity)?self::verifiedStaff($identity):null;
+    }
+
+    public static function choices(Request $request): Collection
+    {
+        return self::schools()->map(function($school)use($request){
+            $identity=self::account($request,$school->id);
+            return (object)['id'=>$school->id,'name'=>$school->name,
+                'current'=>($request->session()->get('ss_user.school_id')===$school->id),
+                'account'=>$identity?trim(($identity['voornaam']??'').' '.($identity['naam']??'')):null,
+                'role'=>$identity['groupname']??null];
+        })->values();
+    }
+
+    /** Flush all school-specific transient state; only restore the verified bank and explicit intent. */
+    private static function reset(Request $request,array $accounts,?array $intended=null): void
+    {
+        $session=$request->session();
+        $session->invalidate();
+        $session->regenerateToken();
+        if ($accounts) $session->put(self::ACCOUNTS,$accounts);
+        if ($intended) $session->put(self::INTENDED,$intended);
+    }
+
+    private static function bank(Request $request): array
+    {
+        $accounts=$request->session()->get(self::ACCOUNTS,[]);
+        if (!is_array($accounts)) return [];
+        $verified=[];
+        foreach ($accounts as $id=>$identity) {
+            if (is_array($identity) && ($identity['school_id']??null)===(int)$id && ($fresh=self::verifiedStaff($identity))) $verified[(int)$id]=$fresh;
+        }
+        return $verified;
+    }
+
+    private static function intent(Request $request,int $school): ?array
+    {
+        $intent=$request->session()->get(self::INTENDED);
+        if (!is_array($intent) || ($intent['school']??null)!==$school || !is_string($intent['path']??null)) return null;
+        return $intent;
+    }
+
+    public static function begin(Request $request,int $school,string $demoRole='colleague'): void
+    {
+        abort_unless(self::school($school),404);
+        $accounts=self::bank($request);
+        $intent=self::intent($request,$school);
+        self::reset($request,$accounts,$intent);
+        $request->session()->put(self::PENDING,$school);
+        if (LocalSchoolDemo::enabled()) $request->session()->put('central_demo_role',$demoRole);
+    }
+
+    public static function establish(Request $request,array $identity,?int $staffId=null): void
+    {
+        $school=$identity['school_id']??null;
+        abort_unless(is_int($school) && $request->session()->get(self::PENDING)===$school,403);
+        $identity['central_verified_at']=time();
+        abort_unless(self::validIdentity($identity),403);
+        if (($identity['principal_type']??null)==='staff') {
+            $identity['local_staff_id']=$staffId;
+            $identity=self::verifiedStaff($identity);
+            abort_unless($identity,403);
+            $accounts=self::bank($request);
+            $accounts[$school]=$identity;
+        } else {
+            // Parent/student sessions never carry other users' remembered staff accounts.
+            $accounts=[];
+        }
+        $intent=self::intent($request,$school);
+        self::reset($request,$accounts,$intent);
+        $request->session()->put('ss_user',$identity);
+    }
+
+    public static function switchTo(Request $request,int $school): bool
+    {
+        $accounts=self::bank($request);
+        $identity=$accounts[$school]??null;
+        if (!$identity) return false;
+        $intent=self::intent($request,$school);
+        self::reset($request,$accounts,$intent);
+        $request->session()->put('ss_user',$identity);
+        return true;
+    }
+
+    /** Only reconstruct explicitly supported internal deep links; no arbitrary redirects. */
+    public static function destination(Request $request,int $school): string
+    {
+        $intent=$request->session()->pull(self::INTENDED);
+        if (is_array($intent) && ($intent['school']??null)===$school
+            && preg_match('#\A/ema/[1-9][0-9]*(?:/document)?(?:\?vervoer=1)?\z#D',(string)($intent['path']??''))) return $intent['path'];
+        return '/';
+    }
+
+    public static function setIntent(Request $request,int $school): void
+    {
+        $path=$request->getPathInfo();
+        if (preg_match('#\A/ema/[1-9][0-9]*(?:/document)?\z#D',$path)) {
+            if (str_ends_with($path,'/document') && $request->query('vervoer')==='1') $path.='?vervoer=1';
+            $request->session()->put(self::INTENDED,['school'=>$school,'path'=>$path]);
+        }
+    }
+
+    public static function failure(Request $request,string $message)
+    {
+        $request->session()->forget([self::PENDING,self::INTENDED,'smartschool_oauth_state','smartschool_oauth_school','smartschool_oauth_started','central_demo_role']);
+        return redirect()->route('central.schools.index')->with('error',$message);
+    }
+}
