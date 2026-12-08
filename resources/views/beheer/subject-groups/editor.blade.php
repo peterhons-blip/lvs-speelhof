@@ -8,8 +8,17 @@
 <div class="ema-field ema-full"><label for="group-name">Naam</label><input id="group-name" name="name" value="{{ old('name',$selected??'') }}" required maxlength="100"></div>
 <div class="ema-field"><label for="kind">Type groep</label><select id="kind" name="kind">@foreach(\App\Services\SchoolSubjectGroups::KINDS as $key=>$label)<option value="{{ $key }}" @selected(old('kind',$record['kind'])===$key)>{{ $label }}</option>@endforeach</select></div>
 <div class="ema-field"><label for="room">Lokaal / werkruimte</label><input id="room" name="room" maxlength="100" value="{{ old('room',$record['room']) }}"></div>
-<div class="ema-field ema-full"><label for="responsible-role">Functie verantwoordelijke</label><select id="responsible-role" name="responsible_role"><option value="">Niet ingesteld / andere functie</option>@foreach(\App\Services\SchoolSubjectGroups::RESPONSIBLE_ROLES as $key=>$label)<option value="{{ $key }}" @selected(old('responsible_role',$record['responsible_role'])===$key)>{{ $label }}</option>@endforeach</select></div>
-<div class="ema-field ema-full"><label for="responsible-id">Verantwoordelijke persoon</label><select name="responsible_id" id="responsible-id"><option value="">Automatisch via functie</option>
+<div class="ema-field ema-full"><label for="leader-id">Vakgroepverantwoordelijke</label><select name="leader_id" id="leader-id"><option value="">Nog niet ingesteld</option>
+@php $leader=old('leader_id',$record['leader_id']??null); @endphp
+@foreach($staff as $person)
+@if(\App\Services\SchoolSubjectGroups::active($person) || (int)$leader===(int)$person->id)
+<option value="{{ $person->id }}" @selected((int)$leader===(int)$person->id)>{{ \App\Services\EmaWorkflow::name($person) }}{{ !\App\Services\SchoolSubjectGroups::active($person)?' (inactief)':'' }}</option>
+@endif
+@endforeach
+@if($leader && !$staff->has((int)$leader))<option value="{{ $leader }}" selected>Onbeschikbaar account #{{ $leader }}</option>@endif
+</select><p class="ema-help">De organisatorische verantwoordelijke van de groep. Dit wijzigt geen EMA-goedkeuringsrechten of meldingen.</p></div>
+<div class="ema-field ema-full"><label for="responsible-role">Functie EMA-goedkeuringsverantwoordelijke</label><select id="responsible-role" name="responsible_role"><option value="">Niet ingesteld / andere functie</option>@foreach(\App\Services\SchoolSubjectGroups::RESPONSIBLE_ROLES as $key=>$label)<option value="{{ $key }}" @selected(old('responsible_role',$record['responsible_role'])===$key)>{{ $label }}</option>@endforeach</select></div>
+<div class="ema-field ema-full"><label for="responsible-id">EMA-goedkeuringsverantwoordelijke</label><select name="responsible_id" id="responsible-id"><option value="">Automatisch via functie</option>
 @foreach($staff as $person)
 @if(\App\Services\SchoolSubjectGroups::active($person) || (int)$responsible===(int)$person->id)
 <option value="{{ $person->id }}" @selected((int)$responsible===(int)$person->id)>{{ \App\Services\EmaWorkflow::name($person) }}{{ !\App\Services\SchoolSubjectGroups::active($person)?' (inactief)':(!$person->allowed_login?' (portaal nog niet actief)':'') }}</option>

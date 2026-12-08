@@ -43,7 +43,7 @@ class SubjectGroupsController extends Controller
         $data=$request->validate([
             'original'=>'nullable|string|max:100','name'=>'required|string|max:100','version'=>'required|string|size:64',
             'members'=>'nullable|array|max:500','members.*'=>'integer|distinct|min:1',
-            'responsible_id'=>'nullable|integer|min:1','responsible_role'=>'nullable|in:adjunct,tac,pedagogisch',
+            'leader_id'=>'present|nullable|integer|min:1','responsible_id'=>'nullable|integer|min:1','responsible_role'=>'nullable|in:adjunct,tac,pedagogisch',
             'kind'=>'required|in:vakgroep,team','room'=>'nullable|string|max:100',
             'resolve_pending'=>'nullable|array|max:500','resolve_pending.*'=>'string|max:150',
         ]);
@@ -57,10 +57,12 @@ class SubjectGroupsController extends Controller
             foreach ($members as $id) {
                 if ((!$staff->has($id) || !SchoolSubjectGroups::active($staff->get($id))) && !in_array($id,array_map('intval',$record['members']??[]),true)) throw ValidationException::withMessages(['members'=>'Een gekozen personeelslid is niet meer actief of behoort niet tot deze school.']);
             }
+            $leader=empty($data['leader_id'])?null:(int)$data['leader_id'];
+            if ($leader!==null && (!$staff->has($leader) || !SchoolSubjectGroups::active($staff->get($leader))) && $leader!==(int)($record['leader_id']??0)) throw ValidationException::withMessages(['leader_id'=>'Kies een actief personeelslid van deze school als vakgroepverantwoordelijke.']);
             $responsible=empty($data['responsible_id'])?null:(int)$data['responsible_id'];
             if ($responsible!==null && (!$staff->has($responsible) || !SchoolSubjectGroups::active($staff->get($responsible))) && $responsible!==($record['responsible_id']??null)) throw ValidationException::withMessages(['responsible_id'=>'Kies een actief personeelslid als verantwoordelijke.']);
             $record=array_replace($record,[
-                'members'=>$members,'responsible_id'=>$responsible,'responsible_role'=>$data['responsible_role']??'',
+                'members'=>$members,'leader_id'=>$leader,'responsible_id'=>$responsible,'responsible_role'=>$data['responsible_role']??'',
                 'kind'=>$data['kind'],'room'=>$data['room']??'',
                 'pending'=>array_values(array_diff($record['pending']??[],$data['resolve_pending']??[])),
             ]);
@@ -95,7 +97,7 @@ class SubjectGroupsController extends Controller
             unset($group);
             return $current;
         });
-        return redirect()->route('beheer.subject-groups.index',['tab'=>'responsibles'])->with('success',$changed.' vakgroepverantwoordelijken toegewezen. Bestaande toewijzingen blijven behouden.');
+        return redirect()->route('beheer.subject-groups.index',['tab'=>'responsibles'])->with('success',$changed.' EMA-goedkeuringsverantwoordelijken toegewezen. Bestaande toewijzingen blijven behouden.');
     }
 
     public function destroy(Request $request)

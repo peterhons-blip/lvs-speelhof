@@ -8,14 +8,14 @@
 @if(!$assigned)
 <div class="sg-empty-note"><strong>De groepen zijn aangemaakt, maar er zijn nog geen leden gekoppeld.</strong><p>De leden kunnen rechtstreeks per groep worden gekoppeld. De eenmalige invulling van de bestaande personeelslijst gebeurt door ICT.</p></div>
 @endif
-<div class="library-table-wrap"><table class="library-table sg-overview-table"><thead><tr><th scope="col" aria-sort="ascending"><button type="button" data-sg-sort="0" style="display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0;text-align:left">Groep <span aria-hidden="true">↑</span></button></th><th scope="col" aria-sort="none"><button type="button" data-sg-sort="1" style="display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0;text-align:left">Lokaal <span aria-hidden="true">↕</span></button></th><th scope="col" aria-sort="none"><button type="button" data-sg-sort="2" style="display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0;text-align:left">Verantwoordelijke <span aria-hidden="true">↕</span></button></th><th scope="col" aria-sort="none"><button type="button" data-sg-sort="3" style="display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0;text-align:left">Leden <span aria-hidden="true">↕</span></button></th><th>Actie</th></tr></thead><tbody>
+<div class="library-table-wrap"><table class="library-table sg-overview-table"><thead><tr><th scope="col" aria-sort="ascending"><button type="button" data-sg-sort="0" style="display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0;text-align:left">Groep <span aria-hidden="true">↑</span></button></th><th scope="col" aria-sort="none"><button type="button" data-sg-sort="1" style="display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0;text-align:left">Lokaal <span aria-hidden="true">↕</span></button></th><th scope="col" aria-sort="none"><button type="button" data-sg-sort="2" style="display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0;text-align:left">EMA-goedkeuring <span aria-hidden="true">↕</span></button></th><th scope="col" aria-sort="none"><button type="button" data-sg-sort="3" style="display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0;text-align:left">Leden <span aria-hidden="true">↕</span></button></th><th>Vakgroepverantwoordelijke</th><th>Actie</th></tr></thead><tbody>
 @foreach(['vakgroep'=>'Vakgroepen','team'=>'Personeelsteams'] as $kind=>$label)
 @php
 $section=array_filter($groups,fn($g)=>($g['kind']??'vakgroep')===$kind);
 uksort($section,'strnatcasecmp');
 @endphp
 @if(count($section))
-<tr class="sg-table-section" data-sg-section="{{ $kind }}"><th colspan="5">{{ $label }} ({{ count($section) }})</th></tr>
+<tr class="sg-table-section" data-sg-section="{{ $kind }}"><th colspan="6">{{ $label }} ({{ count($section) }})</th></tr>
 @foreach($section as $name=>$group)
 @php
 $lead=$staff->get($effectiveGroups[$name]['responsible_id']??0);
@@ -28,12 +28,14 @@ $pending=count($group['pending']??[]);
 <td>{{ $group['room']?:'—' }}</td>
 <td><strong>{{ $lead?\App\Services\EmaWorkflow::name($lead):'Nog niet ingesteld' }}</strong><div class="sg-role-label"><span class="sg-role-dot sg-role-{{ $role }}"></span>{{ \App\Services\SchoolSubjectGroups::RESPONSIBLE_ROLES[$role]??'Geen functie' }} @if($lead && empty($group['responsible_id'])) · via functie @endif</div></td>
 <td><span class="sg-member-total">{{ $members }}</span></td>
+<td>@php $leader=$staff->get($group['leader_id']??0); @endphp
+{{ $leader?\App\Services\EmaWorkflow::name($leader):(!empty($group['leader_id'])?'Account onbeschikbaar':'Nog niet ingesteld') }} @if($leader && !\App\Services\SchoolSubjectGroups::active($leader)) (inactief) @endif</td>
 <td><a class="library-button library-button-secondary sg-small-button" href="{{ route('beheer.subject-groups.index',['group'=>$name]) }}">Bewerken <span aria-hidden="true">›</span></a></td>
 </tr>
 @endforeach
 @endif
 @endforeach
-<tr id="sg-no-results" hidden><td colspan="5">Geen groepen die voldoen aan de zoekopdracht.</td></tr>
+<tr id="sg-no-results" hidden><td colspan="6">Geen groepen die voldoen aan de zoekopdracht.</td></tr>
 </tbody></table></div>
 </section>
 <script>

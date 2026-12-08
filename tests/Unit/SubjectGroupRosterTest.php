@@ -17,6 +17,17 @@ final class SubjectGroupRosterTest extends TestCase
         self::assertSame(4,$next['B']['responsible_id']);
     }
 
+    public function test_group_leader_is_independent_from_ema_approver(): void
+    {
+        $groups=SchoolSubjectGroups::put([],null,'Talen',['members'=>[1,2],'leader_id'=>1,'responsible_id'=>3,'responsible_role'=>'adjunct']);
+        $resolved=\App\Services\StaffFunctions::effectiveGroups($groups,['adjunct'=>[4]]);
+        self::assertSame(1,$resolved['Talen']['leader_id']);
+        self::assertSame(3,$resolved['Talen']['responsible_id']);
+        $next=SchoolSubjectGroups::put($groups,'Talen','Talen',array_replace($groups['Talen'],['leader_id'=>2]));
+        self::assertSame(2,$next['Talen']['leader_id']);
+        self::assertSame(3,$next['Talen']['responsible_id']);
+    }
+
     public function test_matching_requires_a_unique_active_account(): void
     {
         $staff=collect([

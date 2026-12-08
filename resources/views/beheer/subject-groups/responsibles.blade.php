@@ -1,5 +1,5 @@
 <section class="library-form-card ema-card">
-<h2>Verantwoordelijken per functie</h2>
+<h2>EMA-goedkeuringsverantwoordelijken per functie</h2>
 @if(\App\Services\StaffFunctions::installed() && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.staff.manage'))<div class="sg-section-actions"><a class="library-button library-button-secondary" href="{{ route('beheer.staff-functions.index') }}">Personeelsfuncties instellen</a></div>@endif
 <p class="ema-help">Bij voorkeur stel je de functies centraal in bij Personeelsbeheer. Zonder individuele keuze gebruikt elke vakgroep automatisch de unieke medewerker met de ingestelde functie. Hieronder kun je indien nodig specifieke personen vastleggen.</p>
 <details class="sg-disclosure" @if(old('role_staff')) open @endif>
@@ -26,7 +26,7 @@ $missing=count(array_filter($roleGroups,fn($group)=>empty($group['responsible_id
 </details>
 </section>
 <section class="library-form-card ema-card">
-<h2>Verantwoordelijken per vakgroep</h2>
+<h2>EMA-goedkeuringsverantwoordelijken per vakgroep</h2>
 <div class="library-table-wrap"><table class="library-table sg-overview-table"><thead><tr><th scope="col" aria-sort="ascending"><button type="button" data-sg-sort="0" style="display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0;text-align:left">Vakgroep <span aria-hidden="true">↑</span></button></th><th scope="col" aria-sort="none"><button type="button" data-sg-sort="1" style="display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0;text-align:left">Functie <span aria-hidden="true">↕</span></button></th><th scope="col" aria-sort="none"><button type="button" data-sg-sort="2" style="display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;padding:0;text-align:left">Verantwoordelijke <span aria-hidden="true">↕</span></button></th><th>Actie</th></tr></thead><tbody>
 @foreach($groups as $name=>$group)
 @if(($group['kind']??'vakgroep')==='vakgroep')

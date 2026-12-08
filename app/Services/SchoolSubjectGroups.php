@@ -24,7 +24,7 @@ final class SchoolSubjectGroups
 
     public static function blank(): array
     {
-        return ['members'=>[],'responsible_id'=>null,'responsible_role'=>'','room'=>'','kind'=>'vakgroep','pending'=>[]];
+        return ['members'=>[],'leader_id'=>null,'responsible_id'=>null,'responsible_role'=>'','room'=>'','kind'=>'vakgroep','pending'=>[]];
     }
 
     private static function encode(array $groups): string
