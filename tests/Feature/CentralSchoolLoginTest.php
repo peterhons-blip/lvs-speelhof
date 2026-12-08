@@ -162,7 +162,7 @@ final class CentralSchoolLoginTest extends TestCase
     {
         $this->provider('test-b.smartschool.be');
         $this->withSession($this->pending(2,[Central::ACCOUNTS=>[1=>$this->identity(1)]]))
-            ->get(self::CALLBACK.'?code=demo-code&state='.self::STATE)->assertRedirect(self::ORIGIN.'/')
+            ->get(self::CALLBACK.'?code=demo-code&state='.self::STATE)->assertRedirect(self::ORIGIN)
             ->assertSessionHas('ss_user.school_id',2)->assertSessionHas('ss_user.local_staff_id',22)
             ->assertSessionHas('ss_user.groupname','leerkracht')
             ->assertSessionHas(Central::ACCOUNTS.'.1.local_staff_id',11)
@@ -200,7 +200,7 @@ final class CentralSchoolLoginTest extends TestCase
     {
         $this->withSession(['ss_user'=>$this->identity(2),Central::ACCOUNTS=>[1=>$this->identity(1),2=>$this->identity(2)],'_token'=>'old-csrf-token'])
             ->post(self::ORIGIN.'/scholen-kiezen/1',['_token'=>'old-csrf-token'])
-            ->assertRedirect(self::ORIGIN.'/')->assertSessionHas('ss_user.school_id',1)
+            ->assertRedirect(self::ORIGIN)->assertSessionHas('ss_user.school_id',1)
             ->assertSessionHas('ss_user.groupname','ICT-coördinator')->assertSessionMissing('portal_preview');
         self::assertNotSame('old-csrf-token',session()->token());
         Http::assertNothingSent();

@@ -26,6 +26,8 @@ jobs:
           persist-credentials: false
       - name: PHP dependencies
         run: |
+          # All actual test configuration is supplied via the job environment.
+          touch .env
           php -v
           composer install --prefer-dist --no-interaction --no-progress
       - name: Isolated application key
