@@ -66,41 +66,7 @@
                     <span class="portal-module-footer">Open de toepassing <span aria-hidden="true">→</span></span>
                 </a>
                 @endif
-                @if(app(\App\Services\LibraryAccess::class)->has(request(),'persoonlijke_bibliotheek.view'))
-                <a class="portal-module portal-module-active" href="{{ route('personal-library.index') }}">
-                    <span class="portal-module-icon" aria-hidden="true">▤</span>
-                    <strong>Bibliotheek</strong>
-                    <p>Bekijk de catalogus, reserveer boeken en volg je eigen uitleningen en aanvragen op.</p>
-                    <span class="portal-module-footer">Open mijn bibliotheek <span aria-hidden="true">→</span></span>
-                </a>
-                @endif
-                @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.view'))
-<div class="portal-module portal-module-active" style="position:relative">
-                    <a href="{{ route('bibliotheek.index') }}" aria-label="Bibliotheekbeheer openen" style="position:absolute;inset:0;border-radius:inherit;z-index:1"></a>
-                    <span class="portal-module-icon" aria-hidden="true">▤</span>
-                    <strong>Bibliotheek</strong>
-                    <span>Boeken, exemplaren, uitleningen, herinneringen, QR-codes en rapportages beheren.</span>
-                    <div class="portal-module-stats" aria-label="Bibliotheekstatistieken">
-                        <div class="portal-module-stat"><span>Boektitels</span><strong>{{ isset($bibliotheek['boeken']) ? number_format($bibliotheek['boeken'], 0, ',', '.') : '—' }}</strong></div>
-                        <div class="portal-module-stat"><span>Exemplaren</span><strong>{{ isset($bibliotheek['exemplaren']) ? number_format($bibliotheek['exemplaren'], 0, ',', '.') : '—' }}</strong></div>
-                        <div class="portal-module-stat"><span>Beschikbaar</span><strong>{{ isset($bibliotheek['beschikbaar']) ? number_format($bibliotheek['beschikbaar'], 0, ',', '.') : '—' }}</strong></div>
-                        <div class="portal-module-stat"><span>Actieve uitleningen</span><strong>{{ isset($bibliotheek['uitleningen']) ? number_format($bibliotheek['uitleningen'], 0, ',', '.') : '—' }}</strong></div>
-                    </div>
-                    @if(($bibliotheek['te_laat'] ?? 0) > 0)
-                        <span class="portal-module-alert portal-module-alert-danger">⚠ {{ $bibliotheek['te_laat'] }} uitlening(en) te laat</span>
-                    @endif
-                    @if(($bibliotheek['beschadigd'] ?? 0) > 0)
-                        <a class="portal-module-alert portal-module-alert-danger" href="{{ $bibliotheek['beschadigd_url'] }}" style="position:relative;z-index:2;text-decoration:underline">⚠ {{ $bibliotheek['beschadigd'] }} {{ $bibliotheek['beschadigd'] === 1 ? 'beschadigd exemplaar' : 'beschadigde exemplaren' }} →</a>
-                    @endif
-                    @if(($bibliotheek['imports_wachten'] ?? 0) > 0)
-                        <span class="portal-module-alert portal-module-alert-warning">⏳ {{ $bibliotheek['imports_wachten'] }} ISBN('s) wachten op verwerking</span>
-                    @endif
-                    @if(!isset($bibliotheek['uitleningen']))
-                        <span class="portal-module-hint">Uitleningen en achterstallige boeken: binnenkort beschikbaar</span>
-                    @endif
-                    <span class="portal-module-footer">Bekijk de module <span aria-hidden="true">→</span></span>
-                </div>
-@endif
+                @include('partials.dashboard-library')
                 @if(Route::has('ema.index') && !session('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request()) && app(\App\Services\LibraryAccess::class)->has(request(),'ema.view'))
                 <a class="portal-module portal-module-active portal-module-ema" href="{{ route('ema.index') }}">
                     <span class="portal-module-icon" aria-hidden="true">▦</span>

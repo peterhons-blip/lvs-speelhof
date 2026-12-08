@@ -41,50 +41,78 @@ class DashboardController extends Controller
             $lvs['meldingen_maand'] = (int) $counts->this_month;
         }
 
-        $bibliotheek = [
-            'boeken' => null, 'exemplaren' => null, 'beschikbaar' => null,
-            'niet_beschikbaar' => null, 'beschadigd' => null,
-            'imports_wachten' => null, 'uitleningen' => null, 'te_laat' => null,
-        ];
+        $today = now('Europe/Brussels')->toDateString();
+        $bibliotheek = [];
+        $personalLibrary = [];
+        $personalActions = [];
+        $managementActions = [];
+        $canPersonal = $access->has(request(),'persoonlijke_bibliotheek.view');
+        $personalStaff = $canPersonal ? $access->staffId(request()) : null;
+        $canPersonalCatalog = $personalStaff && $access->personalLibraryCan(request(),'library.catalog.view');
+        $canQr = $canSeeLibrary && $access->has(request(),'bibliotheek.qr.view');
+        $canRequests = $canSeeLibrary && $access->has(request(),'bibliotheek.requests.manage');
 
-        if ($canSeeBooks && Schema::hasTable('library_books')) {
-            $bibliotheek['boeken'] = \App\Services\SchoolData::table('library_books')->count();
+        if (($canSeeBooks || $canPersonalCatalog) && Schema::hasTable('library_books')) {
+            $bookCount = \App\Services\SchoolData::table('library_books')->count();
+            if ($canSeeBooks) $bibliotheek['Boektitels'] = $bookCount;
+            if ($canPersonalCatalog) $personalLibrary['Titels in catalogus'] = $bookCount;
+        }
+        if (($canSeeBooks || $canQr) && Schema::hasTable('library_copies')) {
+            $query = \App\Services\SchoolData::table('library_copies')->selectRaw('COUNT(*) AS total');
+            if ($canSeeBooks) $query->selectRaw("COUNT(CASE WHEN status = 'beschikbaar' THEN 1 END) AS in_stock, COUNT(CASE WHEN `condition` = 'beschadigd' THEN 1 END) AS damaged, COUNT(CASE WHEN created_at >= ? AND created_at < ? THEN 1 END) AS added", [$today, now('Europe/Brussels')->addDay()->toDateString()]);
+            if ($canQr && \App\Support\LegacyDatabaseSchema::hasColumn('library_copies','qr_printed_at')) $query->selectRaw('COUNT(CASE WHEN qr_printed_at IS NULL THEN 1 END) AS unprinted');
+            $counts = $query->first();
+            if ($canSeeBooks) {
+                $bibliotheek['Exemplaren'] = (int)$counts->total;
+                $bibliotheek['Status beschikbaar'] = (int)$counts->in_stock;
+                $bibliotheek['Vandaag geregistreerd'] = (int)$counts->added;
+                if ($counts->damaged) $managementActions[] = ['label'=>'Beschadigde exemplaren','count'=>(int)$counts->damaged,'url'=>route('bibliotheek.books.index',['condition'=>'beschadigd']),'danger'=>true];
+            }
+            if (isset($counts->unprinted)) $managementActions[] = ['label'=>'QR-etiketten nog te bevestigen','count'=>(int)$counts->unprinted,'url'=>route('bibliotheek.books.qr-labels',['qr_status'=>'unprinted'])];
+        }
+        if ($canSeeLibrary && $access->has(request(),'bibliotheek.import.history') && Schema::hasTable('library_import_items')) {
+            $managementActions[] = ['label'=>'ISBN-imports in wachtrij','count'=>\App\Services\SchoolData::table('library_import_items')->where('status','wachten')->count(),'url'=>route('bibliotheek.books.import.history')];
         }
 
-        if ($canSeeBooks && Schema::hasTable('library_copies')) {
-            $counts = \App\Services\SchoolData::table('library_copies')
-                ->selectRaw("COUNT(*) AS totaal")
-                ->selectRaw("SUM(CASE WHEN status = 'beschikbaar' THEN 1 ELSE 0 END) AS beschikbaar")
-                ->selectRaw("SUM(CASE WHEN status <> 'beschikbaar' THEN 1 ELSE 0 END) AS niet_beschikbaar")
-                ->selectRaw("SUM(CASE WHEN `condition` = 'beschadigd' THEN 1 ELSE 0 END) AS beschadigd")
-                ->first();
-
-            $bibliotheek['exemplaren'] = (int) $counts->totaal;
-            $bibliotheek['beschikbaar'] = (int) $counts->beschikbaar;
-            $bibliotheek['niet_beschikbaar'] = (int) $counts->niet_beschikbaar;
-            $bibliotheek['beschadigd'] = (int) $counts->beschadigd;
-            if ($bibliotheek['beschadigd'] > 0) {
-                $damagedTitles = \App\Services\SchoolData::table('library_copies')->where('condition','beschadigd')->distinct()->limit(2)->pluck('book_id');
-                $bibliotheek['beschadigd_url'] = $damagedTitles->count() === 1
-                    ? route('bibliotheek.books.show', $damagedTitles->first())
-                    : route('bibliotheek.books.index', ['condition'=>'beschadigd']);
+        $canPersonalLoans = $personalStaff && $access->personalLibraryCan(request(),'library.view');
+        if (($canSeeLoans || $canPersonalLoans) && Schema::hasTable('library_loans')) {
+            $loans = \App\Services\SchoolData::table('library_loans')->whereNull('returned_at');
+            $summarize = fn($query) => $query->selectRaw('COUNT(*) AS total, COUNT(CASE WHEN due_date < ? THEN 1 END) AS overdue',[$today])->first();
+            if ($canSeeLoans) {
+                $counts = $summarize(clone $loans);
+                $bibliotheek['Actieve uitleningen'] = (int)$counts->total;
+                $managementActions[] = ['label'=>'Achterstallige uitleningen','count'=>(int)$counts->overdue,'url'=>route('bibliotheek.loans.index',['filter'=>'overdue']),'danger'=>true];
+            }
+            if ($canPersonalLoans) {
+                $counts = $summarize((clone $loans)->where('staff_user_id',$personalStaff)->whereNull('leerling_id'));
+                $personalLibrary['Mijn uitleningen'] = (int)$counts->total;
+                $personalLibrary['Te laat'] = (int)$counts->overdue;
+                if ($counts->overdue) $personalActions[] = 'Je hebt '.(int)$counts->overdue.' achterstallige uitlening(en).';
             }
         }
 
-        if ($canSeeLibrary && $access->has(request(),'bibliotheek.import.history') && Schema::hasTable('library_import_items')) {
-            $bibliotheek['imports_wachten'] = \App\Services\SchoolData::table('library_import_items')
-                ->where('status', 'wachten')->count();
-        }
-
-        // Uitleenstatistieken uit de nieuwe exemplaargebonden uitleentabel.
-        // Geen Schema::hasColumn() op de oudere MariaDB-productieserver.
-        if ($canSeeLoans && Schema::hasTable('library_loans')) {
-            $counts = \App\Services\SchoolData::table('library_loans')->whereNull('returned_at')
-                ->selectRaw('COUNT(*) AS total')
-                ->selectRaw('COUNT(CASE WHEN due_date < ? THEN 1 END) AS overdue', [now('Europe/Brussels')->toDateString()])
-                ->first();
-            $bibliotheek['uitleningen'] = (int) $counts->total;
-            $bibliotheek['te_laat'] = (int) $counts->overdue;
+        $canReserve = $personalStaff && $access->personalLibraryCan(request(),'library.reserve');
+        $canRenew = $personalStaff && $access->personalLibraryCan(request(),'library.renew.request');
+        if (($canRequests || $canReserve || $canRenew) && Schema::hasTable('external_library_requests')) {
+            $requests = \App\Services\SchoolData::table('external_library_requests');
+            $summarize = fn($query) => $query->selectRaw("COUNT(CASE WHEN request_type = 'reserve' AND status = 'pending' THEN 1 END) AS reserves, COUNT(CASE WHEN request_type = 'renew' AND status = 'pending' THEN 1 END) AS renewals, COUNT(CASE WHEN request_type = 'reserve' AND status = 'approved' AND reserved_until >= ? THEN 1 END) AS pickup",[$today])->first();
+            if ($canRequests) {
+                $counts = $summarize((clone $requests)->where(fn($q)=>$q
+                    ->whereIn('leerling_id',DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())->select('id'))
+                    ->orWhereIn('staff_user_id',DB::table('users')->where('schoolid',\App\Services\SchoolContext::id())->select('id'))));
+                $managementActions[] = ['label'=>'Reserveringen te behandelen','count'=>(int)$counts->reserves,'url'=>route('bibliotheek.requests.index',['type'=>'reserve','status'=>'pending'])];
+                $managementActions[] = ['label'=>'Verlengingen te behandelen','count'=>(int)$counts->renewals,'url'=>route('bibliotheek.requests.index',['type'=>'renew','status'=>'pending'])];
+                $managementActions[] = ['label'=>'Boeken klaar voor afhaling','count'=>(int)$counts->pickup,'url'=>route('bibliotheek.requests.index',['type'=>'reserve','status'=>'pickup'])];
+            }
+            if ($canReserve || $canRenew) {
+                $counts = $summarize((clone $requests)->where('staff_user_id',$personalStaff)->whereNull('leerling_id')->where('principal_type','staff'));
+                if ($canReserve) {
+                    $personalLibrary['Reserveringen in behandeling'] = (int)$counts->reserves;
+                    $personalLibrary['Klaar voor afhaling'] = (int)$counts->pickup;
+                    if ($counts->pickup) $personalActions[] = (int)$counts->pickup.' gereserveerd(e) boek(en) klaar voor afhaling.';
+                }
+                if ($canRenew) $personalLibrary['Verlengingen in behandeling'] = (int)$counts->renewals;
+            }
         }
 
         // Only personal or role-authorized counts on the EMA dashboard tile.
@@ -109,6 +137,6 @@ class DashboardController extends Controller
                 $ema['Binnen 7 dagen / te laat']=(clone $scope)->whereIn('status',['approved','planning'])->where('starts_at','<=',now()->addDays(7))->count();
             }
         }
-        return view('home', compact('lvs', 'bibliotheek', 'ema'));
+        return view('home', compact('lvs', 'bibliotheek', 'ema', 'personalLibrary', 'personalActions', 'managementActions'));
     }
 }
