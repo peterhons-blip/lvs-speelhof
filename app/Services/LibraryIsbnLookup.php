@@ -3,6 +3,9 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Http\Client\ConnectionException;
+use GuzzleHttp\Exception\ConnectException;
 use Illuminate\Http\Client\PendingRequest;
 use GuzzleHttp\Handler\StreamHandler;
 
@@ -59,6 +62,10 @@ class LibraryIsbnLookup
                 'category' => $this->genreFromSubjects($book['subjects'] ?? []),
                 'description' => $this->descriptionText($book['notes'] ?? ($book['excerpts'][0]['text'] ?? null)),
             ];
+        } catch (ConnectionException|ConnectException $e) {
+            // External connectivity problems are operational warnings, not application errors.
+            Log::warning('Open Library temporarily unavailable', ['operation' => __FUNCTION__]);
+            return null;
         } catch (\Throwable $e) {
             report($e);
             return null;
@@ -252,6 +259,10 @@ class LibraryIsbnLookup
                     ];
                 })
                 ->values()->all();
+        } catch (ConnectionException|ConnectException $e) {
+            // External connectivity problems are operational warnings, not application errors.
+            Log::warning('Open Library temporarily unavailable', ['operation' => __FUNCTION__]);
+            return [];
         } catch (\Throwable $e) {
             report($e);
             return [];
@@ -311,6 +322,10 @@ class LibraryIsbnLookup
                 'offset' => $offset,
                 'limit' => $limit,
             ];
+        } catch (ConnectionException|ConnectException $e) {
+            // External connectivity problems are operational warnings, not application errors.
+            Log::warning('Open Library temporarily unavailable', ['operation' => __FUNCTION__]);
+            return ['editions' => [], 'total' => 0, 'offset' => $offset, 'limit' => $limit, 'error' => true];
         } catch (\Throwable $e) {
             report($e);
             return ['editions' => [], 'total' => 0, 'offset' => $offset, 'limit' => $limit, 'error' => true];
@@ -362,6 +377,10 @@ class LibraryIsbnLookup
                 'subtitle' => mb_substr((string) ($data['subtitle'] ?? ''), 0, 255),
                 'category' => $this->genreFromSubjects(is_array($data['subjects'] ?? null) ? $data['subjects'] : []),
             ];
+        } catch (ConnectionException|ConnectException $e) {
+            // External connectivity problems are operational warnings, not application errors.
+            Log::warning('Open Library temporarily unavailable', ['operation' => __FUNCTION__]);
+            return ['description' => '', 'category' => ''];
         } catch (\Throwable $e) {
             report($e);
             return ['description' => '', 'category' => ''];
