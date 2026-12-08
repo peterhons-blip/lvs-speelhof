@@ -1,0 +1,88 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Console\Commands\RunScheduledTask;
+use App\Services\SchoolContext;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\{Artisan,DB,Schema,Http,Mail};
+use Symfony\Component\Console\Tester\CommandTester;
+use Tests\TestCase;
+
+final class BackgroundTaskSafetyTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config([
+            'database.default'=>'sqlite','database.connections.sqlite.database'=>':memory:',
+            'database.connections.sqlite.url'=>null,'portal_tenancy.enabled'=>true,
+            'portal_tenancy.local_demo'=>false,'mail.default'=>'array','cache.default'=>'array',
+        ]);
+        DB::purge('sqlite');
+        self::assertSame(':memory:',DB::connection()->getDatabaseName());
+        Http::preventStrayRequests();Mail::fake();
+        Schema::create('scheduled_task_runs',function(Blueprint $t){
+            $t->id();$t->unsignedBigInteger('school_id');$t->string('task_key');$t->string('status');
+            $t->timestamp('started_at');$t->timestamp('finished_at')->nullable();$t->text('summary')->nullable();$t->timestamps();
+        });
+    }
+
+    private function runTask(string $task): int
+    {
+        $command=new RunScheduledTask();
+        $command->setLaravel($this->app);
+        return (new CommandTester($command))->execute(['task'=>$task,'--schoolid'=>1]);
+    }
+
+    public function test_all_seven_monitored_tasks_forward_original_arguments_and_school_id(): void
+    {
+        $tasks=[
+            'becoming_18'=>['leerlingen:check-18',[]],
+            'birthdays'=>['verjaardagen:check',[]],
+            'student_sync'=>['smartschool:sync-leerlingen',[]],
+            'staff_sync'=>['smartschool:sync-personeel',['--apply'=>true]],
+            'class_staff_sync'=>['smartschool:sync-klaskoppelingen',['--apply'=>true]],
+            'library_reminders'=>['bibliotheek:herinneringen',[]],
+            'secretariat_reminders'=>['leerlingen:secretariaat-herinneringen',[]],
+        ];
+        foreach ($tasks as $key=>[$command,$options]) {
+            Artisan::shouldReceive('call')->once()->withArgs(fn($name,$args)=>$name===$command && $args==($options+['--schoolid'=>1]))->andReturn(0);
+        }
+        Artisan::shouldReceive('output')->times(7)->andReturn('Klaar.');
+        foreach ($tasks as $key=>$unused) {
+            self::assertSame(0,$this->runTask($key));
+            $this->assertDatabaseHas('scheduled_task_runs',['school_id'=>1,'task_key'=>$key,'status'=>'completed']);
+        }
+        self::assertSame(7,DB::table('scheduled_task_runs')->count());
+        self::assertSame(7,DB::table('scheduled_task_runs')->whereNotNull('finished_at')->count());
+        Mail::assertNothingSent();Http::assertNothingSent();
+    }
+
+    public function test_birthday_delivery_failure_is_visible_as_warning_and_not_success(): void
+    {
+        Artisan::shouldReceive('call')->once()->with('verjaardagen:check',['--schoolid'=>1])->andReturn(0);
+        Artisan::shouldReceive('output')->once()->andReturn('Verzenden mislukt voor leerling #1 via smartschool.');
+        self::assertSame(0,$this->runTask('birthdays'));
+        $this->assertDatabaseHas('scheduled_task_runs',['task_key'=>'birthdays','school_id'=>1,'status'=>'warning']);
+    }
+
+    public function test_student_sync_summary_handles_current_output_and_partial_failures(): void
+    {
+        Artisan::shouldReceive('call')->once()->with('smartschool:sync-leerlingen',['--schoolid'=>1])->andReturn(0);
+        Artisan::shouldReceive('output')->once()->andReturn('Klaar. Processed=20, created=0, updated=2, classes_created=0, deactivated=0, reactivated=0, pending_missing=1, scancodes_updated=0, scancodes_missing=0, scancodes_conflicts=0, stamnummers_received=20, informatnummers_received=20, identifier_conflicts=0, failed_classes=1, empty_classes=0');
+        self::assertSame(0,$this->runTask('student_sync'));
+        $row=DB::table('scheduled_task_runs')->first();
+        self::assertSame('warning',$row->status);
+        self::assertStringContainsString('Verwerkt: 20',$row->summary);
+        self::assertStringContainsString('mislukte klassen: 1',$row->summary);
+    }
+
+    public function test_failed_child_command_is_recorded_as_failed(): void
+    {
+        Artisan::shouldReceive('call')->once()->withArgs(fn($name,$args)=>$name==='smartschool:sync-personeel' && $args==['--schoolid'=>1,'--apply'=>true])->andReturn(1);
+        Artisan::shouldReceive('output')->once()->andReturn('Onvolledige groep.');
+        self::assertSame(1,$this->runTask('staff_sync'));
+        $this->assertDatabaseHas('scheduled_task_runs',['task_key'=>'staff_sync','school_id'=>1,'status'=>'failed']);
+    }
+}

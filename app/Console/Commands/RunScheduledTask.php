@@ -95,19 +95,20 @@ class RunScheduledTask extends Command
     private function hasWarning(string $key, string $output): bool
     {
         if ($key === 'student_sync') {
-            return preg_match('/\b(failed_classes|scancodes_conflicts)=[1-9][0-9]*/', $output) === 1;
+            return preg_match('/\b(failed_classes|scancodes_conflicts|identifier_conflicts)=[1-9][0-9]*/', $output) === 1
+                || preg_match('/Onverwacht grote daling|QR-opvraging mislukt|WAARSCHUWING:/i', $output) === 1;
         }
         if ($key === 'library_reminders' && preg_match('/Klaar:\s*(\d+)\s+van\s+(\d+)\s+herinneringen/', $output, $m)) {
             return (int) $m[1] < (int) $m[2];
         }
-        return preg_match('/(?:^|\n).*?(?:FOUT|fout naar|MAIL FOUT|fout bij versturen)/mi', $output) === 1;
+        return preg_match('/(?:^|\n).*?(?:FOUT|mislukt|CO-ACCOUNTS NIET UITGESCHAKELD|mist geldig|E-mail uitgeschakeld: configureer|Schoolkalender ontbreekt|uitleentabellen ontbreken)/mi', $output) === 1;
     }
 
     private function summary(string $key, string $output): string
     {
         // Never expose unfiltered Smartschool log lines containing pupil names or usernames.
         if ($key === 'student_sync') {
-            if (preg_match('/Klaar\.\s*Processed=(\d+),\s*created=(\d+),\s*updated=(\d+),\s*classes_created=(\d+),\s*deactivated=(\d+),\s*scancodes_updated=(\d+),\s*scancodes_missing=(\d+),\s*scancodes_conflicts=(\d+),\s*failed_classes=(\d+),\s*empty_classes=(\d+)/', $output, $m)) {
+            if (preg_match('/Klaar\.\s*Processed=(\d+),\s*created=(\d+),\s*updated=(\d+),\s*classes_created=(\d+),\s*deactivated=(\d+),(?:\s*reactivated=\d+,\s*pending_missing=\d+,)?\s*scancodes_updated=(\d+),\s*scancodes_missing=(\d+),\s*scancodes_conflicts=(\d+),(?:\s*stamnummers_received=\d+,\s*informatnummers_received=\d+,\s*identifier_conflicts=\d+,)?\s*failed_classes=(\d+),\s*empty_classes=(\d+)/', $output, $m)) {
                 return "Verwerkt: {$m[1]}; nieuw: {$m[2]}; bijgewerkt: {$m[3]}; nieuwe klassen: {$m[4]}; gedeactiveerd: {$m[5]}; QR-codes bijgewerkt: {$m[6]}; ontbrekende QR-codes: {$m[7]}; conflicten: {$m[8]}; mislukte klassen: {$m[9]}; lege klassen: {$m[10]}.";
             }
             return 'Leerlingensync uitgevoerd; resultaat controleren in serverlog.';

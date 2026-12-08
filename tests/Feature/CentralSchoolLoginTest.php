@@ -84,6 +84,11 @@ final class CentralSchoolLoginTest extends TestCase
             ['id'=>11,'schoolid'=>1,'groupId'=>1,'smartschool_gebruikersnaam'=>'collega','voornaam'=>'Alex','name'=>'Test'],
             ['id'=>22,'schoolid'=>2,'groupId'=>2,'smartschool_gebruikersnaam'=>'collega','voornaam'=>'Alex','name'=>'Test'],
         ]);
+        Schema::create('klassen',function(Blueprint $t){$t->id();$t->unsignedInteger('schoolid');$t->string('klasnaam');});
+        Schema::create('leerlingen',function(Blueprint $t){
+            $t->id();$t->unsignedInteger('schoolid');$t->unsignedBigInteger('klasid');
+            $t->string('voornaam');$t->string('naam');$t->string('gebruikersnaam');$t->date('geboortedatum');$t->boolean('active');
+        });
         // Exercise the real HTTP middleware and controllers. Only this test
         // directory simulates two released schools; production release is unchanged.
         $this->app->instance(CentralSchoolDirectory::class,new class extends CentralSchoolDirectory {
