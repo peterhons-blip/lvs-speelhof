@@ -2,7 +2,7 @@
 @section('title','Platformbeheer · Scholen')
 @section('content')
 <main class="library-page">
-<div class="library-page-head"><div><p class="portal-eyebrow">PLATFORMBEHEER</p><h1>Scholen</h1><p>Centraal overzicht van de geregistreerde scholen.</p></div></div>
+<div class="library-page-head"><div><p class="portal-eyebrow">PLATFORMBEHEER</p><h1>Scholen</h1><p>Centraal overzicht van de geregistreerde scholen.</p></div>@if($ready)<a class="library-button library-button-primary" href="{{ route('platform.schools.create') }}">+ Nieuwe school</a>@endif</div>
 @if(session('success'))<p role="status">{{ session('success') }}</p>@endif
 @if(!$ready)<p>De nieuwe schoolconfiguratietabellen zijn nog niet geïnstalleerd in deze testomgeving.</p>@endif
 <section class="library-form-card"><p>Multischool is in voorbereiding. Alleen school 1 is beschikbaar. Andere scholen worden pas vrijgegeven na controle van alle modules, rechten en achtergrondtaken.</p>

@@ -1,0 +1,75 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/** Register a blocked school; never provision accounts, send messages or copy school 1 data. */
+final class SchoolRegistration
+{
+    /** Derive only known identity fields; refuse unknown mandatory legacy columns. */
+    public static function legacyValues(array $columns,string $name,string $number): array
+    {
+        $byName=collect($columns)->keyBy('column_name');
+        $id=$byName->get('id');
+        if (!$id || $id->column_key!=='PRI' || !str_contains(strtolower($id->extra),'auto_increment')) {
+            throw ValidationException::withMessages(['school_name'=>'De legacy-tabel scholen heeft geen bevestigde automatisch oplopende primaire ID.']);
+        }
+        foreach (['schoolnaam','instellingsnummer'] as $required) {
+            if (!$byName->has($required)) throw ValidationException::withMessages(['school_name'=>'De legacy-kolom '.$required.' ontbreekt.']);
+        }
+        $values=['schoolnaam'=>$name,'instellingsnummer'=>$number];
+        foreach (['created_at','updated_at'] as $timestamp) if ($byName->has($timestamp)) $values[$timestamp]=now();
+        $missing=[];
+        foreach ($columns as $column) {
+            if (array_key_exists($column->column_name,$values) || $column->column_name==='id') continue;
+            $extra=strtolower($column->extra);
+            if ($column->nullable==='YES' || $column->default_value!==null || str_contains($extra,'generated')) continue;
+            $missing[]=$column->column_name;
+        }
+        if ($missing) {
+            throw ValidationException::withMessages(['school_name'=>'De legacy-schoolstructuur vereist bijkomende velden: '.implode(', ',$missing).'. Registratie gestopt; geen standaardwaarden gegokt.']);
+        }
+        foreach (['schoolnaam','instellingsnummer'] as $key) {
+            $max=$byName->get($key)->max_length;
+            if ($max!==null && mb_strlen($values[$key])>(int)$max) throw ValidationException::withMessages(['school_name'=>'De invoer is te lang voor '.$key.'.']);
+        }
+        return $values;
+    }
+
+    public function register(array $data,int $actor): int
+    {
+        abort_unless(SchoolContext::mayManagePlatform($actor),403);
+        if (!in_array(DB::connection()->getDriverName(),['mysql','mariadb'],true)) {
+            throw ValidationException::withMessages(['school_name'=>'Schoolregistratie vereist de gecontroleerde MariaDB-structuur.']);
+        }
+        $tables=['scholen','school_portal_settings','school_portal_audit'];
+        $engines=DB::table('information_schema.TABLES')->where('TABLE_SCHEMA',DB::getDatabaseName())->whereIn('TABLE_NAME',$tables)->pluck('ENGINE','TABLE_NAME');
+        foreach ($tables as $table) if (strcasecmp((string)$engines->get($table),'InnoDB')!==0) throw ValidationException::withMessages(['school_name'=>'Tabel '.$table.' ontbreekt of ondersteunt geen gecontroleerde InnoDB-transactie.']);
+        $columns=DB::select('SELECT COLUMN_NAME AS column_name,COLUMN_KEY AS column_key,EXTRA AS extra,IS_NULLABLE AS nullable,COLUMN_DEFAULT AS default_value,CHARACTER_MAXIMUM_LENGTH AS max_length FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? ORDER BY ORDINAL_POSITION',['scholen']);
+        $values=self::legacyValues($columns,$data['school_name'],$data['institution_number']);
+        $host=$data['portal_host'];
+        if (!SchoolPortalSettings::validPortalHost($host) || !SchoolPortalSettings::validSmartschoolHost($data['smartschool_host'])
+            || SchoolContext::resolveHost($host,(string)config('portal_tenancy.hosts_json'))!==null
+            || strcasecmp((string)parse_url((string)config('app.url'),PHP_URL_HOST),$host)===0) {
+            throw ValidationException::withMessages(['portal_host'=>'Gebruik een geldige, nog niet toegewezen portaalhost en Smartschool-host.']);
+        }
+        return DB::transaction(function()use($data,$actor,$values,$host){
+            // All registrations take the same existing lock; concurrent host writes
+            // are also protected by the unique portal_host index.
+            if (!DB::table('scholen')->where('id',1)->lockForUpdate()->first()) throw ValidationException::withMessages(['school_name'=>'De bestaande school 1 ontbreekt.']);
+            if (DB::table('scholen')->where('schoolnaam',$data['school_name'])->where('instellingsnummer',$data['institution_number'])->exists()) throw ValidationException::withMessages(['school_name'=>'Deze schoolidentiteit bestaat al.']);
+            if (DB::table('school_portal_settings')->where('portal_host',$host)->exists()) throw ValidationException::withMessages(['portal_host'=>'Deze portaalhost is reeds in gebruik.']);
+            $school=(int)DB::table('scholen')->insertGetId($values);
+            if ($school<=1) throw new \LogicException('Een nieuwe school moet een afzonderlijk school-ID krijgen.');
+            DB::table('school_portal_settings')->insert([
+                'school_id'=>$school,'school_name'=>$data['school_name'],'campus'=>$data['campus']??null,
+                'city'=>$data['city'],'portal_name'=>'Schoolportaal','portal_host'=>$host,'smartschool_host'=>$data['smartschool_host'],
+                'modules'=>'[]','external_messages_enabled'=>false,'updated_by'=>$actor,'created_at'=>now(),'updated_at'=>now(),
+            ]);
+            DB::table('school_portal_audit')->insert(['school_id'=>$school,'actor_id'=>$actor,'event'=>'school_registered_blocked','changed_fields'=>'["school_identity","portal_host"]','created_at'=>now()]);
+            return $school;
+        },3);
+    }
+}

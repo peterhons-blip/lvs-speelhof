@@ -31,6 +31,31 @@ final class PlatformSchoolsController extends Controller
         return response()->view('platform.schools',compact('schools','ready','configured'))->header('Cache-Control','private, no-store');
     }
 
+    public function create(Request $request,LibraryAccess $access)
+    {
+        $this->authorizePlatform($request,$access);
+        abort_unless(Schema::hasTable('school_portal_settings') && Schema::hasTable('school_portal_audit'),409);
+        return response()->view('platform.school-create')->header('Cache-Control','private, no-store');
+    }
+
+    public function store(Request $request,LibraryAccess $access,\App\Services\SchoolRegistration $registration)
+    {
+        $actor=$this->authorizePlatform($request,$access);
+        $data=$request->validate([
+            'school_name'=>'required|string|max:180','institution_number'=>'required|string|regex:/^\d{1,12}$/D',
+            'campus'=>'nullable|string|max:120','city'=>'required|string|max:120',
+            'portal_host'=>['required','string','max:253',fn($a,$v,$fail)=>SchoolPortalSettings::validPortalHost($v)?:$fail('Ongeldige portaalhost.')],
+            'smartschool_host'=>['required','string','max:253',fn($a,$v,$fail)=>SchoolPortalSettings::validSmartschoolHost($v)?:$fail('Ongeldige Smartschool-host.')],
+        ]);
+        try {
+            $id=$registration->register($data,$actor);
+        } catch (\Illuminate\Database\QueryException $e) {
+            report($e);
+            return back()->withInput()->withErrors(['school_name'=>'School niet geregistreerd. De databank heeft de invoer geweigerd; controleer de legacy-structuur en unieke sleutels.']);
+        }
+        return redirect()->route('platform.schools.edit',$id)->with('success','School geregistreerd als geblokkeerde omgeving. Stel de modules en koppelingen verder in.');
+    }
+
     public function edit(Request $request,LibraryAccess $access,int $school)
     {
         $this->authorizePlatform($request,$access);

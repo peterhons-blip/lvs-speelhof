@@ -51,3 +51,6 @@ Alle zeven gemonitorde taken en de EMA-outbox accepteren expliciet `--schoolid`.
 - Module- en rechtenchecks, schoolgebonden voorvertoningen en ontvangers.
 - Platformbeheer: logo-upload (PNG, PHP GD vereist) en planning per school. De zeven bestaande nachtelijke jobs en EMA-outbox blijven alleen voor school 1 ingepland; nieuwe planningen zijn voorbereiding en voeren niets uit. School 1 behoudt de bestaande instellingen.
 - Een nieuwe school registreren/activeren blijft afhankelijk van de legacy schema-audit en integratietests. Geen migraties uitvoeren op productie voor die controle.
+
+## Registratie van bijkomende scholen
+Platformbeheer heeft een registratieformulier dat de werkelijke MariaDB-metadata controleert en één nieuwe, geblokkeerde `scholen`-rij met aparte configuratie en audit in één InnoDB-transactie aanmaakt. Onbekende verplichte legacy-velden, ontbrekende auto-increment-ID, te lange waarden of conflicterende hostnamen stoppen de registratie. Geen overname van legacy-geheimen, leerlingen, personeel of rechten; modules en verzending beginnen uitgeschakeld. De echte `scholen`-structuur moet nog gecontroleerd worden. Registratie blijft los van technische vrijgave.

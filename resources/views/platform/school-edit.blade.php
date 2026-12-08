@@ -4,6 +4,7 @@
 <style>.platform-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:16px}.platform-fields label{display:block;font-weight:600}.platform-fields input:not([type=checkbox]){width:100%;margin-top:5px}.platform-fields small{display:block;margin-top:4px;color:#526477}</style>
 <main class="library-page">
 <div class="library-page-head"><div><p class="portal-eyebrow">PLATFORMBEHEER / SCHOLEN</p><h1>{{ $record->schoolnaam }}</h1><p>School-ID {{ $record->id }} · Voorbereiding, niet vrijgegeven</p></div><a class="library-button library-button-secondary" href="{{ route('platform.schools.index') }}">Terug</a></div>
+@if(session('success'))<p role="status" class="library-message">{{ session('success') }}</p>@endif
 @if($errors->any())<div role="alert" class="ema-notice">@foreach($errors->all() as $error)<p>{{ $error }}</p>@endforeach</div>@endif
 <form method="post" action="{{ route('platform.schools.update',$record->id) }}" autocomplete="off">@csrf
 <section class="library-form-card"><h2>Schoolidentiteit</h2><div class="platform-fields">
