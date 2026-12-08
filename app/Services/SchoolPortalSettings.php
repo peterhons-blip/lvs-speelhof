@@ -53,6 +53,11 @@ final class SchoolPortalSettings
 
     public function branding(): array
     {
+        if (CentralSchoolSession::enabled() && !session('ss_user')) {
+            $name=config('portal_tenancy.central_name','Schoolportaal');
+            return ['name'=>$name,'school_name'=>$name,'campus'=>'','city'=>'','logo'=>null,
+                'logo_url'=>null,'mark_url'=>null,'favicon_url'=>null,'favicon_type'=>'image/png'];
+        }
         if (SchoolContext::id()===1) return [
             'name'=>config('portal_tenancy.name'),'school_name'=>config('portal_tenancy.school_name'),
             'campus'=>config('portal_tenancy.campus'),'city'=>config('portal_tenancy.city'),
@@ -76,7 +81,7 @@ final class SchoolPortalSettings
             'url'=>config('services.smartschool.url'),
         ];
         $row=$this->row();
-        if (!self::validSmartschoolHost($row->smartschool_host) || !self::validPortalHost($row->portal_host)
+        if (!self::validSmartschoolHost($row->smartschool_host) || !self::validPortalHost((string)$row->portal_host)
             || !$row->oauth_client_id || !$row->oauth_client_secret) throw new RuntimeException('Smartschool OAuth is niet geconfigureerd voor deze school.');
         return ['client_id'=>$row->oauth_client_id,'client_secret'=>Crypt::decryptString($row->oauth_client_secret),
             'redirect_uri'=>'https://'.$row->portal_host.'/auth/smartschool/callback','url'=>'https://'.$row->smartschool_host];
@@ -157,7 +162,7 @@ final class SchoolPortalSettings
             if (!filter_var($base,FILTER_VALIDATE_URL) || !in_array(parse_url($base,PHP_URL_SCHEME),['https','http'],true)) throw new RuntimeException('Ongeldige APP_URL.');
         } else {
             $host=$this->row()->portal_host;
-            if (!self::validPortalHost($host)) throw new RuntimeException('Ongeldige schoolhost.');
+            if (!self::validPortalHost((string)$host)) throw new RuntimeException('Ongeldige schoolhost.');
             $base='https://'.$host;
         }
         return $base.'/'.ltrim(route($name,$parameters,false),'/');

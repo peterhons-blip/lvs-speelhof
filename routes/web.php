@@ -16,6 +16,8 @@ Route::get('/login', [SmartschoolController::class, 'redirect'])->name('login');
 Route::get('/auth/smartschool/callback', [SmartschoolController::class, 'callback'])->name('smartschool.callback');
 Route::get('/logout', [SmartschoolController::class, 'logout'])->name('logout');
 Route::get('/scholen-kiezen',[\App\Http\Controllers\Auth\CentralSchoolController::class,'index'])->name('central.schools.index');
+Route::get('/s/{slug}/login',[\App\Http\Controllers\Auth\CentralSchoolController::class,'schoolLogin'])->where('slug','[a-z0-9-]{1,80}')->name('central.school.login');
+Route::get('/s/{slug}/logo.png',[\App\Http\Controllers\Auth\CentralSchoolController::class,'schoolLogo'])->where('slug','[a-z0-9-]{1,80}')->name('central.school.logo');
 Route::post('/scholen-kiezen/{school}',[\App\Http\Controllers\Auth\CentralSchoolController::class,'select'])->whereNumber('school')->middleware('throttle:30,1')->name('central.schools.select');
 Route::get('/scholen-kiezen/test-login',function(\Illuminate\Http\Request $request){
     abort_unless(\App\Services\CentralSchoolSession::enabled() && \App\Services\LocalSchoolDemo::enabled(),404);

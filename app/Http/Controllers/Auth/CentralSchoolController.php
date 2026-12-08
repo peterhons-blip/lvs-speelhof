@@ -24,6 +24,26 @@ final class CentralSchoolController extends Controller
         ])->header('Cache-Control','private, no-store');
     }
 
+    public function schoolLogin(Request $request,string $slug)
+    {
+        abort_unless(Central::enabled(),404);
+        abort_if($request->session()->has('portal_preview'),403);
+        $school=Central::bySlug($slug);
+        abort_unless($school,404);
+        $external=in_array($request->session()->get('ss_user.principal_type'),['leerling','coaccount'],true);
+        return response()->view('auth.school-login',[
+            'school'=>$school,'account'=>Central::account($request,$school->id),'external'=>$external,
+        ])->header('Cache-Control','private, no-store');
+    }
+
+    public function schoolLogo(string $slug)
+    {
+        abort_unless(Central::enabled(),404);
+        $school=Central::bySlug($slug);
+        abort_unless($school && $school->id>1,404);
+        return \App\Services\SchoolBrand::response($school->id);
+    }
+
     public function select(Request $request,int $school)
     {
         $this->authorizeChoice($request);

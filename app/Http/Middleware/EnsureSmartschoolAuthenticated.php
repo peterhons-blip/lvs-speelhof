@@ -15,6 +15,10 @@ class EnsureSmartschoolAuthenticated
         // Staat er een user in de sessie?
         if (!$request->session()->has('ss_user')) {
             // Bewaar waar de gebruiker eigenlijk heen wilde
+            if (\App\Services\CentralSchoolSession::enabled()) {
+                \App\Services\CentralSchoolSession::setIntent($request,\App\Services\SchoolContext::id());
+                return redirect()->route('central.schools.index');
+            }
             $request->session()->put('intended_url', $request->fullUrl());
             return redirect()->route('login');
             

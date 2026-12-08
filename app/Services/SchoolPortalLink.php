@@ -7,6 +7,12 @@ final class SchoolPortalLink
 {
     public static function forSchool(int $id,string $name,?string $configuredHost): ?string
     {
+        if (CentralSchoolSession::enabled()) {
+            $school=CentralSchoolSession::school($id);
+            $origin=CentralSchoolSession::origin();
+            if (!$school || !$origin || CentralSchoolSession::bySlug($school->slug)?->id!==$id) return null;
+            return $origin.'/s/'.$school->slug.'/login';
+        }
         $base=(string)config('app.url');
         $host=$id===1?(string)parse_url($base,PHP_URL_HOST):(string)$configuredHost;
         if (!SchoolPortalSettings::validPortalHost($host)) return null;

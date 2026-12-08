@@ -44,7 +44,8 @@ final class CentralSchoolSession
         $origin=self::origin();
         return self::enabled() && config('portal_tenancy.enabled') && $origin!==null
             && $origin===$request->getSchemeAndHttpHost()
-            && !config('session.domain') && config('session.driver')!=='cookie';
+            && !config('session.domain') && config('session.driver')!=='cookie'
+            && (LocalSchoolDemo::enabled() || config('session.secure')===true || app()->environment('testing'));
     }
 
     public static function platformHost(?string $value): ?string
@@ -68,7 +69,7 @@ final class CentralSchoolSession
             $ids=$demo?[1,2]:SchoolContext::releasedSchools();
             if (!$ids || !Schema::hasTable('scholen')) return collect();
             $settings=Schema::hasTable('school_portal_settings')
-                ? DB::table('school_portal_settings')->whereIn('school_id',$ids)->get(['school_id','school_name','smartschool_host'])->keyBy('school_id')
+                ? DB::table('school_portal_settings')->whereIn('school_id',$ids)->get(array_merge(['school_id','school_name','smartschool_host'],Schema::hasColumn('school_portal_settings','portal_slug')?['portal_slug']:[]))->keyBy('school_id')
                 : collect();
             return DB::table('scholen')->whereIn('id',$ids)->orderBy('schoolnaam')->get(['id','schoolnaam'])
                 ->map(function($row)use($settings,$demo){
@@ -80,7 +81,8 @@ final class CentralSchoolSession
                         ? ($demo?'lvs-demo-a.smartschool.be':self::platformHost(config('services.smartschool.url')))
                         : self::platformHost($config?->smartschool_host);
                     if (!$host || ($demo && $id===2 && $host!=='lvs-demo-b.smartschool.be')) return null;
-                    return (object)['id'=>$id,'name'=>$config?->school_name??$row->schoolnaam,'host'=>$host];
+                    return (object)['id'=>$id,'name'=>$id===1?(string)config('portal_tenancy.school_name'):$config->school_name,
+                        'host'=>$host,'slug'=>SchoolPortalSlug::forSchool($id,$config?->portal_slug)];
                 })->filter()->keyBy('id');
         };
         // Same immutable release/host snapshot within one HTTP request.
@@ -93,6 +95,13 @@ final class CentralSchoolSession
     public static function school(int $id): ?object
     {
         return self::schools()->get($id);
+    }
+
+    public static function bySlug(string $slug): ?object
+    {
+        if (!SchoolPortalSlug::valid($slug)) return null;
+        $matches=self::schools()->filter(fn($school)=>$school->slug===$slug);
+        return $matches->count()===1?$matches->first():null;
     }
 
     public static function oauthReady(): bool
@@ -155,7 +164,7 @@ final class CentralSchoolSession
     {
         return self::schools()->map(function($school)use($request){
             $identity=self::account($request,$school->id);
-            return (object)['id'=>$school->id,'name'=>$school->name,
+            return (object)['id'=>$school->id,'name'=>$school->name,'slug'=>$school->slug,
                 'current'=>($request->session()->get('ss_user.school_id')===$school->id),
                 'account'=>$identity?trim(($identity['voornaam']??'').' '.($identity['naam']??'')):null,
                 'role'=>$identity['groupname']??null];
@@ -194,6 +203,8 @@ final class CentralSchoolSession
     {
         abort_unless(self::school($school),404);
         $accounts=self::bank($request);
+        // Reauthentication must not leave the old credential for that school usable.
+        unset($accounts[$school]);
         $intent=self::intent($request,$school);
         self::reset($request,$accounts,$intent);
         $request->session()->put(self::PENDING,$school);
