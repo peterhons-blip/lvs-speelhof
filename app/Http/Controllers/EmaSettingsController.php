@@ -71,6 +71,24 @@ class EmaSettingsController extends Controller
             $data['groupStaff']=SchoolSubjectGroups::installed()?SchoolSubjectGroups::staff(\App\Services\SchoolContext::id()):collect();
         } elseif (in_array($tab,['approvals','recipients'],true)) {
             $data=array_merge($data,$this->ema->choices($actor));
+            if ($tab==='recipients') {
+                $preview=['user'=>[],'role'=>[],'function'=>[],'teachers'=>[],'mentors'=>[],'group_responsible'=>[],'group_members'=>[]];
+                $eligible=$data['staff']->filter(fn($person)=>$this->ema->staffCan($person,'ema.view'));
+                $names=fn($ids)=>$eligible->only(array_map('intval',$ids))->map(fn($person)=>EmaWorkflow::name($person))->values()->all();
+                foreach ($data['staff'] as $id=>$person) $preview['user'][$id]=$names([$id]);
+                foreach (LibraryAccess::ROLES as $key=>$role) $preview['role'][$key]=$names($data['staff']->filter(fn($person)=>mb_strtolower($person->groupname)===mb_strtolower($role))->keys()->all());
+                foreach (StaffFunctions::LABELS as $key=>$label) $preview['function'][$key]=$names($settings['functions'][$key]??[]);
+                foreach ($settings['groups'] as $key=>$group) {
+                    $preview['group_responsible'][$key]=$names([$group['responsible_id']??0]);
+                    $preview['group_members'][$key]=$names($group['members']??[]);
+                }
+                $links=$this->ema->classLinks()->whereIn('kind',['teacher','mentor'])->get(['class_id','user_id','kind']);
+                foreach ($links->groupBy('class_id') as $id=>$rows) {
+                    $preview['teachers'][$id]=$names($rows->where('kind','teacher')->pluck('user_id')->all());
+                    $preview['mentors'][$id]=$names($rows->where('kind','mentor')->pluck('user_id')->all());
+                }
+                $data['recipientPreview']=$preview;
+            }
             if ($tab==='approvals') {
                 $groupStaff=SchoolSubjectGroups::installed()?SchoolSubjectGroups::staff(\App\Services\SchoolContext::id()):collect();
                 $rights=[];

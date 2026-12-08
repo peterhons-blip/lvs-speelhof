@@ -11,6 +11,26 @@
             row.querySelectorAll('[data-step-field]').forEach(x=>{x.name='steps['+i+']['+x.dataset.stepField+']';});
         });
     }
+    const previewData=document.getElementById('ema-recipient-preview-data');
+    const previews=previewData?JSON.parse(previewData.textContent):{};
+    function preview(row){
+        const output=row.querySelector('[data-ema-recipient-preview]');
+        if(!output)return;
+        const type=row.querySelector('[data-ema-target]').value;
+        let key=row.querySelector('[data-ema-value]').value;
+        if(['teachers','mentors'].includes(type))key=row.querySelector('select[name$="[class_id]"]').value==='0'?'':row.querySelector('select[name$="[class_id]"]').value;
+        if(['group_responsible','group_members'].includes(type))key=row.querySelector('select[name$="[group]"]').value;
+        if(!Object.prototype.hasOwnProperty.call(previews,type)){
+            output.textContent='Concrete ontvangers worden bepaald per EMA-aanvraag.';
+            return;
+        }
+        if(!key){
+            output.textContent=['user','role','function'].includes(type)?'Kies een ontvanger.':'Concrete ontvangers worden bepaald per EMA-aanvraag.';
+            return;
+        }
+        const names=Object.prototype.hasOwnProperty.call(previews[type],key)?previews[type][key]:[];
+        output.textContent=names.length?names.length+' mogelijke ontvanger(s) met EMA-inzagerecht: '+names.join(', '):'Geen actieve ontvangers met EMA-inzagerecht gevonden voor deze keuze.';
+    }
     function target(row){
         const type=row.querySelector('[data-ema-target]');
         if(!type)return;
@@ -23,6 +43,7 @@
         if(row.classList.contains('ema-recipient-row'))field.hidden=!required;
         value.querySelectorAll('option[data-target-type]').forEach(o=>{o.disabled=o.dataset.targetType!==type.value;o.hidden=o.disabled;});
         if(value.selectedOptions[0]&&value.selectedOptions[0].disabled)value.value='';
+        preview(row);
     }
     function counts(){
         form.querySelectorAll('[data-ema-recipient-list]').forEach(list=>{
@@ -60,6 +81,7 @@
     form.addEventListener('change',e=>{
         dirty=true;
         if(e.target.matches('[data-ema-target]'))target(e.target.closest('[data-ema-row]'));
+        else if(e.target.closest('[data-ema-row]'))preview(e.target.closest('[data-ema-row]'));
     });
     form.addEventListener('click',e=>{
         const remove=e.target.closest('[data-ema-remove]');

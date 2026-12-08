@@ -17,6 +17,7 @@ final class StaffFunctions
         'lls'=>'Leerlingensecretariaat (LLS)',
         'llb'=>'Leerlingenbegeleiding (LLB)',
         'boekhouding'=>'Boekhouding',
+        'planner'=>'Planner (planning en uurroosters)',
         'ict'=>'ICT-coördinator',
         'preventie'=>'Preventieadviseur',
         'bibliotheek'=>'Bibliotheekverantwoordelijke',

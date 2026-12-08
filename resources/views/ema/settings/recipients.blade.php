@@ -16,6 +16,7 @@ $eventDescriptions=[
 'tickets'=>['Bus / trein','Alleen na goedkeuring van een EMA met bus- of treinvervoer.',''],
 ];
 @endphp
+<script type="application/json" id="ema-recipient-preview-data">@json($recipientPreview, JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT)</script>
 <datalist id="ema-rule-subjects">@foreach($allSubjects as $subject)<option value="{{ $subject }}">@endforeach</datalist>
 <section class="library-form-card ema-card">
 <h2>Wie krijgt wanneer een Smartschool-bericht?</h2>

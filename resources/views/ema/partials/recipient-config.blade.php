@@ -17,6 +17,7 @@ $hasFilters=!empty($rule['ema_category'])||!empty($rule['subject'])||!empty($rul
 </select></div>
 <button type="button" class="library-button library-button-secondary ema-danger" data-ema-remove aria-label="Ontvanger verwijderen">Verwijderen</button>
 </div>
+<p class="ema-help" data-ema-recipient-preview aria-live="polite"></p>
 <details class="ema-recipient-filters" @if($hasFilters) open @endif>
 <summary>{{ $hasFilters?'Voorwaarden ingesteld':'Alle aanvragen voor deze gebeurtenis · voorwaarden toevoegen' }}</summary>
 <div class="ema-recipient-filter-grid">
