@@ -28,7 +28,10 @@ final class PlatformSchoolsController extends Controller
         $ready=Schema::hasTable('school_portal_settings') && Schema::hasTable('school_portal_audit');
         $configured=$ready?DB::table('school_portal_settings')->select('school_id','portal_host','smartschool_host')->get()->keyBy('school_id'):collect();
         $schools=DB::table('scholen')->select('id','schoolnaam','instellingsnummer')->orderBy('schoolnaam')->get();
-        return response()->view('platform.schools',compact('schools','ready','configured'))->header('Cache-Control','private, no-store');
+        $portalLinks=$schools->mapWithKeys(fn($school)=>[
+            $school->id=>\App\Services\SchoolPortalLink::forSchool((int)$school->id,$school->schoolnaam,$configured->get($school->id)?->portal_host),
+        ]);
+        return response()->view('platform.schools',compact('schools','ready','configured','portalLinks'))->header('Cache-Control','private, no-store');
     }
 
     public function create(Request $request,LibraryAccess $access)

@@ -74,9 +74,9 @@ final class SchoolLayoutRenderTest extends TestCase
         ]))->middleware('web');
     }
 
-    private function identity(string $username,string $name,int $id,string $role): array
+    private function identity(string $username,string $name,int $id,string $role,int $school=2): array
     {
-        return ['school_id'=>2,'id'=>(string)$id,'principal_type'=>'staff','gebruikersnaam'=>$username,'voornaam'=>'Test','naam'=>$name,'groupname'=>$role];
+        return ['school_id'=>$school,'id'=>(string)$id,'principal_type'=>'staff','gebruikersnaam'=>$username,'voornaam'=>'Test','naam'=>$name,'groupname'=>$role];
     }
 
     public function test_public_school_login_renders(): void
@@ -91,10 +91,30 @@ final class SchoolLayoutRenderTest extends TestCase
             ->assertSee('Mijn bibliotheek')->assertDontSee('Platformbeheer')->assertDontSee('Inloggen als');
     }
 
+    public function test_platform_button_is_in_account_bar_for_explicitly_authorized_ict(): void
+    {
+        $context=new SchoolContext();
+        $context->bind(1);
+        $this->app->instance(SchoolContext::class,$context);
+        config(['portal_tenancy.platform_admin_ids'=>'11']);
+        $response=$this->withSession(['ss_user'=>$this->identity('collega','Collega A',11,'ICT-coördinator',1)])
+            ->get('/__test-school-layout')->assertOk()->assertSee('Platformbeheer');
+        $html=$response->getContent();
+        self::assertStringContainsString('portal-platform-link',$html);
+        self::assertLessThan(strpos($html,'WERKOMGEVING'),strpos($html,'portal-platform-link'));
+    }
+
+    public function test_secondary_ict_cannot_open_platform_management_even_with_allowlisted_id(): void
+    {
+        config(['portal_tenancy.platform_admin_ids'=>'22']);
+        $this->withSession(['ss_user'=>$this->identity('ict.b','Beheerder B',22,'ICT-coördinator')])
+            ->get('/platform/scholen')->assertForbidden();
+    }
+
     public function test_secondary_ict_picker_only_displays_own_school(): void
     {
         $this->withSession(['ss_user'=>$this->identity('ict.b','Beheerder B',22,'ICT-coördinator')])
             ->get('/__test-school-layout')->assertOk()->assertSee('Inloggen als')->assertSee('Collega B')
-            ->assertSee('ZichtbaarB')->assertDontSee('AlleenSchoolA')->assertDontSee('GeheimA');
+            ->assertSee('ZichtbaarB')->assertDontSee('AlleenSchoolA')->assertDontSee('GeheimA')->assertDontSee('Platformbeheer');
     }
 }

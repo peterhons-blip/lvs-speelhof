@@ -14,7 +14,7 @@
     @if($schoolBrand['favicon_url'])<link rel="icon" type="{{ $schoolBrand['favicon_type'] }}" href="{{ $schoolBrand['favicon_url'] }}">@endif
     @if($schoolBrand['mark_url'])<link rel="apple-touch-icon" href="{{ $schoolBrand['mark_url'] }}">@endif
     <link rel="stylesheet" href="{{ asset('css/lvs.css') }}">
-    <link rel="stylesheet" href="{{ asset('css/portal.css') }}?v=56">
+    <link rel="stylesheet" href="{{ asset('css/portal.css') }}?v=57">
     <link rel="stylesheet" href="{{ asset('css/lvs-modern.css') }}?v=6">
 </head>
 <body class="portal-body">
@@ -39,6 +39,9 @@
                 @if(!session('portal_preview') && app(\App\Services\LibraryAccess::class)->role(request()) === 'ict_coordinator')
                     @include('partials.portal-preview-picker')
                 @endif
+                @if(!session('portal_preview') && app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && \App\Services\SchoolContext::mayManagePlatform(app(\App\Services\LibraryAccess::class)->staffId(request())??0))
+                    <a href="{{ route('platform.schools.index') }}" class="portal-logout portal-platform-link" @if(request()->routeIs('platform.*')) aria-current="page" @endif>Platformbeheer</a>
+                @endif
                 <a href="{{ route('logout') }}" class="portal-logout">Uitloggen</a>
             </div>
         </header>
@@ -55,9 +58,6 @@
             <aside id="portal-navigation" class="portal-sidebar" aria-label="Hoofdnavigatie">
                 <div class="portal-mobile-nav-heading"><strong>Menu</strong><button type="button" class="portal-mobile-close" aria-label="Menu sluiten">×</button></div>
                 <span class="portal-sidebar-label">WERKOMGEVING</span>
-                @if(!session('portal_preview') && app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && \App\Services\SchoolContext::mayManagePlatform(app(\App\Services\LibraryAccess::class)->staffId(request())??0))
-                <a class="portal-nav-link {{ request()->routeIs('platform.*')?'is-current':'' }}" href="{{ route('platform.schools.index') }}">⚙ Platformbeheer</a>
-                @endif
                 <nav class="portal-nav" aria-label="Modules">
                     <a href="{{ route('home') }}" class="portal-nav-link {{ (request()->routeIs('home') || (request()->routeIs('external.dashboard') && request('section','dashboard')==='dashboard')) ? 'is-current' : '' }}" @if(request()->routeIs('home')) aria-current="page" @endif>
                         <span class="portal-nav-icon" aria-hidden="true">⌂</span> Dashboard

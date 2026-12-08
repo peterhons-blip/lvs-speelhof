@@ -21,12 +21,17 @@
                 <p class="portal-eyebrow">{{ mb_strtoupper($schoolBrand['campus']?:$schoolBrand['school_name']) }}</p>
                 <h1 id="login-title">{{ $schoolBrand['name'] }}</h1>
                 <p class="portal-login-lead">Eén centrale plek voor leerlingenbegeleiding, aanvragen en schooladministratie.</p>
-                <a class="portal-login-cta" href="{{ route('login') }}">
-                    <span class="portal-smartschool-mark" aria-hidden="true">S</span>
-                    Aanmelden via Smartschool
-                    <span aria-hidden="true">→</span>
-                </a>
-                <p class="portal-login-help">Meld je aan met je Smartschool-account van {{ $schoolBrand['school_name'] }}.</p>
+                @if(\App\Services\LocalSchoolDemo::enabled())
+                    <a class="portal-login-cta" href="{{ url('/fake-login') }}">Aanmelden als testcollega <span aria-hidden="true">→</span></a>
+                    <p class="portal-login-help">Lokale testomgeving met fictieve accounts. <a href="{{ url('/fake-login?as=ict') }}">Testen als ICT-coördinator</a></p>
+                @else
+                    <a class="portal-login-cta" href="{{ route('login') }}">
+                        <span class="portal-smartschool-mark" aria-hidden="true">S</span>
+                        Aanmelden via Smartschool
+                        <span aria-hidden="true">→</span>
+                    </a>
+                    <p class="portal-login-help">Meld je aan met je Smartschool-account van {{ $schoolBrand['school_name'] }}.</p>
+                @endif
             </section>
             <aside class="portal-login-art" aria-hidden="true">
                 <div class="portal-art-orbit portal-art-orbit-one"></div>

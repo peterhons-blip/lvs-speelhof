@@ -1151,3 +1151,7 @@ a.portal-page-link:hover,a.portal-page-link:focus-visible{border-color:#81b7c5;b
 .library-page-head .ema-actions,.library-page-head .portal-role-actions{justify-content:flex-end;flex-wrap:wrap;margin-top:0}
 .library-form-card>p{margin:0 0 16px}
 @media(max-width:760px){.library-page-head>div:first-child{flex-basis:auto}.library-page-head .ema-actions,.library-page-head .portal-role-actions{justify-content:flex-start}}
+
+/* Platform-wide administration belongs in the account bar, not the school navigation. */
+.portal-platform-link{margin-left:0;white-space:nowrap}
+.portal-platform-link[aria-current="page"]{background:rgba(255,255,255,.17);border-color:#BCDCDD}
