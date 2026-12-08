@@ -54,5 +54,5 @@
 </form>
 @endif
 </main>
-<script src="{{ asset('js/ema-settings.js') }}?v=4" defer></script>
+<script src="{{ asset('js/ema-settings.js') }}?v=5" defer></script>
 @endsection

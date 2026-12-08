@@ -33,6 +33,7 @@
         output.textContent=(names.length?names.length+' mogelijke ontvanger(s): '+names.join(', '):'Geen actieve ontvangers met EMA-inzagerecht.')
             +(excluded.length?' | Ontvangen geen bericht: '+excluded.join(', '):(!names.length?' Geen gekoppelde personeelsleden gevonden.':''));
     }
+    const optionCache=new WeakMap();
     function target(row){
         const type=row.querySelector('[data-ema-target]');
         if(!type)return;
@@ -43,8 +44,23 @@
         const field=row.querySelector('[data-ema-value-field]');
         field.style.opacity=required?'1':'.45';
         if(row.classList.contains('ema-recipient-row'))field.hidden=!required;
-        value.querySelectorAll('option[data-target-type]').forEach(o=>{o.disabled=o.dataset.targetType!==type.value;o.hidden=o.disabled;});
-        if(value.selectedOptions[0]&&value.selectedOptions[0].disabled)value.value='';
+        const previous=value.selectedOptions[0];
+        const selected=previous?.dataset.targetType===type.value?previous.value:'';
+        if(!optionCache.has(value)) {
+            optionCache.set(value,Array.from(value.querySelectorAll('option[data-target-type]')).map(o=>({type:o.dataset.targetType,value:o.value,label:o.textContent})));
+        }
+        const labels={role:'Schoolrol',function:'Personeelsfunctie',user:'Personeelslid'};
+        field.querySelector('label').textContent=labels[type.value]||'Ontvanger';
+        value.replaceChildren(new Option('Kies...', ''));
+        if(required) {
+            for(const item of optionCache.get(value).filter(o=>o.type===type.value)){
+                const option=new Option(item.label,item.value);
+                option.dataset.targetType=item.type;
+                value.add(option);
+            }
+            value.value=selected;
+            if(value.selectedIndex<0)value.value='';
+        }
         preview(row);
     }
     function counts(){
