@@ -2,6 +2,7 @@ name: Multischool isolation tests
 on:
   push:
     branches:
+      - main
       - feature/multischool
   workflow_dispatch:
 permissions:

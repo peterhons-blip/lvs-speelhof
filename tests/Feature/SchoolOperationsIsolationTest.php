@@ -90,6 +90,51 @@ final class SchoolOperationsIsolationTest extends TestCase
         self::assertEqualsCanonicalizing(['A','Legacy unknown'],SchoolAudit::table('portal_sent_items')->pluck('subject')->all());
     }
 
+    private function legacyAuditFixture(): void
+    {
+        Schema::create('scholen',fn(Blueprint $t)=>$t->id());
+        DB::table('scholen')->insert(['id'=>1]);
+        foreach (['users','leerlingen','klassen'] as $table) {
+            Schema::create($table,fn(Blueprint $t)=>[$t->id(),$t->unsignedInteger('schoolid')->nullable()]);
+            DB::table($table)->insert(['schoolid'=>1]);
+        }
+        foreach (['scheduled_task_runs','birthday_18_privacy_audit'] as $table) {
+            Schema::create($table,fn(Blueprint $t)=>[$t->id(),$t->unsignedBigInteger('school_id')->nullable()]);
+            DB::table($table)->insert(['school_id'=>null]);
+        }
+        DB::table('portal_sent_items')->insert([
+            ['school_id'=>null,'subject'=>'Legacy A'],
+            ['school_id'=>1,'subject'=>'Current A'],
+        ]);
+    }
+
+    public function test_legacy_audit_preview_and_apply_only_restore_unclassified_school_one_records(): void
+    {
+        $this->legacyAuditFixture();
+        $this->artisan('portal:restore-legacy-audit')->assertSuccessful();
+        self::assertSame(1,DB::table('portal_sent_items')->whereNull('school_id')->count());
+        $this->artisan('portal:restore-legacy-audit',['--apply'=>true])->assertSuccessful();
+        self::assertSame(2,DB::table('portal_sent_items')->where('school_id',1)->count());
+        self::assertSame(1,DB::table('scheduled_task_runs')->where('school_id',1)->count());
+        self::assertSame(1,DB::table('birthday_18_privacy_audit')->where('school_id',1)->count());
+        $this->artisan('portal:restore-legacy-audit',['--apply'=>true])->assertSuccessful();
+        self::assertSame(2,DB::table('portal_sent_items')->count());
+        $this->school(2);
+        self::assertSame(0,SchoolAudit::table('portal_sent_items')->count());
+    }
+
+    public function test_legacy_audit_restore_refuses_other_schools_without_changing_records(): void
+    {
+        $this->legacyAuditFixture();
+        DB::table('scholen')->insert(['id'=>2]);
+        $this->artisan('portal:restore-legacy-audit',['--apply'=>true])->assertFailed();
+        self::assertSame(1,DB::table('portal_sent_items')->whereNull('school_id')->count());
+        DB::table('scholen')->where('id',2)->delete();
+        DB::table('scheduled_task_runs')->insert(['school_id'=>2]);
+        $this->artisan('portal:restore-legacy-audit',['--apply'=>true])->assertFailed();
+        self::assertSame(1,DB::table('portal_sent_items')->whereNull('school_id')->count());
+    }
+
     public function test_legacy_activity_history_requires_verified_school_one_ownership(): void
     {
         $original=storage_path();
