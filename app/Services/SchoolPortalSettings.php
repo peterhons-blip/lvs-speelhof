@@ -58,14 +58,34 @@ final class SchoolPortalSettings
             return ['name'=>$name,'school_name'=>$name,'campus'=>'','city'=>'','logo'=>null,
                 'logo_url'=>null,'mark_url'=>null,'favicon_url'=>null,'favicon_type'=>'image/png'];
         }
-        if (SchoolContext::id()===1) return [
+        if (SchoolContext::id()===1) return $this->primaryBranding();
+        return $this->secondaryBranding($this->row(),SchoolContext::id());
+    }
+
+    /** Public branding is chosen from a released school, not by changing the active tenant. */
+    public function loginBranding(int $schoolId): array
+    {
+        $school=CentralSchoolSession::school($schoolId);
+        if (!$school) throw new RuntimeException('Schoolportaal niet beschikbaar.');
+        if ($schoolId===1) return $this->primaryBranding();
+        $row=DB::table('school_portal_settings')->where('school_id',$schoolId)->first(['portal_name','school_name','campus','city']);
+        if (!$row) throw new RuntimeException('Schoolconfiguratie ontbreekt.');
+        return $this->secondaryBranding($row,$schoolId,$school->slug);
+    }
+
+    private function primaryBranding(): array
+    {
+        return [
             'name'=>config('portal_tenancy.name'),'school_name'=>config('portal_tenancy.school_name'),
             'campus'=>config('portal_tenancy.campus'),'city'=>config('portal_tenancy.city'),
             'logo'=>config('portal_tenancy.logo'),
             'logo_url'=>asset(config('portal_tenancy.logo')),'mark_url'=>asset('images/atheneum-portaal-icon.png'),'favicon_url'=>asset('atheneum-portaal-favicon.svg').'?v=1','favicon_type'=>'image/svg+xml',
         ];
-        $row=$this->row();
-        $logo=SchoolBrand::hasLogo(SchoolContext::id())?route('school.brand.logo'):null;
+    }
+
+    private function secondaryBranding(object $row,int $schoolId,?string $slug=null): array
+    {
+        $logo=SchoolBrand::hasLogo($schoolId)?($slug===null?route('school.brand.logo'):route('central.school.logo',$slug)):null;
         return ['name'=>$row->portal_name,'school_name'=>$row->school_name,'campus'=>$row->campus,
             'city'=>$row->city,'logo'=>null,'logo_url'=>$logo,'mark_url'=>null,'favicon_url'=>$logo,'favicon_type'=>'image/png'];
     }

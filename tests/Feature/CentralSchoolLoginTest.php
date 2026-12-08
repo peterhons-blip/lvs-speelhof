@@ -33,6 +33,9 @@ final class CentralSchoolLoginTest extends TestCase
             'portal_tenancy.central'=>true,
             'portal_tenancy.local_demo'=>false,
             'portal_tenancy.primary_slug'=>'testschool-a',
+            'portal_tenancy.default_school_id'=>1,
+            'portal_tenancy.name'=>'Testportaal A',
+            'portal_tenancy.campus'=>'Testcampus A',
             'portal_tenancy.school_name'=>'Testschool A',
             'portal_tenancy.platform_admin_ids'=>'11',
             'session.driver'=>'array',
@@ -132,6 +135,38 @@ final class CentralSchoolLoginTest extends TestCase
             ->assertSessionMissing('ss_user');
         Http::assertNothingSent();
         self::assertSame(self::ORIGIN.'/s/testschool-b/login',SchoolPortalLink::forSchool(2,'Testschool B',null));
+    }
+
+    public function test_primary_login_uses_original_branded_layout_and_secure_school_post(): void
+    {
+        $this->get(self::ORIGIN.'/s/testschool-a/login')->assertOk()
+            ->assertSee('Testportaal A')->assertSee('TESTCAMPUS A')->assertSee('Testschool A')
+            ->assertSee('portal-login-art')->assertSee('images/logo.jpg')
+            ->assertSee('name="_token"',false)->assertSee(self::ORIGIN.'/scholen-kiezen/1')
+            ->assertSee('Aanmelden via Smartschool')->assertSee('Andere school kiezen')
+            ->assertSessionMissing('ss_user');
+        Http::assertNothingSent();
+    }
+
+    public function test_root_defaults_to_configured_released_school_without_authenticating(): void
+    {
+        $this->get(self::ORIGIN.'/')->assertRedirect(self::ORIGIN.'/s/testschool-a/login')
+            ->assertSessionMissing('ss_user')->assertSessionMissing(Central::PENDING);
+        Http::assertNothingSent();
+    }
+
+    public function test_root_defaults_to_another_released_school_when_configured(): void
+    {
+        config(['portal_tenancy.default_school_id'=>2]);
+        $this->get(self::ORIGIN.'/')->assertRedirect(self::ORIGIN.'/s/testschool-b/login');
+        Http::assertNothingSent();
+    }
+
+    public function test_root_stays_neutral_without_a_released_default_school(): void
+    {
+        config(['portal_tenancy.default_school_id'=>99]);
+        $this->get(self::ORIGIN.'/')->assertOk()->assertSee('Kies je school');
+        Http::assertNothingSent();
     }
 
     public function test_slug_and_legacy_host_do_not_grant_access(): void

@@ -1,5 +1,5 @@
 @php
-    $schoolBrand = app(\App\Services\SchoolPortalSettings::class)->branding();
+    $schoolBrand = !session('ss_user') && isset($loginBrand) ? $loginBrand : app(\App\Services\SchoolPortalSettings::class)->branding();
     $ss_user = session('ss_user');
     $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccount'],true);
     $bibliotheekActive = request()->routeIs('bibliotheek.*');
@@ -14,7 +14,7 @@
     @if($schoolBrand['favicon_url'])<link rel="icon" type="{{ $schoolBrand['favicon_type'] }}" href="{{ $schoolBrand['favicon_url'] }}">@endif
     @if($schoolBrand['mark_url'])<link rel="apple-touch-icon" href="{{ $schoolBrand['mark_url'] }}">@endif
     <link rel="stylesheet" href="{{ asset('css/lvs.css') }}">
-    <link rel="stylesheet" href="{{ asset('css/portal.css') }}?v=58">
+    <link rel="stylesheet" href="{{ asset('css/portal.css') }}?v=59">
     <link rel="stylesheet" href="{{ asset('css/lvs-modern.css') }}?v=6">
     @stack('styles')
 </head>

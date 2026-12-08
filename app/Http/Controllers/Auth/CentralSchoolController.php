@@ -33,6 +33,7 @@ final class CentralSchoolController extends Controller
         $external=in_array($request->session()->get('ss_user.principal_type'),['leerling','coaccount'],true);
         return response()->view('auth.school-login',[
             'school'=>$school,'account'=>Central::account($request,$school->id),'external'=>$external,
+            'loginBrand'=>app(\App\Services\SchoolPortalSettings::class)->loginBranding($school->id),
         ])->header('Cache-Control','private, no-store');
     }
 

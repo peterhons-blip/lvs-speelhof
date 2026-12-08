@@ -5,13 +5,22 @@ namespace App\Http\Controllers;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
+use Illuminate\Http\RedirectResponse;
+use App\Services\CentralSchoolSession as Central;
 
 class DashboardController extends Controller
 {
-    public function index(): View
+    public function index(): View|RedirectResponse
     {
         // De root-route toont ook de publieke login. Geen tellingen zonder Smartschool-sessie.
         if (! session('ss_user')) {
+            if (Central::enabled()) {
+                $id=filter_var(config('portal_tenancy.default_school_id'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+                if ($id && ($school=Central::school($id))) {
+                    session()->reflash();
+                    return redirect()->route('central.school.login',$school->slug);
+                }
+            }
             return view('home');
         }
 

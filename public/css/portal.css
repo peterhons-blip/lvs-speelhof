@@ -1185,3 +1185,9 @@ a.portal-page-link:hover,a.portal-page-link:focus-visible{border-color:#81b7c5;b
 .portal-school-login-card button.portal-login-cta{border:0;cursor:pointer;text-align:left;white-space:normal;width:100%}
 .portal-demo-buttons{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 @media(max-width:700px){.portal-school-picker-title{max-width:125px}.portal-central-page{padding:0 8px}.portal-central-card{padding:18px}}
+
+/* Schoollogin gebruikt de vertrouwde publieke aanmeldpagina met een beveiligd POST-formulier. */
+.portal-school-login-form{width:min(100%,430px);margin:0}
+.portal-school-login-form+.portal-school-login-form{margin-top:10px}
+.portal-school-login-form .portal-login-cta{width:100%;border:0;cursor:pointer;text-align:left;white-space:normal;font-family:inherit}
+.portal-other-school-link{margin-top:16px}

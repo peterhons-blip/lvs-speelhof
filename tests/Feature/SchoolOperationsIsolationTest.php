@@ -90,6 +90,31 @@ final class SchoolOperationsIsolationTest extends TestCase
         self::assertEqualsCanonicalizing(['A','Legacy unknown'],SchoolAudit::table('portal_sent_items')->pluck('subject')->all());
     }
 
+    public function test_legacy_activity_history_requires_verified_school_one_ownership(): void
+    {
+        $original=storage_path();
+        $temp=sys_get_temp_dir().DIRECTORY_SEPARATOR.'lvs-activity-'.bin2hex(random_bytes(8));
+        mkdir($temp.DIRECTORY_SEPARATOR.'logs',0700,true);
+        $this->app->useStoragePath($temp);
+        try {
+            $day=now()->format('Y-m-d');
+            $line=static fn(array $data)=>'['.$day.' 12:00:00] testing.INFO: portal_activity '.json_encode($data+['kind'=>'login','event'=>'success'])."\n";
+            file_put_contents(storage_path('logs/portal-activity-'.$day.'.log'),$line(['actor'=>'legacy-a']).$line(['actor'=>'explicit-b','school_id'=>2]));
+            file_put_contents(storage_path('logs/portal-activity-school-1-'.$day.'.log'),$line(['actor'=>'current-a','school_id'=>1]));
+            file_put_contents(storage_path('logs/portal-activity-school-2-'.$day.'.log'),$line(['actor'=>'current-b','school_id'=>2]));
+            $activity=new \App\Services\PortalActivityLog();
+            config(['portal_tenancy.legacy_activity_school1_verified'=>false]);
+            self::assertSame(['current-a'],array_column($activity->recent('login'),1));
+            config(['portal_tenancy.legacy_activity_school1_verified'=>true]);
+            self::assertEqualsCanonicalizing(['current-a','legacy-a'],array_column($activity->recent('login'),1));
+            $this->school(2);
+            self::assertSame(['current-b'],array_column($activity->recent('login'),1));
+        } finally {
+            $this->app->useStoragePath($original);
+            \Illuminate\Support\Facades\File::deleteDirectory($temp);
+        }
+    }
+
     public function test_new_school_roles_and_modules_do_not_inherit_school_one(): void
     {
         DB::table('portal_role_permissions')->insert(['role'=>'leerkracht','permission'=>'ema.approve']);

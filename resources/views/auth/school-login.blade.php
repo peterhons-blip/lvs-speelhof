@@ -1,35 +1,51 @@
 @extends('layouts.app')
-@section('title','Aanmelden · '.$school->name)
+@section('title','Aanmelden · '.$loginBrand['name'])
 @section('content')
-<main class="portal-central-page portal-school-login-page">
-    <a class="portal-central-link" href="{{ route('central.schools.index') }}">← Alle schoolportalen</a>
-    <section class="portal-central-card portal-school-login-card">
-        @if($school->id===1)
-            <img class="portal-login-logo" src="{{ asset(config('portal_tenancy.logo')) }}" alt="{{ $school->name }}">
-        @elseif(\App\Services\SchoolBrand::hasLogo($school->id))
-            <img class="portal-login-logo" src="{{ route('central.school.logo',$school->slug) }}" alt="{{ $school->name }}">
-        @endif
-        <p class="portal-eyebrow">AANMELDEN BIJ</p><h1>{{ $school->name }}</h1>
-        <p>Gebruik het Smartschool-account waarmee je toegang hebt tot deze school.</p>
-        @if($external)
-            <p class="portal-central-note">Meld je eerst af bij je huidige leerling- of ouderaccount.</p>
-            <a class="library-button library-button-primary" href="{{ route('logout') }}">Uitloggen</a>
-        @else
-            @if($account)
-                <p class="portal-central-account">Aangemeld als {{ trim(($account['voornaam']??'').' '.($account['naam']??'')) }} · {{ $account['groupname'] }}</p>
-                <form method="post" action="{{ route('central.schools.select',$school->id) }}">@csrf<button type="submit" class="library-button library-button-primary">Naar schoolportaal</button></form>
+    @if(session('error'))
+        <div class="portal-alert" role="alert">
+            <strong>Aanmelden niet gelukt</strong>
+            <p>{{ session('error') }}</p>
+        </div>
+    @endif
+    <main class="portal-login" aria-labelledby="login-title">
+        <section class="portal-login-panel">
+            @if($loginBrand['logo_url'])
+                <img class="portal-login-logo" src="{{ $loginBrand['logo_url'] }}" alt="{{ $loginBrand['school_name'] }}">
             @endif
-            <form method="post" action="{{ route('central.schools.select',$school->id) }}">
-                @csrf
-                <input type="hidden" name="reauth" value="1">
-                @if(\App\Services\LocalSchoolDemo::enabled())
-                    <p class="portal-central-note">Lokale testaanmelding</p>
-                    <div class="portal-demo-buttons"><button name="as" value="colleague" class="library-button library-button-primary">Testcollega</button><button name="as" value="ict" class="library-button library-button-secondary">ICT-coördinator</button><button name="as" value="teacher" class="library-button library-button-secondary">Leerkracht</button></div>
-                @else
-                    <button class="portal-login-cta" type="submit"><span class="portal-smartschool-mark" aria-hidden="true">S</span>{{ $account?'Opnieuw aanmelden via Smartschool':'Aanmelden via Smartschool' }}<span aria-hidden="true">→</span></button>
+            <div class="portal-accent-line" aria-hidden="true"></div>
+            <p class="portal-eyebrow">{{ mb_strtoupper($loginBrand['campus']?:$loginBrand['school_name']) }}</p>
+            <h1 id="login-title">{{ $loginBrand['name'] }}</h1>
+            <p class="portal-login-lead">Eén centrale plek voor leerlingenbegeleiding, aanvragen en schooladministratie.</p>
+            @if($external)
+                <p class="portal-login-help">Meld je eerst af bij je huidige leerling- of ouderaccount.</p>
+                <a class="portal-login-cta" href="{{ route('logout') }}">Uitloggen <span aria-hidden="true">→</span></a>
+            @else
+                @if($account)
+                    <p class="portal-central-account">Aangemeld als {{ trim(($account['voornaam']??'').' '.($account['naam']??'')) }} · {{ $account['groupname'] }}</p>
+                    <form class="portal-school-login-form" method="post" action="{{ route('central.schools.select',$school->id) }}">
+                        @csrf
+                        <button type="submit" class="portal-login-cta">Naar schoolportaal <span aria-hidden="true">→</span></button>
+                    </form>
                 @endif
-            </form>
-        @endif
-    </section>
-</main>
+                <form class="portal-school-login-form" method="post" action="{{ route('central.schools.select',$school->id) }}">
+                    @csrf
+                    <input type="hidden" name="reauth" value="1">
+                    @if(\App\Services\LocalSchoolDemo::enabled())
+                        <p class="portal-central-note">Lokale testaanmelding</p>
+                        <div class="portal-demo-buttons"><button name="as" value="colleague" class="library-button library-button-primary">Testcollega</button><button name="as" value="ict" class="library-button library-button-secondary">ICT-coördinator</button><button name="as" value="teacher" class="library-button library-button-secondary">Leerkracht</button></div>
+                    @else
+                        <button class="portal-login-cta" type="submit">
+                            <span class="portal-smartschool-mark" aria-hidden="true">S</span>
+                            {{ $account?'Opnieuw aanmelden via Smartschool':'Aanmelden via Smartschool' }}
+                            <span aria-hidden="true">→</span>
+                        </button>
+                    @endif
+                </form>
+                <p class="portal-login-help">Meld je aan met je Smartschool-account van {{ $loginBrand['school_name'] }}.</p>
+                <a class="portal-central-link portal-other-school-link" href="{{ route('central.schools.index') }}">Andere school kiezen</a>
+            @endif
+        </section>
+        @include('partials.login-art')
+    </main>
+    <footer class="portal-public-footer">{{ $loginBrand['school_name'] }}@if($loginBrand['campus']) · {{ $loginBrand['campus'] }}@endif</footer>
 @endsection

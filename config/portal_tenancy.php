@@ -4,6 +4,9 @@ return [
     'enabled' => env('PORTAL_TENANCY_ENABLED', false),
     // One canonical host; school selection requires a separately verified account.
     'central' => env('PORTAL_CENTRAL_LOGIN', false),
+    // Use 0 for the neutral platform landing page; otherwise a released school ID.
+    'default_school_id' => env('PORTAL_CENTRAL_DEFAULT_SCHOOL', 1),
+    'legacy_activity_school1_verified' => env('PORTAL_LEGACY_ACTIVITY_SCHOOL1_VERIFIED', false),
     'central_name' => env('PORTAL_CENTRAL_NAME', 'Schoolportaal'),
     'primary_slug' => env('PORTAL_CENTRAL_PRIMARY_SLUG','speelhof'),
     'local_demo' => env('PORTAL_LOCAL_DEMO', false),

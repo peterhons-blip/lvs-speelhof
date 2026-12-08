@@ -36,15 +36,7 @@
                     <p class="portal-login-help">Meld je aan met je Smartschool-account van {{ $schoolBrand['school_name'] }}.</p>
                 @endif
             </section>
-            <aside class="portal-login-art" aria-hidden="true">
-                <div class="portal-art-orbit portal-art-orbit-one"></div>
-                <div class="portal-art-orbit portal-art-orbit-two"></div>
-                <div class="portal-art-building">
-                    <div class="portal-art-roof"></div>
-                    <div class="portal-art-windows"></div>
-                </div>
-                <div class="portal-art-label">Samen werken aan sterke schoolorganisatie.</div>
-            </aside>
+            @include('partials.login-art')
         </main>
         <footer class="portal-public-footer">{{ $schoolBrand['school_name'] }}@if($schoolBrand['campus']) · {{ $schoolBrand['campus'] }}@endif</footer>
     @else

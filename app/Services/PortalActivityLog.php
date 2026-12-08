@@ -27,7 +27,9 @@ class PortalActivityLog
         $rows = [];
         $school=SchoolContext::id();
         $prefixes=['portal-activity-school-'.$school.'-'];
-        if ($school===1 && !config('portal_tenancy.enabled')) $prefixes[]='portal-activity-';
+        // Only school 1 may read pre-multischool files, after explicit ownership confirmation.
+        $allowLegacy=$school===1 && (!config('portal_tenancy.enabled') || config('portal_tenancy.legacy_activity_school1_verified'));
+        if ($allowLegacy) $prefixes[]='portal-activity-';
         for ($day=0; $day<30 && count($rows)<500; $day++) {
           foreach ($prefixes as $prefix) {
             $path = storage_path('logs/'.$prefix.now()->subDays($day)->format('Y-m-d').'.log');
@@ -44,8 +46,9 @@ class PortalActivityLog
                 if (!preg_match('/^\[([0-9-]+ [0-9:]+)\].*?portal_activity (\{.*\})\s*$/D',$line,$m)) continue;
                 $data = json_decode($m[2],true);
                 if (!is_array($data) || ($data['kind'] ?? '') !== $kind) continue;
-                $legacy=$prefix==='portal-activity-' && $school===1 && !config('portal_tenancy.enabled');
-                if (!$legacy && ($data['school_id']??null)!==$school) continue;
+                $legacy=$prefix==='portal-activity-' && $allowLegacy;
+                $owner=$data['school_id']??null;
+                if ($legacy ? ($owner!==null && $owner!==1) : $owner!==$school) continue;
                 $rows[] = [$m[1],(string)($data['actor'] ?? ''),(string)($data['type'] ?? ''),(string)($data['event'] ?? ''),(string)($data['status'] ?? '')];
                 if (count($rows)>=500) break;
             }
