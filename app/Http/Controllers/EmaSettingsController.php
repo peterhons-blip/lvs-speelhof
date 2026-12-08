@@ -74,9 +74,18 @@ class EmaSettingsController extends Controller
             if ($tab==='recipients') {
                 $preview=['user'=>[],'role'=>[],'function'=>[],'teachers'=>[],'mentors'=>[],'group_responsible'=>[],'group_members'=>[]];
                 $eligible=$data['staff']->filter(fn($person)=>$this->ema->staffCan($person,'ema.view'));
-                $names=fn($ids)=>$eligible->only(array_map('intval',$ids))->map(fn($person)=>EmaWorkflow::name($person))->values()->all();
-                foreach ($data['staff'] as $id=>$person) $preview['user'][$id]=$names([$id]);
-                foreach (LibraryAccess::ROLES as $key=>$role) $preview['role'][$key]=$names($data['staff']->filter(fn($person)=>mb_strtolower($person->groupname)===mb_strtolower($role))->keys()->all());
+                $allStaff=SchoolSubjectGroups::staff(\App\Services\SchoolContext::id());
+                $names=function($ids)use($allStaff,$eligible,$data){
+                    $result=['eligible'=>[],'excluded'=>[]];
+                    foreach ($allStaff->only(array_map('intval',$ids)) as $id=>$person) {
+                        $name=EmaWorkflow::name($person);
+                        if ($eligible->has($id)) $result['eligible'][]=$name;
+                        else $result['excluded'][]=$name.' ('.(!SchoolSubjectGroups::active($person)?'inactief':(!$data['staff']->has($id)?'geen actieve portaaltoegang':'geen EMA-inzagerecht')).')';
+                    }
+                    return $result;
+                };
+                foreach ($allStaff as $id=>$person) $preview['user'][$id]=$names([$id]);
+                foreach (LibraryAccess::ROLES as $key=>$role) $preview['role'][$key]=$names($allStaff->filter(fn($person)=>mb_strtolower($person->groupname)===mb_strtolower($role))->keys()->all());
                 foreach (StaffFunctions::LABELS as $key=>$label) $preview['function'][$key]=$names($settings['functions'][$key]??[]);
                 foreach ($settings['groups'] as $key=>$group) {
                     $preview['group_responsible'][$key]=$names([$group['responsible_id']??0]);

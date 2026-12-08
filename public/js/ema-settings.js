@@ -28,8 +28,10 @@
             output.textContent=['user','role','function'].includes(type)?'Kies een ontvanger.':'Concrete ontvangers worden bepaald per EMA-aanvraag.';
             return;
         }
-        const names=Object.prototype.hasOwnProperty.call(previews[type],key)?previews[type][key]:[];
-        output.textContent=names.length?names.length+' mogelijke ontvanger(s) met EMA-inzagerecht: '+names.join(', '):'Geen actieve ontvangers met EMA-inzagerecht gevonden voor deze keuze.';
+        const entry=Object.prototype.hasOwnProperty.call(previews[type],key)?previews[type][key]:{};
+        const names=entry.eligible||[], excluded=entry.excluded||[];
+        output.textContent=(names.length?names.length+' mogelijke ontvanger(s): '+names.join(', '):'Geen actieve ontvangers met EMA-inzagerecht.')
+            +(excluded.length?' | Ontvangen geen bericht: '+excluded.join(', '):(!names.length?' Geen gekoppelde personeelsleden gevonden.':''));
     }
     function target(row){
         const type=row.querySelector('[data-ema-target]');
