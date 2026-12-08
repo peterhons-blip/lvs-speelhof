@@ -184,13 +184,13 @@ class SmartschoolController extends Controller
         $emaIntended = (string) $request->session()->get('intended_url','');
         // 4. Sla de info op in de sessie
         $identity = [
-            'id'        => $user->userID,
+            'id'        => (string)$user->userID,
             'principal_type' => 'staff',
             'school_id' => \App\Services\SchoolContext::id(),
-            'voornaam'  => $user->name,
-            'naam'      => $user->surname,
-            'gebruikersnaam' => $user->username,
-            'platform'  => $user->platform,
+            'voornaam'  => (string)($user->name??''),
+            'naam'      => (string)($user->surname??''),
+            'gebruikersnaam' => $username,
+            'platform'  => $platform,
             'groupId'        => $dbUser->groupId ?? null,
             'groupname'      => $dbUser->groupname ?? null,
         ];

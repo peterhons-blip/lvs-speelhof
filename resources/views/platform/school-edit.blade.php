@@ -13,7 +13,10 @@
     $selectedModules = (array)old('modules',old('platform_form')==='settings'?[]:$selected);
     $activeModules = count(array_intersect($selected,array_keys($modules)));
     $activeTasks = collect($tasks)->where('enabled',true)->count();
-    $oauthReady = !empty($settings->oauth_client_id) && !empty($settings->has_oauth_secret);
+    $central = \App\Services\CentralSchoolSession::enabled();
+    $centralOrigin = $central?\App\Services\CentralSchoolSession::origin():null;
+    $portalSlug = \App\Services\SchoolPortalSlug::forSchool((int)$record->id,$settings->portal_slug??null);
+    $oauthReady = $central?\App\Services\CentralSchoolSession::oauthReady():(!empty($settings->oauth_client_id) && !empty($settings->has_oauth_secret));
     $soapReady = !empty($settings->has_soap_secret) && !empty($settings->soap_path);
     $portalHost = $settings->portal_host??'';
     $portalLink = \App\Services\SchoolPortalLink::forSchool((int)$record->id,$record->schoolnaam,$portalHost);
@@ -39,7 +42,7 @@
             </div>
         </div>
         <div class="platform-row-actions">
-            @if($portalLink)<a class="library-button library-button-secondary" href="{{ $portalLink }}" target="_blank" rel="noopener noreferrer">Portaal openen ↗</a>@endif
+            @if($portalLink)<a class="library-button library-button-secondary" href="{{ $portalLink }}" @unless($central) target="_blank" rel="noopener noreferrer" @endunless>Portaal openen</a>@endif
             <a class="library-button library-button-secondary" href="{{ route('platform.schools.index') }}">Terug naar scholen</a>
         </div>
     </div>
@@ -67,18 +70,30 @@
         <section id="identiteit" class="platform-section">
             <div class="platform-section-head"><span class="platform-section-number" aria-hidden="true">01</span><div><h2>Schoolidentiteit</h2><p>Naam, vestigingsplaats en het eigen adres van het schoolportaal.</p></div></div>
             <div class="platform-grid">
-                @foreach(['school_name'=>['Schoolnaam',$record->schoolnaam,180],'portal_name'=>['Portaalnaam','Schoolportaal',120],'campus'=>['Campus','',120],'city'=>['Gemeente','',120],'portal_host'=>['Portaalhost (zonder https://)','',253]] as $key=>$field)
+                @foreach(array_merge(['school_name'=>['Schoolnaam',$record->schoolnaam,180],'portal_name'=>['Portaalnaam','Schoolportaal',120],'campus'=>['Campus','',120],'city'=>['Gemeente','',120]],$central?[]:['portal_host'=>['Portaalhost (zonder https://)','',253]]) as $key=>$field)
                     <div class="platform-field {{ $key==='portal_host'?'is-wide':'' }}">
                         <label for="{{ $key }}">{{ $field[0] }}</label>
                         <input id="{{ $key }}" name="{{ $key }}" value="{{ old($key,$settings->$key??$field[1]) }}" maxlength="{{ $field[2] }}" @if($key!=='campus') required @endif @if($key==='portal_host') class="platform-mono" placeholder="school.voorbeeld.be" autocapitalize="off" spellcheck="false" @endif>
                         @if($key==='portal_host')<small>De webserver, DNS, het SSL-certificaat en de toegestane hostmapping worden afzonderlijk door ICT ingesteld.</small>@endif
                     </div>
                 @endforeach
+                @if($central)
+                    <div class="platform-field is-wide">
+                        <label for="portal_slug">Unieke schoolcode</label>
+                        <input id="portal_slug" name="portal_slug" value="{{ old('portal_slug',$portalSlug) }}" class="platform-mono" maxlength="80" pattern="[a-z0-9]+(-[a-z0-9]+)*" required autocapitalize="off" spellcheck="false">
+                        <small>Gebruik kleine letters, cijfers en koppeltekens. Een wijziging verandert de vaste aanmeldlink.</small>
+                    </div>
+                    <div class="platform-field is-wide">
+                        <label for="school-login-url">Aanmeldlink (opgeslagen schoolcode)</label>
+                        <input id="school-login-url" class="platform-mono" value="{{ $centralOrigin.'/s/'.$portalSlug.'/login' }}" readonly>
+                        <small>{{ $portalLink?'Deel deze link met personeel, leerlingen en ouders.':'De link wordt bruikbaar zodra deze school is vrijgegeven.' }} Er is geen extra subdomein nodig.</small>
+                    </div>
+                @endif
             </div>
         </section>
 
         <section id="smartschool" class="platform-section">
-            <div class="platform-section-head"><span class="platform-section-number" aria-hidden="true">02</span><div><h2>Smartschool-koppeling</h2><p>OAuth dient voor aanmelden. SOAP dient voor synchronisaties en berichten. Beide koppelingen worden per school ingesteld.</p></div></div>
+            <div class="platform-section-head"><span class="platform-section-number" aria-hidden="true">02</span><div><h2>Smartschool-koppeling</h2><p>{{ $central?'OAuth wordt centraal geconfigureerd. SOAP en het Smartschool-platform worden per school ingesteld.':'OAuth dient voor aanmelden. SOAP dient voor synchronisaties en berichten. Beide koppelingen worden per school ingesteld.' }}</p></div></div>
             <div class="platform-field">
                 <label for="smartschool_host">Smartschool-host</label>
                 <input id="smartschool_host" class="platform-mono" name="smartschool_host" required maxlength="253" value="{{ old('smartschool_host',$settings->smartschool_host??'') }}" placeholder="school.smartschool.be" autocapitalize="off" spellcheck="false">
@@ -86,12 +101,17 @@
             </div>
             <div class="platform-subsection">
                 <h3>Aanmelden via Smartschool (OAuth)</h3>
+                @if($central)
+                    <p>Alle scholen gebruiken de centraal ingestelde OAuth-client. Smartschool moet dit platform toelaten voor de client.</p>
+                    <div class="platform-info"><p><strong>Centrale OAuth-callback</strong></p><code>{{ $centralOrigin.'/auth/smartschool/callback' }}</code><p>{{ $demo?'In deze lokale testomgeving wordt geen OAuth-verzoek verstuurd.':'Client-ID en secret worden centraal op de server beheerd. De callback moet exact geregistreerd zijn bij Smartschool.' }}</p></div>
+                @else
                 <p>Gebruik de applicatiegegevens van deze school.</p>
                 <div class="platform-grid">
                     <div class="platform-field"><label for="oauth_client_id">Client-ID</label><input id="oauth_client_id" name="oauth_client_id" maxlength="200" value="{{ old('oauth_client_id',$settings->oauth_client_id??'') }}" autocomplete="off"></div>
                     <div class="platform-field"><label for="oauth_client_secret">Client secret</label><input id="oauth_client_secret" type="password" name="oauth_client_secret" maxlength="2000" autocomplete="new-password"><small>{{ !empty($settings->has_oauth_secret)?'Ingesteld; leeg laten om te behouden.':'Niet ingesteld.' }}</small></div>
                 </div>
                 <div class="platform-info"><p><strong>Callback-URL voor Smartschool</strong></p><code>{{ $portalHost?'https://'.$portalHost.'/auth/smartschool/callback':'https://<portaalhost>/auth/smartschool/callback' }}</code><p>Gebruik de opgeslagen portaalhost; na een adreswijziging moet ook de callbackregistratie bijgewerkt worden.</p></div>
+                @endif
             </div>
             <div class="platform-subsection">
                 <h3>Webservices (SOAP)</h3>
@@ -102,7 +122,7 @@
                     <div class="platform-field"><label for="smartschool_sender">Standaardverzender</label><input id="smartschool_sender" name="smartschool_sender" maxlength="120" value="{{ old('smartschool_sender',$settings->smartschool_sender??'') }}"><small>Smartschool-gebruikersnaam van het verzendaccount.</small></div>
                 </div>
             </div>
-            <div class="platform-info"><p><strong>Beveiliging</strong> · Geheimen worden versleuteld opgeslagen en nooit opnieuw getoond. Bij wijziging van de Smartschool-host worden oude geheimen verwijderd; bij wijziging van de client-ID wordt ook het oude client secret verwijderd, tenzij je een nieuw geheim opgeeft.</p><p>Externe berichten blijven geblokkeerd voor deze school. Een ingevulde koppeling is nog geen geteste koppeling.</p></div>
+            <div class="platform-info"><p><strong>Beveiliging</strong> · Geheimen worden nooit opnieuw getoond. {{ $central?'De centrale OAuth-gegevens staan op de server; wijziging van het Smartschool-platform verwijdert de oude schoolspecifieke geheimen.':'Bij wijziging van de Smartschool-host worden oude geheimen verwijderd; bij wijziging van de client-ID wordt ook het oude client secret verwijderd, tenzij je een nieuw geheim opgeeft.' }}</p><p>Externe berichten blijven geblokkeerd voor deze school. Een ingevulde koppeling is nog geen geteste koppeling.</p></div>
         </section>
 
         @if($syncReady)

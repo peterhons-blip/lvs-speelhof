@@ -26,7 +26,7 @@ final class SeedLocalSchoolDemo extends Command
             $this->error('Stel eerst PORTAL_PLATFORM_ADMIN_IDS=91001 in.');
             return self::FAILURE;
         }
-        if (SchoolContext::resolveHost(LocalSchoolDemo::HOST_B,(string)config('portal_tenancy.hosts_json'))!==null) {
+        if (!\App\Services\CentralSchoolSession::enabled() && SchoolContext::resolveHost(LocalSchoolDemo::HOST_B,(string)config('portal_tenancy.hosts_json'))!==null) {
             $this->error('Voeg de hostmapping van school B pas na het aanmaken toe.');
             return self::FAILURE;
         }
@@ -64,7 +64,7 @@ final class SeedLocalSchoolDemo extends Command
                 $b=app(SchoolRegistration::class)->register([
                     'school_name'=>LocalSchoolDemo::SCHOOL_B,'institution_number'=>'900002',
                     'campus'=>'Testcampus B','city'=>'Testgemeente',
-                    'portal_host'=>LocalSchoolDemo::HOST_B,'smartschool_host'=>'lvs-demo-b.smartschool.be',
+                    'portal_host'=>LocalSchoolDemo::HOST_B,'portal_slug'=>'testschool-b','smartschool_host'=>'lvs-demo-b.smartschool.be',
                 ],LocalSchoolDemo::PLATFORM_ADMIN_ID);
                 DB::table('school_portal_settings')->where('school_id',$b)->update([
                     'portal_name'=>'Testportaal B',

@@ -20,6 +20,12 @@ return [
 
     'driver' => env('SESSION_DRIVER', 'database'),
 
+    // Serialize requests that can switch the active school or rotate its session.
+    'block' => env('PORTAL_CENTRAL_LOGIN',false),
+    'block_store' => env('SESSION_BLOCK_STORE','file'),
+    'block_lock_seconds' => 120,
+    'block_wait_seconds' => 15,
+
     /*
     |--------------------------------------------------------------------------
     | Session Lifetime

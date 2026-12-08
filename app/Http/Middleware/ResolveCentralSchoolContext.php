@@ -42,7 +42,8 @@ final class ResolveCentralSchoolContext
         // A stale tab must never submit a form using the newly selected school's
         // cookie token. Require the page's explicit CSRF token on all writes.
         if (!$request->isMethodSafe()) {
-            $token=$request->input('_token')?:$request->header('X-CSRF-TOKEN');
+            $token=$request->request->get('_token')?:$request->header('X-CSRF-TOKEN');
+            if ($request->isJson()) $token=$request->json('_token')?:$request->header('X-CSRF-TOKEN');
             abort_unless(is_string($token) && is_string($session->token()) && hash_equals($session->token(),$token),419);
         }
         // Canonical cross-school notification links require the intended school.

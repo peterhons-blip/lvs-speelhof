@@ -10,6 +10,7 @@
 @php
     $demo = \App\Services\LocalSchoolDemo::enabled();
     $available = $portalLinks->filter()->count();
+    $central = \App\Services\CentralSchoolSession::enabled();
 @endphp
 <main class="library-page platform-page">
     <div class="library-page-head">
@@ -28,6 +29,7 @@
             @php
                 $link = $portalLinks->get($school->id);
                 $schoolHost = (int)$school->id===1?parse_url(config('app.url'),PHP_URL_HOST):($configured->get($school->id)->portal_host??null);
+                if ($central) $schoolHost = \App\Services\CentralSchoolSession::origin().'/s/'.\App\Services\SchoolPortalSlug::forSchool((int)$school->id,$configured->get($school->id)->portal_slug??null).'/login';
             @endphp
             <article class="platform-school-row">
                 <div class="platform-school-name">
@@ -39,7 +41,7 @@
                     @if($schoolHost)<code>{{ $schoolHost }}</code>@else<span class="platform-muted">Geen portaalhost ingesteld</span>@endif
                 </div>
                 <div class="platform-row-actions">
-                    @if($link)<a class="library-button library-button-secondary" href="{{ $link }}" target="_blank" rel="noopener noreferrer">Portaal openen ↗</a>@endif
+                    @if($link)<a class="library-button library-button-secondary" href="{{ $link }}" @unless($central) target="_blank" rel="noopener noreferrer" @endunless>Portaal openen</a>@endif
                     @if($ready && (int)$school->id>1)<a class="library-button library-button-primary" href="{{ route('platform.schools.edit',$school->id) }}">Instellingen</a>@elseif((int)$school->id===1)<span class="platform-muted">Bestaande configuratie</span>@endif
                 </div>
             </article>
@@ -48,7 +50,7 @@
         @endforelse
     </div>
     <div class="platform-info">
-        <p><strong>Toegang per school.</strong> Een portaal opent in een nieuw tabblad. Je meldt je daar aan met het account en de rechten van die school. Platformbeheer verleent geen automatische toegang tot andere schoolportalen.</p>
+        <p><strong>Toegang per school.</strong> {{ $central?'Alle scholen delen één domein. Iedere school heeft haar eigen aanmeldlink; wisselen gebeurt via de actieve sessie.':'Een portaal opent in een nieuw tabblad.' }} Je meldt je aan met het account en de rechten van die school. Platformbeheer verleent geen automatische toegang tot andere schoolportalen.</p>
         <p>{{ $demo?'Lokale testomgeving: uitsluitend de twee fictieve schoolportalen zijn toegankelijk. Externe koppelingen en geplande taken zijn geblokkeerd.':'Nieuwe scholen worden pas vrijgegeven na controle van modules, rechten en achtergrondtaken.' }}</p>
     </div>
 </main>
