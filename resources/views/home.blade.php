@@ -3,7 +3,9 @@
 @section('title', session('ss_user') ? 'Dashboard' : 'Aanmelden')
 
 @section('content')
-    @php($schoolBrand=app(\App\Services\SchoolPortalSettings::class)->branding())
+    @php
+        $schoolBrand = app(\App\Services\SchoolPortalSettings::class)->branding();
+    @endphp
     @if(session('error'))
         <div class="portal-alert" role="alert">
             <strong>Aanmelden niet gelukt</strong>

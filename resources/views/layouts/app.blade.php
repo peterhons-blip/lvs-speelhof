@@ -1,4 +1,10 @@
-@php($schoolBrand=app(\App\Services\SchoolPortalSettings::class)->branding())
+@php
+    $schoolBrand = app(\App\Services\SchoolPortalSettings::class)->branding();
+    $ss_user = session('ss_user');
+    $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccount'],true);
+    $bibliotheekActive = request()->routeIs('bibliotheek.*');
+    $lvsActive = request()->routeIs('lvs.*') || request()->routeIs('leerlingen.*') || request()->routeIs('meldingen.*') || request()->routeIs('beheer.incident-release.*') || request()->routeIs('secretariat-visits.*');
+@endphp
 <!doctype html>
 <html lang="nl">
 <head>
@@ -12,10 +18,6 @@
     <link rel="stylesheet" href="{{ asset('css/lvs-modern.css') }}?v=6">
 </head>
 <body class="portal-body">
-@php
-$ss_user = session('ss_user');
-$isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccount'],true);
-@endphp
 @if($ss_user)
     <div class="app portal-app">
         <header class="portal-topbar">
@@ -99,7 +101,6 @@ $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccoun
                         @include('external.partials.staff-library-navigation')
                     @endif
                     @if(app(\App\Services\LibraryAccess::class)->has(request(),'bibliotheek.view'))
-@php($bibliotheekActive = request()->routeIs('bibliotheek.*'))
                     <div class="portal-nav-module">
                         <a href="{{ route('bibliotheek.index') }}" class="portal-nav-link {{ $bibliotheekActive ? 'is-current' : '' }}" @if($bibliotheekActive) aria-expanded="true" @endif>
                             <span class="portal-nav-icon" aria-hidden="true">▤</span> Bibliotheekbeheer
@@ -183,7 +184,6 @@ $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccoun
                     @if($isExternal)
                         @include('external.partials.profile-navigation')
                     @endif
-                    @php($lvsActive = request()->routeIs('lvs.*') || request()->routeIs('leerlingen.*') || request()->routeIs('meldingen.*') || request()->routeIs('beheer.incident-release.*') || request()->routeIs('secretariat-visits.*'))
                     @if(app(\App\Services\LibraryAccess::class)->has(request(), 'lvs.dashboard.view'))
                     <div class="portal-nav-module">
                         <a href="{{ route('lvs.dashboard') }}" class="portal-nav-link {{ $lvsActive ? 'is-current' : '' }}" @if($lvsActive) aria-expanded="true" @endif>

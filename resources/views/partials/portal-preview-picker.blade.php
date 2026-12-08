@@ -1,6 +1,8 @@
 @php
+    $previewSchool = \App\Services\SchoolContext::id();
     $previewStaff = \Illuminate\Support\Facades\DB::table('users')
         ->join('groups','groups.id','=','users.groupId')
+        ->where('users.schoolid',$previewSchool)
         ->where('users.allowed_login',1)
         ->where(fn($q)=>$q->whereNull('users.smartschool_active')->orWhere('users.smartschool_active',1))
         ->whereNotNull('users.smartschool_gebruikersnaam')->where('users.smartschool_gebruikersnaam','<>','')
@@ -8,8 +10,10 @@
         ->orderBy('users.name')->orderBy('users.voornaam')
         ->get(['users.id','users.voornaam','users.name','users.smartschool_gebruikersnaam','groups.groupname']);
     $previewStudents = \Illuminate\Support\Facades\DB::table('leerlingen')
-        ->leftJoin('klassen','klassen.id','=','leerlingen.klasid')
-        ->where('leerlingen.schoolid',1)->where('leerlingen.active',1)
+        ->leftJoin('klassen',function($join) use ($previewSchool) {
+            $join->on('klassen.id','=','leerlingen.klasid')->where('klassen.schoolid',$previewSchool);
+        })
+        ->where('leerlingen.schoolid',$previewSchool)->where('leerlingen.active',1)
         ->whereNotNull('leerlingen.gebruikersnaam')
         ->orderBy('leerlingen.naam')->orderBy('leerlingen.voornaam')
         ->get(['leerlingen.id','leerlingen.voornaam','leerlingen.naam','leerlingen.gebruikersnaam','leerlingen.geboortedatum','klassen.klasnaam']);
