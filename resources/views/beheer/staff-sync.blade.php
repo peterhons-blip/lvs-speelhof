@@ -27,6 +27,18 @@
         </tbody></table>
         @if($sourcesReady && \App\Services\SchoolContext::canRunSchool(\App\Services\SchoolContext::id()))
             <h3 style="margin-top:20px">Instellingen wijzigen</h3>
+            <div style="background:#f6f9fc;border:1px solid #d6e2ef;border-radius:10px;padding:14px;margin:12px 0">
+                <button type="button" class="library-button library-button-secondary" id="staff-load-groups">Smartschoolgroepen ophalen</button>
+                <span id="staff-directory-status" role="status" class="library-help"></span>
+                <p class="library-help">Zoek op naam of code in de opgehaalde lijst. Smartschool levert zowel groepen als klassen; kies uitsluitend personeelsgroepen.</p>
+                <label for="staff-directory-group">Groep bekijken</label>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                    <input id="staff-directory-group" list="staff-group-options" placeholder="Zoek een groep op naam of code" style="flex:1;min-width:220px">
+                    <button type="button" class="library-button library-button-secondary" id="staff-inspect-group">Personeelsleden bekijken</button>
+                </div>
+                <datalist id="staff-group-options"></datalist>
+                <details id="staff-directory-result" hidden style="margin-top:12px"><summary id="staff-directory-summary"></summary><div style="max-height:320px;overflow:auto"><table class="library-table"><thead><tr><th>Naam</th><th>Gebruikersnaam</th><th>Basisrol</th></tr></thead><tbody id="staff-directory-members"></tbody></table></div></details>
+            </div>
             <p class="library-help">Voer de exacte Smartschoolgroepsnamen in. Alle subgroepen worden mee opgehaald. Gebruik uitsluitend personeelsgroepen. Bewaar eerst een voorstel, test het en activeer het pas na controle. Bij verwijdering van een bron kunnen accounts geblokkeerd worden.</p>
             <form method="post" action="{{ route('beheer.staff-sync.settings') }}">
                 @csrf
@@ -34,7 +46,7 @@
                 <div id="staff-source-rows">
                 @foreach(old('groups',collect($pendingGroups??$activeGroups)->map(fn($role,$name)=>['name'=>$name,'role'=>$role])->values()->all()) as $i=>$item)
                     <div class="staff-source-row" style="display:flex;gap:8px;align-items:center;margin:8px 0;flex-wrap:wrap">
-                        <input aria-label="Smartschoolgroep" name="groups[{{ $i }}][name]" value="{{ $item['name'] }}" maxlength="200" required style="flex:1;min-width:220px">
+                        <input aria-label="Smartschoolgroep" list="staff-group-options" name="groups[{{ $i }}][name]" value="{{ $item['name'] }}" maxlength="200" required style="flex:1;min-width:220px">
                         <select aria-label="Standaardrol" name="groups[{{ $i }}][role]"><option value="leerkracht" @selected($item['role']==='leerkracht')>Leerkracht</option><option value="administratie" @selected($item['role']==='administratie')>Administratie</option></select>
                         <button type="button" class="library-button library-button-secondary" data-remove-source>Verwijderen</button>
                     </div>
@@ -46,7 +58,7 @@
                 </div>
             </form>
             <template id="staff-source-template"><div class="staff-source-row" style="display:flex;gap:8px;align-items:center;margin:8px 0;flex-wrap:wrap">
-                <input aria-label="Smartschoolgroep" name="groups[__INDEX__][name]" maxlength="200" required style="flex:1;min-width:220px" placeholder="Exacte Smartschoolgroepsnaam">
+                <input aria-label="Smartschoolgroep" list="staff-group-options" name="groups[__INDEX__][name]" maxlength="200" required style="flex:1;min-width:220px" placeholder="Exacte Smartschoolgroepsnaam">
                 <select aria-label="Standaardrol" name="groups[__INDEX__][role]"><option value="leerkracht">Leerkracht</option><option value="administratie">Administratie</option></select>
                 <button type="button" class="library-button library-button-secondary" data-remove-source>Verwijderen</button>
             </div></template>
@@ -124,6 +136,50 @@
 (() => {
     const rows=document.getElementById('staff-source-rows');
     if(!rows)return;
+    const endpoint=@json(route('beheer.staff-sync.directory'));
+    const status=document.getElementById('staff-directory-status');
+    const options=document.getElementById('staff-group-options');
+    const load=document.getElementById('staff-load-groups');
+    const inspect=document.getElementById('staff-inspect-group');
+    const result=document.getElementById('staff-directory-result');
+    const members=document.getElementById('staff-directory-members');
+    async function fetchDirectory(group) {
+        const url=new URL(endpoint,window.location.href);
+        if(group)url.searchParams.set('group',group);
+        const response=await fetch(url,{headers:{Accept:'application/json'},cache:'no-store'});
+        const data=await response.json();
+        if(!response.ok)throw new Error(data.message||'Smartschool-opvraag mislukt.');
+        return data;
+    }
+    load.addEventListener('click',async()=>{
+        load.disabled=true;status.textContent='Groepen ophalen…';
+        try {
+            const data=await fetchDirectory();
+            options.replaceChildren();
+            for(const group of data.groups){
+                const option=document.createElement('option');
+                option.value=group.code;option.label=group.name===group.code?group.name:group.name+' — '+group.code;
+                options.append(option);
+            }
+            status.textContent=data.groups.length+' groepen en klassen beschikbaar. Typ een naam of code in een keuzeveld.';
+        } catch(error){status.textContent=error.message;} finally{load.disabled=false;}
+    });
+    inspect.addEventListener('click',async()=>{
+        const group=document.getElementById('staff-directory-group').value.trim();
+        if(!group){status.textContent='Kies eerst een groep.';return;}
+        inspect.disabled=true;result.hidden=true;members.replaceChildren();status.textContent='Groepsleden ophalen…';
+        try {
+            const data=await fetchDirectory(group);
+            for(const member of data.members){
+                const row=document.createElement('tr');
+                for(const value of [member.name,member.username,member.role]){const cell=document.createElement('td');cell.textContent=value;row.append(cell);}
+                members.append(row);
+            }
+            document.getElementById('staff-directory-summary').textContent=group+' — '+data.members.length+' niet-leerlingaccounts, '+data.students+' leerlingen (niet getoond), '+data.technical+' technische accounts (niet getoond)';
+            result.hidden=false;result.open=true;
+            status.textContent=data.students?'Let op: deze groep bevat leerlingen en is niet geschikt voor personeelssynchronisatie.':'Groepsgegevens opgehaald; geen accounts gewijzigd.';
+        } catch(error){status.textContent=error.message;} finally{inspect.disabled=false;}
+    });
     let index=1000;
     document.getElementById('staff-add-source').addEventListener('click',()=>{
         if(rows.children.length>=20)return;

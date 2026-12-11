@@ -31,6 +31,46 @@ class SmartschoolStaffSyncController extends Controller
         return view('beheer.staff-sync', compact('ready', 'runs','sourcesReady','sourceRow','activeGroups','pendingGroups','previewReady'));
     }
 
+    public function directory(Request $request, LibraryAccess $access): \Illuminate\Http\JsonResponse
+    {
+        $access->requirePermission($request,'beheer.staff_sync.manage');
+        $schoolId=\App\Services\SchoolContext::id();
+        abort_unless(\App\Services\SchoolContext::canRunSchool($schoolId),403);
+        $data=$request->validate(['group'=>'nullable|string|max:200']);
+        try {
+            $school=\App\Models\School::findOrFail($schoolId);
+            $connection=app(\App\Services\SchoolPortalSettings::class)->syncSoap($school);
+            $soap=new \App\Services\SmartschoolSoap($connection['wsdl'],$connection['accesscode']);
+            $groups=$soap->getAllGroupsAndClasses();
+            if (!$groups) return response()->json(['message'=>'Smartschool gaf geen groepslijst terug.'],422);
+            if (!empty($data['group'])) {
+                $code=$data['group'];
+                if (!array_key_exists($code,$groups)) return response()->json(['message'=>'Deze groepscode is niet beschikbaar via Smartschool.'],422);
+                $rows=$soap->getAllAccountsExtended($code,true);
+                if (!array_is_list($rows)) return response()->json(['message'=>'Smartschool gaf geen geldige accountlijst terug.'],422);
+                $members=[];$students=0;$technical=0;
+                $excluded=app(\App\Services\SchoolPortalSettings::class)->sync()['service_accounts'];
+                foreach ($rows as $row) {
+                    if (!is_array($row)) return response()->json(['message'=>'Ongeldig accountrecord ontvangen.'],422);
+                    $role=trim((string)($row['basisrol']??''));
+                    if (in_array(mb_strtolower($role),['1','leerling','student'],true)) { $students++; continue; }
+                    $username=mb_strtolower(trim((string)($row['gebruikersnaam']??'')));
+                    if (in_array($username,$excluded,true)) { $technical++; continue; }
+                    if ($username==='') continue;
+                    $members[$username]=['name'=>trim(($row['voornaam']??'').' '.($row['naam']??'')),'username'=>$username,'role'=>$role];
+                }
+                $members=array_values($members);
+                usort($members,fn($a,$b)=>strnatcasecmp($a['name'],$b['name']));
+                return response()->json(['members'=>$members,'students'=>$students,'technical'=>$technical,'total'=>count($rows)])->header('Cache-Control','no-store');
+            }
+            asort($groups,SORT_NATURAL|SORT_FLAG_CASE);
+            return response()->json(['groups'=>collect($groups)->map(fn($name,$code)=>['code'=>(string)$code,'name'=>$name])->values()])->header('Cache-Control','no-store');
+        } catch (\Throwable $e) {
+            Log::warning('Smartschool groepsopvraag mislukt',['school_id'=>$schoolId,'exception'=>get_class($e)]);
+            return response()->json(['message'=>'Smartschool kon de gevraagde groepsgegevens niet teruggeven. Controleer de webservice en groepscode.'],422);
+        }
+    }
+
     public function settings(Request $request, LibraryAccess $access): RedirectResponse
     {
         $access->requirePermission($request,'beheer.staff_sync.manage');

@@ -47,7 +47,8 @@ class RunSmartschoolStaffSync implements ShouldQueue
             $lines = preg_split('/\R/', $output) ?: [];
             $counts = collect($lines)->first(fn ($line) => str_contains($line, 'Nieuw:'));
             $sources=collect($lines)->filter(fn($line)=>str_starts_with($line,'Brongroep: '))->implode("\n");
-            $summary = $counts ?: ($code === 0 ? 'Preview uitgevoerd.' : 'Synchronisatie niet geslaagd; controleer Laravel-log.');
+            $failure=collect($lines)->reverse()->first(fn($line)=>preg_match('/^(Smartschool-groep kon niet worden opgehaald:|Onverwacht |Leerlingenaccount |Ongeldig accountrecord |Een personeelsaccount |Er loopt al |Geen voorgestelde |Dubbele lokale |De laatste actieve |Groep leerkracht |School niet vrijgegeven |De Smartschool-configuratie )/u',trim($line)));
+            $summary = $code!==0 ? ($failure ?: 'Synchronisatie niet geslaagd; controleer Laravel-log.') : ($counts ?: 'Preview uitgevoerd.');
             DB::table('smartschool_staff_sync_runs')->where('school_id',$this->schoolId)->where('id', $this->runId)->update([
                 'status' => $code === 0 ? 'completed' : 'failed',
                 'summary' => mb_substr(($sources?$sources."\n":'').$summary, 0, 4000),
