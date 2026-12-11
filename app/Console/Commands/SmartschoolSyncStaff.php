@@ -12,7 +12,7 @@ use Illuminate\Support\Str;
 
 class SmartschoolSyncStaff extends Command
 {
-    protected $signature = 'smartschool:sync-personeel {--schoolid=1} {--apply : Wijzig de databank; standaard enkel preview}';
+    protected $signature = 'smartschool:sync-personeel {--schoolid=1} {--apply : Wijzig de databank; standaard enkel preview} {--pending : Test voorgestelde groepsinstellingen zonder accounts te wijzigen}';
     protected $description = 'Personeelsaccounts uit Smartschool ophalen; standaard veilige preview zonder wijzigingen.';
 
     // Smartschool bevat ook technische afzenderaccounts in personeelsgroepen.
@@ -30,6 +30,7 @@ class SmartschoolSyncStaff extends Command
         if (!\App\Services\SchoolContext::canRunSchool($schoolId)) { $this->error('School niet vrijgegeven voor synchronisatie.'); return self::FAILURE; }
         app(\App\Services\SchoolContext::class)->bind($schoolId);
         $apply = (bool) $this->option('apply');
+        if ($apply && $this->option('pending')) { $this->error('Voorgestelde instellingen kunnen uitsluitend getest worden.'); return self::FAILURE; }
         $lock = Cache::lock('smartschool:sync-personeel:'.$schoolId, 1200);
         if (! $lock->get()) {
             $this->error('Er loopt al een personeelssynchronisatie voor deze school.');
@@ -61,7 +62,13 @@ class SmartschoolSyncStaff extends Command
         $connection=$settings->syncSoap($school);$sync=$settings->sync();$serviceAccounts=$sync['service_accounts'];
         $soap = new SmartschoolSoap($connection['wsdl'],$connection['accesscode']);
         $accounts = [];
-        $totals = [];
+        $totals = ['leerkracht'=>0,'administratie'=>0];
+        $groupCounts=[];$roleMembers=['leerkracht'=>[],'administratie'=>[]];
+        if ($this->option('pending')) {
+            $pending=\App\Services\StaffSyncSources::pending();
+            if (!$pending) { $this->error('Geen voorgestelde instellingen.'); return self::FAILURE; }
+            $sync['groups']=$pending;
+        }
         foreach ($sync['groups'] as $group => $role) {
             try {
                 $rows = $soap->getAllAccountsExtended($group, true);
@@ -69,11 +76,12 @@ class SmartschoolSyncStaff extends Command
                 $this->error('Smartschool-groep kon niet worden opgehaald: '.$group);
                 return self::FAILURE;
             }
-            if (! array_is_list($rows) || count($rows) < ($role==='leerkracht'?$sync['min_teachers']:$sync['min_administration'])) {
+            if (! array_is_list($rows) || count($rows) === 0) {
                 $this->error('Onverwacht lege/onvolledige Smartschool-groep: '.$group.'. Niets gewijzigd.');
                 return self::FAILURE;
             }
-            $totals[$role] = count($rows);
+            $groupCounts[$group]=count($rows);
+            $this->line('Brongroep: '.$group.' | '.$role.' | '.count($rows).' accounts');
             foreach ($rows as $row) {
                 if (! is_array($row)) {
                     $this->error('Ongeldig accountrecord ontvangen. Niets gewijzigd.');
@@ -89,6 +97,7 @@ class SmartschoolSyncStaff extends Command
                     $this->error('Een personeelsaccount heeft geen geldige gebruikersnaam (maximaal 50 tekens). Niets gewijzigd.');
                     return self::FAILURE;
                 }
+                $roleMembers[$role][$username]=true;
                 if (! isset($accounts[$username])) {
                     $accounts[$username] = [
                         'username' => $username,
@@ -105,6 +114,8 @@ class SmartschoolSyncStaff extends Command
             }
         }
 
+        // Count distinct accounts by source role, not duplicated memberships.
+        foreach ($roleMembers as $role=>$members) $totals[$role]=count($members);
         // De test in Smartschool gaf ca. 135 unieke accounts terug. Een sterk afwijkende
         // respons kan betekenen dat de groepsboom of de webservice tijdelijk onvolledig is.
         if (count($accounts) < $sync['min_total'] || ($totals['leerkracht'] ?? 0) < $sync['min_teachers']
@@ -221,6 +232,9 @@ class SmartschoolSyncStaff extends Command
         if ($missingUsernames) $this->line('Nog niet lokaal gevonden: '.implode(', ', $missingUsernames));
         if ($disable) $this->warn('Uitschakelen: '.implode(', ', $disable));
         if (! $apply) {
+            if ($this->option('pending')) {
+                \App\Services\StaffSyncSources::recordPreview($sync['groups'],implode("\n",array_map(fn($name,$count)=>$name.': '.$count.' accounts',array_keys($groupCounts),array_values($groupCounts)))."\nNieuw: ".$changes['nieuw']." | Bijwerken: ".$changes['bijwerken']." | Uitschakelen: ".$changes['uitschakelen'].($disable?"\nTe blokkeren: ".implode(', ',$disable):''));
+            }
             $this->comment('Dit was een preview. Gebruik --apply om de veranderingen uit te voeren.');
             return self::SUCCESS;
         }

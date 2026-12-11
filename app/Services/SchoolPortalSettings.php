@@ -162,7 +162,7 @@ final class SchoolPortalSettings
     public function sync(): array
     {
         if (SchoolContext::id()===1) return [
-            'groups'=>['Leerkrachten Atheneum Sint-Truiden'=>'leerkracht','Administratie Campus Speelhof'=>'administratie'],
+            'groups'=>StaffSyncSources::active(['Leerkrachten Atheneum Sint-Truiden'=>'leerkracht','Administratie Campus Speelhof'=>'administratie']),
             'min_teachers'=>80,'min_administration'=>10,'min_total'=>100,'class_codes'=>[],
             'student_email_domain'=>'atheneumsinttruiden.be','service_accounts'=>['ict','lvs','bib','beleid'],
         ];
@@ -171,7 +171,7 @@ final class SchoolPortalSettings
         $classes=self::splitIdentifiers($row->student_class_codes);
         if (!$classes) throw new RuntimeException('Geen gecontroleerde lijst met leerlingklassen voor deze school.');
         return [
-            'groups'=>[$row->teacher_group=>'leerkracht',$row->administration_group=>'administratie'],
+            'groups'=>StaffSyncSources::active([$row->teacher_group=>'leerkracht',$row->administration_group=>'administratie']),
             'min_teachers'=>(int)$row->min_teachers,'min_administration'=>(int)$row->min_administration,'min_total'=>(int)$row->min_total,
             'class_codes'=>$classes,'student_email_domain'=>$row->student_email_domain,
             'service_accounts'=>array_map('mb_strtolower',self::splitIdentifiers($row->service_accounts)),

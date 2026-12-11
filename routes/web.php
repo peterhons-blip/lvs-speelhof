@@ -240,6 +240,9 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
     Route::post('/beheer/personeelssync', [\App\Http\Controllers\SmartschoolStaffSyncController::class, 'start'])
         ->middleware([\App\Http\Middleware\RequirePortalPermission::class.':beheer.staff_sync.manage', 'throttle:3,1'])
         ->name('beheer.staff-sync.start');
+    Route::post('/beheer/personeelssync/instellingen', [\App\Http\Controllers\SmartschoolStaffSyncController::class, 'settings'])
+        ->middleware([\App\Http\Middleware\RequirePortalPermission::class.':beheer.staff_sync.manage', 'throttle:10,1'])
+        ->name('beheer.staff-sync.settings');
 
     // Alle geregistreerde nachtelijke taken en hun loghistoriek, uitsluitend voor ICT-beheer.
     Route::get('/beheer/geplande-taken', [\App\Http\Controllers\ScheduledTasksController::class, 'index'])

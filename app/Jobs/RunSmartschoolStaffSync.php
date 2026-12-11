@@ -16,10 +16,12 @@ class RunSmartschoolStaffSync implements ShouldQueue
     public int $timeout = 1800;
 
     public int $schoolId=1;
+    public bool $pendingPreview=false;
 
-    public function __construct(public int $runId,int $schoolId=1)
+    public function __construct(public int $runId,int $schoolId=1,bool $pendingPreview=false)
     {
         $this->schoolId=$schoolId;
+        $this->pendingPreview=$pendingPreview;
         $this->onConnection('smartschool_sync');
         $this->onQueue('smartschool-sync');
     }
@@ -38,15 +40,17 @@ class RunSmartschoolStaffSync implements ShouldQueue
 
         try {
             $args = ['--schoolid' => (int) $run->school_id];
-            if ($run->apply_changes) $args['--apply'] = true;
+            if ($this->pendingPreview) $args['--pending']=true;
+            elseif ($run->apply_changes) $args['--apply'] = true;
             $code = Artisan::call('smartschool:sync-personeel', $args);
             $output = trim(Artisan::output());
             $lines = preg_split('/\R/', $output) ?: [];
             $counts = collect($lines)->first(fn ($line) => str_contains($line, 'Nieuw:'));
+            $sources=collect($lines)->filter(fn($line)=>str_starts_with($line,'Brongroep: '))->implode("\n");
             $summary = $counts ?: ($code === 0 ? 'Preview uitgevoerd.' : 'Synchronisatie niet geslaagd; controleer Laravel-log.');
             DB::table('smartschool_staff_sync_runs')->where('school_id',$this->schoolId)->where('id', $this->runId)->update([
                 'status' => $code === 0 ? 'completed' : 'failed',
-                'summary' => mb_substr($summary, 0, 800),
+                'summary' => mb_substr(($sources?$sources."\n":'').$summary, 0, 4000),
                 'finished_at' => now(), 'updated_at' => now(),
             ]);
             if ($code !== 0) Log::warning('Smartschool personeelssync niet geslaagd', [
