@@ -37,7 +37,7 @@
     padding: .5mm 0;
     gap: 0;
 }
-.library-label-sheet.qr-format-24 .library-sheet-label { width: 70mm; height: 37mm; }
+.library-label-sheet.qr-format-24 .library-sheet-label { width: 70mm; height: 37mm; padding: 3mm 7mm 3mm 3mm; }
 .library-sheet-label-text { gap: 1mm; }
 .library-sheet-label-text strong { -webkit-line-clamp: 3; }
 .library-sheet-label-text .library-label-condition { font-size: 8pt; font-weight: 650; }
@@ -45,7 +45,7 @@
 @media print {
     html, body { width: 210mm !important; margin: 0 !important; padding: 0 !important; background: white !important; }
     .portal-topbar, .portal-sidebar, .portal-page-breadcrumb, .library-page-head,
-    .library-qr-toolbar, .library-label-selection, .library-label-settings, .qr-status-panel, #qr-status-form, #qr-feedback, .library-message, .library-errors { display: none !important; }
+    .library-qr-toolbar, .library-label-selection, .library-label-settings, .qr-status-panel, #qr-status-form, #qr-feedback, .library-message, .library-errors, .qr-screen-only { display: none !important; }
     .app, .portal-workspace, .portal-content, .library-page, .library-form-card, .library-label-sheets {
         display: block !important; width: 210mm !important; min-width: 0 !important;
         max-width: none !important; height: auto !important; margin: 0 !important;
@@ -107,7 +107,7 @@
             </div>
         </div>
         @if($total > 500)
-            <p class="library-help">Er zijn meer dan 500 exemplaren. Om de browser vlot te houden worden maximaal 500 labels per keer gegenereerd. Filter op titel of ISBN in de catalogus om de overige exemplaren afzonderlijk te downloaden.</p>
+            <p class="library-help qr-screen-only">Er zijn meer dan 500 exemplaren. Om de browser vlot te houden worden maximaal 500 labels per keer gegenereerd. Filter op titel of ISBN in de catalogus om de overige exemplaren afzonderlijk te downloaden.</p>
         @endif
         <div class="library-label-selection">
             <div class="qr-filter-card">
