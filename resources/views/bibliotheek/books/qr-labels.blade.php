@@ -31,6 +31,13 @@
 .qr-filter-footer label { display:flex; align-items:center; gap:8px; }
 .qr-filter-buttons { display:flex; gap:8px; flex-wrap:wrap; }
 .qr-filter-summary { margin:12px 0 0; font-weight:600; }
+.library-label-sheet.qr-format-24 {
+    grid-template-columns: repeat(3, 70mm);
+    grid-template-rows: repeat(8, 37mm);
+    padding: .5mm 0;
+    gap: 0;
+}
+.library-label-sheet.qr-format-24 .library-sheet-label { width: 70mm; height: 37mm; }
 .library-sheet-label-text { gap: 1mm; }
 .library-sheet-label-text strong { -webkit-line-clamp: 3; }
 .library-sheet-label-text .library-label-condition { font-size: 8pt; font-weight: 650; }
@@ -38,7 +45,7 @@
 @media print {
     html, body { width: 210mm !important; margin: 0 !important; padding: 0 !important; background: white !important; }
     .portal-topbar, .portal-sidebar, .portal-page-breadcrumb, .library-page-head,
-    .library-qr-toolbar, .library-label-selection, .library-label-settings, .qr-status-panel, #qr-status-form, #qr-feedback { display: none !important; }
+    .library-qr-toolbar, .library-label-selection, .library-label-settings, .qr-status-panel, #qr-status-form, #qr-feedback, .library-message, .library-errors { display: none !important; }
     .app, .portal-workspace, .portal-content, .library-page, .library-form-card, .library-label-sheets {
         display: block !important; width: 210mm !important; min-width: 0 !important;
         max-width: none !important; height: auto !important; margin: 0 !important;
@@ -135,6 +142,7 @@
                     <select name="select" id="qr-selection-mode">
                         <option value="all" @selected($mode === 'all')>Alle exemplaren in de selectie (max. 500)</option>
                         <option value="next21" @selected($mode === 'next21')>Volgende 21 exemplaren (registratievolgorde)</option>
+                        <option value="next24" @selected($mode === 'next24')>Volgende 24 exemplaren (registratievolgorde)</option>
                         <option value="latest5" @selected($mode === 'latest5')>5 laatst toegevoegde exemplaren</option>
                         <option value="selected" @selected($mode === 'selected')>Zelf kiezen uit de lijst (max. 500)</option>
                     </select>
@@ -188,13 +196,19 @@
         @endif
         <div class="library-field library-label-settings">
             <h2 style="font-size:1.05rem;margin:0 0 8px">3. Afdrukinstellingen</h2>
-            <label for="qr-start-position">Eerste etiket op het eerste A4-vel</label>
+            <label for="qr-label-format">Etiketformaat</label>
+            <select id="qr-label-format">
+                <option value="21" @selected($mode !== 'next24')>63,5 × 38,1 mm — 21 etiketten per A4 (3 × 7)</option>
+                <option value="24" @selected($mode === 'next24')>70 × 37 mm — 24 etiketten per A4 (3 × 8, zonder tussenruimte)</option>
+            </select>
+            <label for="qr-start-position" style="margin-top:12px">Eerste etiket op het eerste A4-vel</label>
             <select id="qr-start-position">
                 @for($position = 1; $position <= 21; $position++)
                     <option value="{{ $position }}" @selected($position === 1)>Positie {{ $position }} (rij {{ intdiv($position - 1, 3) + 1 }}, kolom {{ ($position - 1) % 3 + 1 }})</option>
                 @endfor
             </select>
-            <p class="library-help">Etiketten: 63,5 × 38,1 mm · 3 kolommen × 7 rijen · 21 per A4. Kies bijvoorbeeld positie 8 als de eerste zeven etiketten al gebruikt zijn.</p>
+            <p class="library-help" id="qr-format-description"></p>
+            <p class="library-help">Kies bijvoorbeeld positie 8 als de eerste zeven etiketten al gebruikt zijn. Voor het formaat 70 × 37 mm is er geen horizontale marge of tussenruimte; boven en onder blijft 0,5 mm over op A4.</p>
             <p class="library-help">Kies bij het afdrukken A4, schaal 100%, marges 'Geen' en schakel kop- en voetteksten uit. Als je een PDF wilt, kies je 'Opslaan als PDF' als printer. Druk eerst één testvel af op gewoon papier.</p>
         </div>
         <p id="qr-feedback" class="library-help" role="status">QR-codes genereren...</p>
@@ -276,6 +290,18 @@
     const feedback = document.getElementById('qr-feedback');
     const sheets = document.getElementById('qr-sheets');
     const startPosition = document.getElementById('qr-start-position');
+    const format = document.getElementById('qr-label-format');
+    const formatDescription = document.getElementById('qr-format-description');
+    function updateFormat() {
+        const capacity = Number(format.value);
+        const previous = Number(startPosition.value) || 1;
+        startPosition.replaceChildren();
+        for (let i=1;i<=capacity;i++) {
+            startPosition.add(new Option('Positie '+i+' (rij '+(Math.floor((i-1)/3)+1)+', kolom '+((i-1)%3+1)+')',String(i)));
+        }
+        startPosition.value=String(Math.min(previous,capacity));
+        formatDescription.textContent=capacity===24?'Etiketten: 70 × 37 mm · 3 kolommen × 8 rijen · 24 per A4.':'Etiketten: 63,5 × 38,1 mm · 3 kolommen × 7 rijen · 21 per A4.';
+    }
     function makeLabel(copy) {
         const label = document.createElement('div');
         label.className = 'library-sheet-label';
@@ -304,12 +330,13 @@
         countElement.textContent = selected.length + ' van ' + copies.length + ' exemplaren geselecteerd';
         document.getElementById('qr-selection-count-bottom').textContent = countElement.textContent;
         const slots = Array(offset).fill(null).concat(selected);
-        const sheetCount = selected.length ? Math.ceil(slots.length / 21) : 0;
+        const capacity = Number(format.value);
+        const sheetCount = selected.length ? Math.ceil(slots.length / capacity) : 0;
         for (let page = 0; page < sheetCount; page++) {
             const sheet = document.createElement('div');
-            sheet.className = 'library-label-sheet';
-            for (let i = 0; i < 21; i++) {
-                const copy = slots[page * 21 + i];
+            sheet.className = 'library-label-sheet' + (capacity===24?' qr-format-24':'');
+            for (let i = 0; i < capacity; i++) {
+                const copy = slots[page * capacity + i];
                 const slot = copy ? makeLabel(copy) : document.createElement('div');
                 if (!copy) slot.className = 'library-sheet-label library-sheet-label-empty';
                 sheet.appendChild(slot);
@@ -319,7 +346,9 @@
     }
     startPosition.addEventListener('change', () => { if (ready) renderSheets(); });
     let ready = false;
+    format.addEventListener('change', () => { updateFormat(); if (ready) renderSheets(); });
     try {
+        updateFormat();
         renderSheets();
         ready = true;
         feedback.textContent = copies.length ? 'Selecteer de gewenste exemplaren en download hun QR-codes of print etiketten.' : 'Geen exemplaren gevonden.';

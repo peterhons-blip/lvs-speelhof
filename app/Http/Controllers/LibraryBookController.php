@@ -92,7 +92,7 @@ class LibraryBookController extends Controller
         $registrarFilter=$registrar!=='';
         $sort = $request->query('sort') === 'registration' ? 'registration' : 'title';
         $mode = (string) $request->query('select', 'all');
-        if (! in_array($mode, ['all', 'latest5', 'next21', 'selected'], true)) $mode = 'all';
+        if (! in_array($mode, ['all', 'latest5', 'next21', 'next24', 'selected'], true)) $mode = 'all';
         if ($bookId !== null && (! ctype_digit((string) $bookId) || (int) $bookId < 1)) abort(404);
 
         $query = \App\Services\SchoolData::table('library_copies as copies')
@@ -132,7 +132,7 @@ class LibraryBookController extends Controller
 
         if ($mode === 'latest5') {
             $query->orderByDesc('copies.created_at')->orderByDesc('copies.id');
-        } elseif ($mode === 'next21' || $sort === 'registration') {
+        } elseif (in_array($mode, ['next21','next24'], true) || $sort === 'registration') {
             $query->orderBy('copies.id');
         } else {
             $query->orderBy('books.title')->orderBy('copies.barcode');
@@ -141,7 +141,7 @@ class LibraryBookController extends Controller
         $total = (clone $query)->count();
         $columns=['copies.id','copies.barcode','copies.condition','books.title','copies.created_at','copies.qr_printed_at','copies.qr_generated_at'];
         if ($hasRegistrar && $mayFilterRegistrar) $columns[]='copies.registered_by';
-        $copies = $query->limit($mode === 'latest5' ? 5 : ($mode === 'next21' ? 21 : 500))->get($columns);
+        $copies = $query->limit($mode === 'latest5' ? 5 : ($mode === 'next21' ? 21 : ($mode === 'next24' ? 24 : 500)))->get($columns);
 
         return view('bibliotheek.books.qr-labels', compact('copies', 'total', 'search', 'bookId', 'copyId', 'mode', 'qrStatus', 'todayOnly', 'sort','registrar','registrars','mayFilterRegistrar','hasRegistrar','qrCounts'));
     }
