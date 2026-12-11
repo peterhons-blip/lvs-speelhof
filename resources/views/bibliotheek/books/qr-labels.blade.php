@@ -37,7 +37,16 @@
     padding: .5mm 0;
     gap: 0;
 }
-.library-label-sheet.qr-format-24 .library-sheet-label { width: 70mm; height: 37mm; padding: 3mm 7mm 3mm 3mm; }
+.library-label-sheet.qr-format-24 .library-sheet-label {
+    width: 70mm;
+    height: 37mm;
+    padding: 3mm 9mm;
+}
+.library-label-sheet.qr-format-24 .library-sheet-label img {
+    width: 22mm;
+    height: 22mm;
+    flex: 0 0 22mm;
+}
 .library-sheet-label-text { gap: 1mm; }
 .library-sheet-label-text strong { -webkit-line-clamp: 3; }
 .library-sheet-label-text .library-label-condition { font-size: 8pt; font-weight: 650; }
