@@ -13,7 +13,7 @@ class LibraryCatalogChoices
         'Waargebeurd', 'Young adult', 'Overig',
     ];
     public const LOCATIONS = [
-        'Nederlands 2de graad', 'Nederlands 3de graad A-L', 'Nederlands 3de graad M-Z',
+        'Nederlands 2de graad', 'Nederlands 3de graad',
     ];
     public static function genres(): array
     {
