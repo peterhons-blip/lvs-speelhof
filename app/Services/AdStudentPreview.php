@@ -8,7 +8,7 @@ final class AdStudentPreview
 {
     public static function defaults(): array
     {
-        return ['server'=>'SRV-AD.ad.atheneumsinttruiden.be','domain'=>'ad.atheneumsinttruiden.be',
+        return ['years'=>[3,4,5,6,7],'server'=>'SRV-AD.ad.atheneumsinttruiden.be','domain'=>'ad.atheneumsinttruiden.be',
             'student_ou'=>'OU=Leerlingen,DC=ad,DC=atheneumsinttruiden,DC=be',
             'group_ou'=>'OU=Groepen,DC=ad,DC=atheneumsinttruiden,DC=be',
             'upn_suffix'=>'atheneumsinttruiden.be','change_password'=>true,'class_map'=>[]];
@@ -25,8 +25,15 @@ final class AdStudentPreview
         return null;
     }
 
+    public static function classYear(string $name): ?int
+    {
+        return preg_match('/^([1-7])[\pL\pN ._-]+$/uD',$name,$m)?(int)$m[1]:null;
+    }
+
     public static function compare(array $config): array
     {
+        $years=array_map('intval',$config['years']??[]);
+        if (!$years || array_diff($years,[1,2,3,4,5,6,7])) throw new \RuntimeException('Ongeldig schoolbereik.');
         if (SchoolContext::id()!==1 || !SchoolContext::canRunSchool(1) || LocalSchoolDemo::enabled()) throw new \RuntimeException('AD-controle niet vrijgegeven.');
         if (PHP_OS_FAMILY!=='Windows') throw new \RuntimeException('AD-controle vereist Windows met de ActiveDirectory PowerShell-module.');
         $students=DB::table('leerlingen as l')->leftJoin('klassen as k',function($join){
@@ -41,31 +48,32 @@ final class AdStudentPreview
         $ad=json_decode($process->getOutput(),true,512,JSON_THROW_ON_ERROR);
         if (!isset($ad['users'],$ad['ous'],$ad['groups']) || !is_array($ad['users']) || !is_array($ad['ous']) || !is_array($ad['groups'])) throw new \RuntimeException('AD gaf geen volledige inventaris terug.');
         $allUsers=collect($ad['users']);
-        $campusUsers=$allUsers->filter(fn($u)=>in_array(self::campusYear($u['dn'],$config['student_ou']),[3,4,5,6,7],true));
-        $tichelrij=$allUsers->filter(fn($u)=>in_array(self::campusYear($u['dn'],$config['student_ou']),[1,2],true));
+        $campusUsers=$allUsers->filter(fn($u)=>in_array(self::campusYear($u['dn'],$config['student_ou']),$years,true));
+        $tichelrij=$allUsers->filter(fn($u)=>self::campusYear($u['dn'],$config['student_ou'])!==null && !in_array(self::campusYear($u['dn'],$config['student_ou']),$years,true));
         $otherOu=$allUsers->count()-$campusUsers->count()-$tichelrij->count();
         $users=$allUsers->groupBy(fn($u)=>mb_strtolower($u['sam']));
         $ous=collect($ad['ous'])->map(fn($u)=>mb_strtolower($u))->flip();
         $allGroups=collect($ad['groups'])->keyBy(fn($g)=>mb_strtolower($g['dn']));
-        $classGroups=collect($ad['groups'])->filter(fn($g)=>($g['category']??'')==='Security' && preg_match('/^[3-7][\\pL\\pN ._-]+$/uD',$g['name']) && !preg_match('/(?: LK|^[1-7]de)$/iD',$g['name']))->values();
+        $classGroups=collect($ad['groups'])->filter(fn($g)=>($g['category']??'')==='Security' && in_array(self::classYear($g['name']),$years,true) && !preg_match('/(?: LK|^[1-7]de)$/iD',$g['name']))->values();
         $groups=$classGroups->groupBy(fn($g)=>mb_strtolower($g['name']));
-        $knownClasses=$students->pluck('klasnaam')->filter(fn($c)=>preg_match('/^[3-7][\\pL\\pN ._-]+$/uD',(string)$c))->unique()->sort()->values()->all();
+        $knownClasses=$students->pluck('klasnaam')->filter(fn($c)=>in_array(self::classYear((string)$c),$years,true))->unique()->sort()->values()->all();
         $localCounts=$students->groupBy(fn($s)=>mb_strtolower(trim((string)$s->gebruikersnaam)))->map->count();
         $result=[];
         foreach ($students as $student) {
             $username=mb_strtolower(trim((string)$student->gebruikersnaam));$class=(string)$student->klasnaam;
             $name=trim($student->voornaam.' '.$student->naam);
             $actions=[];$target='';$groupName='';$current='';
-            if (preg_match('/^[12]/D',$class)) { continue; }
-            if (!preg_match('/^[a-z0-9._-]{1,20}$/D',$username) || $localCounts[$username]!==1 || !preg_match('/^([3-7])[\pL\pN ._-]+$/uD',$class,$m)) {
+            $year=self::classYear($class);
+            if ($year!==null && !in_array($year,$years,true)) continue;
+            if (!preg_match('/^[a-z0-9._-]{1,20}$/D',$username) || $localCounts[$username]!==1 || $year===null) {
                 $actions[]='Handmatige controle: gebruikersnaam of klas';
             } else {
                 $map=$config['class_map'][$class]??[];
-                $target=$map['ou']??('OU='.$class.',OU='.$m[1].'de,'.$config['student_ou']);
+                $target=$map['ou']??('OU='.$class.',OU='.$year.'de,'.$config['student_ou']);
                 $groupName=$map['group']??$class;
                 $matches=$users->get($username,collect());$groupMatches=$groups->get(mb_strtolower($groupName),collect());
-                if (!in_array(self::campusYear($target,$config['student_ou']),[3,4,5,6,7],true)) {
-                    $actions[]='Doel-OU buiten Speelhof: geen actie';
+                if (!in_array(self::campusYear($target,$config['student_ou']),$years,true)) {
+                    $actions[]='Doel-OU buiten schoolbereik: geen actie';
                     $result[]=['name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions];
                     continue;
                 }
@@ -75,8 +83,8 @@ final class AdStudentPreview
                 elseif ($matches->isEmpty()) $actions[]='Account niet gevonden in leerlingen-OU (domeincontrole nodig)';
                 else {
                     $user=$matches->first();$current=$user['dn'];
-                    if (!in_array(self::campusYear($current,$config['student_ou']),[3,4,5,6,7],true)) {
-                        $actions[]='AD-account buiten Speelhof: handmatige controle, geen actie';
+                    if (!in_array(self::campusYear($current,$config['student_ou']),$years,true)) {
+                        $actions[]='AD-account buiten schoolbereik: handmatige controle, geen actie';
                         $result[]=['name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions];
                         continue;
                     }
@@ -112,7 +120,7 @@ final class AdStudentPreview
         return ['rows'=>$result,'ad_count'=>$campusUsers->count(),'total_ad'=>$allUsers->count(),
             'tichelrij'=>$tichelrij->count(),'other_ou'=>$otherOu,'unmatched'=>$unmatchedUsers->count(),
             'former'=>$former,'unknown'=>$unmatchedUsers->count()-$former,
-            'classes'=>$knownClasses,'ous'=>collect($ad['ous'])->filter(fn($dn)=>in_array(self::campusYear($dn,$config['student_ou']),[3,4,5,6,7],true))->values()->all(),
+            'classes'=>$knownClasses,'ous'=>collect($ad['ous'])->filter(fn($dn)=>in_array(self::campusYear($dn,$config['student_ou']),$years,true))->values()->all(),
             'class_groups'=>$classGroups->pluck('name')->sort()->values()->all()];
     }
 }

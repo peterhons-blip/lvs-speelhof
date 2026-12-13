@@ -1,7 +1,7 @@
 <?php
 namespace App\Http\Controllers;
 
-use App\Services\{AdStudentPreview,LibraryAccess,SchoolContext,LocalSchoolDemo};
+use App\Services\{AdStudentPreview,AdPasswordTemplate,LibraryAccess,SchoolContext,LocalSchoolDemo};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{DB,Schema,Crypt};
 
@@ -30,8 +30,9 @@ final class AdStudentController extends Controller
         abort_unless(Schema::hasTable('ad_sync_settings'),503);
         $password=$request->input('initial_password');
         $request->request->remove('initial_password');
-        if ($password!==null && $password!=='' && (!is_string($password) || strlen($password)<12 || strlen($password)>128)) return back()->withErrors(['initial_password'=>'Gebruik minstens 12 en maximaal 128 tekens.']);
+        if ($password!==null && $password!=='' && (!is_string($password) || !AdPasswordTemplate::valid($password))) return back()->withErrors(['initial_password'=>'Ongeldig sjabloon. Gebruik een vast wachtwoord van minstens 12 tekens, <willekeurig>, of variabelen met minstens vier vaste tekens.']);
         $data=$request->validate([
+            'years'=>'required|array|min:1|max:7','years.*'=>'required|integer|between:1,7|distinct',
             'server'=>'required|string|max:253|regex:/^[a-zA-Z0-9.-]+$/D',
             'domain'=>'required|string|max:253|regex:/^[a-zA-Z0-9.-]+$/D',
             'student_ou'=>'required|string|max:500','group_ou'=>'required|string|max:500',
@@ -41,6 +42,8 @@ final class AdStudentController extends Controller
             'change_password'=>'nullable|in:1',
         ]);
         $config=collect($data)->except(['initial_password','class_map','change_password','mapping'])->all();
+        $config['years']=array_map('intval',$data['years']);
+        sort($config['years']);
         $config['change_password']=$request->boolean('change_password');
         $map=json_decode($data['class_map']??'{}',true);
         if (!is_array($map)) return back()->withErrors(['class_map'=>'Gebruik een geldig JSON-object.']);
@@ -54,7 +57,7 @@ final class AdStudentController extends Controller
             }
         }
         foreach($map as $class=>$mapping) {
-            if (!is_string($class) || !is_array($mapping) || !isset($mapping['ou'],$mapping['group']) || !is_string($mapping['ou']) || !is_string($mapping['group']) || !preg_match('/^[3-7][\pL\pN ._-]+$/uD',$mapping['group']) || preg_match('/(?: LK|^[1-7]de)$/iD',$mapping['group']) || !in_array(AdStudentPreview::campusYear($mapping['ou'],$config['student_ou']),[3,4,5,6,7],true)) return back()->withErrors(['class_map'=>'Elke klaskoppeling vereist een OU binnen de leerlingen-OU en een groepsnaam.']);
+            if (!is_string($class) || !is_array($mapping) || !isset($mapping['ou'],$mapping['group']) || !is_string($mapping['ou']) || !is_string($mapping['group']) || !in_array(AdStudentPreview::classYear($mapping['group']),$config['years'],true) || preg_match('/(?: LK|^[1-7]de)$/iD',$mapping['group']) || !in_array(AdStudentPreview::campusYear($mapping['ou'],$config['student_ou']),$config['years'],true)) return back()->withErrors(['class_map'=>'Elke klaskoppeling vereist een OU binnen de leerlingen-OU en een groepsnaam.']);
         }
         $config['class_map']=$map;
         $fields=['configuration'=>json_encode($config,JSON_THROW_ON_ERROR),'updated_at'=>now()];

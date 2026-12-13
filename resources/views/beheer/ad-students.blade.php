@@ -5,7 +5,7 @@
     <div class="library-page-head"><div><p class="portal-eyebrow">PORTAALBEHEER / LEERLINGEN</p><h1>Active Directory</h1><p>Vergelijk actieve LVS-leerlingen met de lokale Windows-directory.</p></div></div>
     @if(session('success'))<div class="library-message">{{ session('success') }}</div>@endif
     @if($errors->any())<div class="library-errors"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
-    <section class="library-form-card"><h2>Veilige proefversie — uitsluitend lezen</h2><p>Synchronisatiebereik: uitsluitend Speelhof, leerjaren 3 tot en met 7. Geen AD-accounts aanmaken, verplaatsen, verwijderen of blokkeren. Geen wijzigingen aan groepen of wachtwoorden. De Windows-identiteit van de webserver wordt gebruikt; geen Domain Admin nodig.</p></section>
+    <section class="library-form-card"><h2>Veilige proefversie — uitsluitend lezen</h2><p>Synchronisatiebereik: huidige school, ingestelde leerjaren. Geen AD-accounts aanmaken, verplaatsen, verwijderen of blokkeren. Geen wijzigingen aan groepen of wachtwoorden. De Windows-identiteit van de webserver wordt gebruikt; geen Domain Admin nodig.</p></section>
     @if(!$ready)<section class="library-form-card">Voer eerst de AD-instellingenmigratie uit.</section>@else
     <style>
     .ad-tabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid #cbd5e1;margin:20px 0;padding-bottom:8px}
@@ -23,19 +23,19 @@
     @endforeach
     </nav>
     <div id="ad-panel-overview" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-overview">
-    <section class="library-form-card"><h2>Overzicht</h2><p>Server: <strong>{{ $config['server'] }}</strong> · Speelhof (3de–7de) · Uitsluitend lezen</p>
+    <section class="library-form-card"><h2>Overzicht</h2><p>Server: <strong>{{ $config['server'] }}</strong> · Leerjaren {{ implode(', ',$config['years']) }} · Uitsluitend lezen</p>
     @if($report===null)
     <p>Voer een preview uit om de actuele verschillen te bekijken.</p>
     @else
     <div class="ad-metrics">
     <div>Actieve LVS-leerlingen<strong>{{ count($report['rows']) }}</strong></div>
-    <div>AD-accounts Speelhof<strong>{{ $report['ad_count'] }}</strong></div>
+    <div>AD-accounts binnen schoolbereik<strong>{{ $report['ad_count'] }}</strong></div>
     <div>Zonder aandachtspunten<strong>{{ collect($report['rows'])->filter(fn($r)=>empty($r['actions']))->count() }}</strong></div>
-    <div>Speelhof zonder LVS-match<strong>{{ $report['unmatched'] }}</strong></div>
-    <div>Tichelrij (uitgesloten)<strong>{{ $report['tichelrij'] }}</strong></div>
+    <div>binnen schoolbereik zonder LVS-match<strong>{{ $report['unmatched'] }}</strong></div>
+    <div>Andere leerjaren (uitgesloten)<strong>{{ $report['tichelrij'] }}</strong></div>
     <div>Andere OU (uitgesloten)<strong>{{ $report['other_ou'] }}</strong></div>
     <div>Inactief in LVS (naam komt overeen)<strong>{{ $report['former'] }}</strong></div>
-    <div>Onbekend in LVS (Speelhof)<strong>{{ $report['unknown'] }}</strong></div>
+    <div>Onbekend in LVS (binnen schoolbereik)<strong>{{ $report['unknown'] }}</strong></div>
     </div>
     @endif
     <form method="post" action="{{ route('beheer.ad.preview') }}">@csrf<button class="library-button library-button-primary">Verbinding testen en preview uitvoeren</button></form></section>
@@ -47,6 +47,9 @@
             @foreach(['server'=>'Domain controller','domain'=>'AD-domein','student_ou'=>'Leerlingen-OU (volledige DN)','group_ou'=>'Groepen-OU (volledige DN)'] as $key=>$label)
             <div class="library-field"><label for="ad-{{ $key }}">{{ $label }}</label><input id="ad-{{ $key }}" name="{{ $key }}" value="{{ $config[$key] }}" required></div>
             @endforeach
+            <fieldset style="margin:16px 0"><legend>Leerjaren binnen deze school</legend>
+            @foreach(range(1,7) as $year)<label style="display:inline-block;margin:8px"><input type="checkbox" name="years[]" value="{{ $year }}" @checked(in_array($year,$config['years'],true))> {{ $year }}de</label>@endforeach
+            </fieldset>
             <input type="hidden" name="upn_suffix" value="{{ $config['upn_suffix'] }}">
             @if($config['change_password'])<input type="hidden" name="change_password" value="1">@endif
             <details style="margin-top:16px"><summary>Geavanceerde klaskoppelingen (JSON)</summary><div class="library-field"><label for="ad-map">Afwijkende klaskoppelingen</label><textarea id="ad-map" name="class_map" rows="5">{{ json_encode((object)$config['class_map'],JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE) }}</textarea><p class="library-help">Standaard: klas 3 EL → OU=3 EL,OU=3de onder Leerlingen; klasgroep 3 EL onder Groepen. Afwijking: {"3 EL":{"ou":"volledige DN","group":"groepsnaam"}}.</p></div></details>
@@ -58,9 +61,12 @@
     <section class="library-form-card"><h2>Accountinstellingen</h2><p>Deze instellingen worden nog niet toegepast op Active Directory.</p>
     <form method="post" action="{{ route('beheer.ad.save') }}">@csrf
     @foreach(['server','domain','student_ou','group_ou'] as $key)<input type="hidden" name="{{ $key }}" value="{{ $config[$key] }}">@endforeach
+    @foreach($config['years'] as $year)<input type="hidden" name="years[]" value="{{ $year }}">@endforeach
     <input type="hidden" name="class_map" value="{{ json_encode((object)$config['class_map']) }}">
     <div class="library-field"><label for="ad-upn">UPN-suffix</label><input id="ad-upn" name="upn_suffix" value="{{ $config['upn_suffix'] }}" required></div>
-            <div class="library-field"><label for="ad-password">Initieel wachtwoord (voor toekomstige accountaanmaak)</label><input id="ad-password" name="initial_password" type="password" autocomplete="new-password" placeholder="{{ $passwordSet?'Ingesteld — leeg laten om te behouden':'Nog niet ingesteld' }}" minlength="12"><p class="library-help">Wordt versleuteld bewaard, nooit getoond. Gebruik bij voorkeur unieke tijdelijke wachtwoorden zodra accountaanmaak beschikbaar is.</p></div>
+            <div class="library-field"><label for="ad-password">Initieel wachtwoord of wachtwoordsjabloon</label><input id="ad-password" name="initial_password" type="password" autocomplete="new-password" placeholder="{{ $passwordSet?'Ingesteld — leeg laten om te behouden':'Nog niet ingesteld' }}" maxlength="128"><p class="library-help">Wordt versleuteld bewaard, nooit getoond. Beschikbare variabelen:
+            @foreach(\App\Services\AdPasswordTemplate::TOKENS as $token)<code>{{ $token }}</code> @endforeach
+            . Aanbevolen: &lt;willekeurig&gt;. Een gebruikersnaam alleen is niet toegestaan. De uiteindelijke AD-wachtwoordpolicy wordt pas bij accountaanmaak gecontroleerd.</p></div>
             <label><input type="checkbox" name="change_password" value="1" @checked($config['change_password'])> Wachtwoord wijzigen bij eerste aanmelding (toekomstige optie)</label>
 
     <p>Gebruikersnaam: Smartschool-gebruikersnaam. Weergavenaam: Voornaam Familienaam. Mailattribuut: leeg. Bestaande wachtwoorden blijven ongewijzigd.</p>
@@ -77,6 +83,7 @@
     <form method="post" action="{{ route('beheer.ad.save') }}">@csrf
     @foreach(['server','domain','student_ou','group_ou','upn_suffix'] as $key)<input type="hidden" name="{{ $key }}" value="{{ $config[$key] }}">@endforeach
     @if($config['change_password'])<input type="hidden" name="change_password" value="1">@endif
+    @foreach($config['years'] as $year)<input type="hidden" name="years[]" value="{{ $year }}">@endforeach
     <input type="hidden" name="class_map" value="{{ json_encode((object)$config['class_map']) }}">
     <div class="library-table-wrap"><table class="library-table"><thead><tr><th>LVS-klas</th><th>AD-klas-OU</th><th>AD-klasgroep</th></tr></thead><tbody>
     @foreach($report['classes'] as $i=>$class)
@@ -100,7 +107,7 @@
     </div>
     @if($report!==null)
     <section id="ad-results" class="library-form-card"><h2>Resultaat</h2>
-    <p>{{ count($report['rows']) }} actieve LVS-leerlingen · {{ $report['ad_count'] }} AD-accounts binnen Speelhof · {{ $differences->count() }} met aandachtspunten · {{ $report['unmatched'] }} AD-accounts Speelhof zonder actieve LVS-match (geen actie). Tichelrij en overige OU's zijn uitgesloten.</p>
+    <p>{{ count($report['rows']) }} actieve LVS-leerlingen · {{ $report['ad_count'] }} AD-accounts binnen binnen schoolbereik · {{ $differences->count() }} met aandachtspunten · {{ $report['unmatched'] }} AD-accounts binnen schoolbereik zonder actieve LVS-match (geen actie). Andere leerjaren en overige OU's zijn uitgesloten.</p>
     <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Gebruikersnaam</th><th>Klas</th><th>Doel-OU en groep</th><th>Controle</th></tr></thead><tbody>
     @foreach($differences as $row)<tr><td>{{ $row['name'] }}</td><td>{{ $row['username'] }}</td><td>{{ $row['class'] }}</td><td>{{ $row['target'] }}<br>{{ $row['group'] }}</td><td>{{ implode(' · ',$row['actions']) }}</td></tr>@endforeach
     </tbody></table></div></section>
