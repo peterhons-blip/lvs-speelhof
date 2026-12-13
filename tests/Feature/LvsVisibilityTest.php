@@ -92,6 +92,27 @@ class LvsVisibilityTest extends TestCase
         DB::table('lvs_visibility_matrix')->where('relation','other')->update(['ordinary'=>0]);
         self::assertSame([],$this->ids());
     }
+    public function test_matrix_reuses_reads_until_a_permission_is_revoked(): void
+    {
+        $db = DB::connection();
+        $db->table('lvs_visibility_matrix')->insert([
+            'school_id'=>1, 'relation'=>'other', 'own'=>0, 'ordinary'=>1, 'confidential'=>0,
+        ]);
+        // Simulate a read-only request after loading the fixtures.
+        $db->forgetRecordModificationState();
+        self::assertTrue(LvsIncidentVisibility::matrix()['other']['ordinary']);
+        $db->enableQueryLog();
+        try {
+            self::assertTrue(LvsIncidentVisibility::matrix()['other']['ordinary']);
+            self::assertSame([], $db->getQueryLog());
+        } finally {
+            $db->disableQueryLog();
+        }
+
+        $db->table('lvs_visibility_matrix')->where('relation','other')->update(['ordinary'=>0]);
+        self::assertFalse(LvsIncidentVisibility::matrix()['other']['ordinary']);
+    }
+
     public function test_missing_matrix_fails_closed(): void
     {
         $this->identity('leerkracht');
