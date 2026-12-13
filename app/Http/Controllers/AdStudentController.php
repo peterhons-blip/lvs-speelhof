@@ -37,14 +37,24 @@ final class AdStudentController extends Controller
             'student_ou'=>'required|string|max:500','group_ou'=>'required|string|max:500',
             'upn_suffix'=>'required|string|max:253|regex:/^[a-zA-Z0-9.-]+$/D',
             'class_map'=>'nullable|string|max:20000',
+            'mapping'=>'nullable|array|max:300','mapping.*.class'=>'required_with:mapping|string|max:100','mapping.*.ou'=>'nullable|string|max:500','mapping.*.group'=>'nullable|string|max:100',
             'change_password'=>'nullable|in:1',
         ]);
-        $config=collect($data)->except(['initial_password','class_map','change_password'])->all();
+        $config=collect($data)->except(['initial_password','class_map','change_password','mapping'])->all();
         $config['change_password']=$request->boolean('change_password');
         $map=json_decode($data['class_map']??'{}',true);
         if (!is_array($map)) return back()->withErrors(['class_map'=>'Gebruik een geldig JSON-object.']);
+        if (isset($data['mapping'])) {
+            foreach ($data['mapping'] as $entry) {
+                $class=$entry['class'];
+                if (!DB::table('klassen')->where('schoolid',1)->where('klasnaam',$class)->exists()) return back()->withErrors(['class_map'=>'Onbekende LVS-klas.']);
+                if (empty($entry['ou']) && empty($entry['group'])) { unset($map[$class]); continue; }
+                if (empty($entry['ou']) || empty($entry['group'])) return back()->withErrors(['class_map'=>'Selecteer zowel OU als groep, of laat beide leeg voor automatisch.']);
+                $map[$class]=['ou'=>$entry['ou'],'group'=>$entry['group']];
+            }
+        }
         foreach($map as $class=>$mapping) {
-            if (!is_string($class) || !is_array($mapping) || !isset($mapping['ou'],$mapping['group']) || !is_string($mapping['ou']) || !is_string($mapping['group']) || !str_ends_with(mb_strtolower($mapping['ou']),','.mb_strtolower($config['student_ou']))) return back()->withErrors(['class_map'=>'Elke klaskoppeling vereist een OU binnen de leerlingen-OU en een groepsnaam.']);
+            if (!is_string($class) || !is_array($mapping) || !isset($mapping['ou'],$mapping['group']) || !is_string($mapping['ou']) || !is_string($mapping['group']) || !preg_match('/^[1-7][\pL\pN ._-]+$/uD',$mapping['group']) || preg_match('/(?: LK|^[1-7]de)$/iD',$mapping['group']) || !str_ends_with(mb_strtolower($mapping['ou']),','.mb_strtolower($config['student_ou']))) return back()->withErrors(['class_map'=>'Elke klaskoppeling vereist een OU binnen de leerlingen-OU en een groepsnaam.']);
         }
         $config['class_map']=$map;
         $fields=['configuration'=>json_encode($config,JSON_THROW_ON_ERROR),'updated_at'=>now()];
