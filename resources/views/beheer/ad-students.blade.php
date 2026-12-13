@@ -5,17 +5,53 @@
     <div class="library-page-head"><div><p class="portal-eyebrow">PORTAALBEHEER / LEERLINGEN</p><h1>Active Directory</h1><p>Vergelijk actieve LVS-leerlingen met de lokale Windows-directory.</p></div></div>
     @if(session('success'))<div class="library-message">{{ session('success') }}</div>@endif
     @if($errors->any())<div class="library-errors"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
-    <section class="library-form-card"><h2>Veilige proefversie — uitsluitend lezen</h2><p>Synchronisatiebereik: huidige school, ingestelde leerjaren. Geen AD-accounts aanmaken, verplaatsen, verwijderen of blokkeren. Geen wijzigingen aan groepen of wachtwoorden. De Windows-identiteit van de webserver wordt gebruikt; geen Domain Admin nodig.</p></section>
+    <div class="ad-note"><span class="ad-status">Previewmodus</span><p>Alleen lezen. Geen wijzigingen aan AD-accounts, groepen of wachtwoorden.</p></div>
     @if(!$ready)<section class="library-form-card">Voer eerst de AD-instellingenmigratie uit.</section>@else
     <style>
-    .ad-tabs{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid #cbd5e1;margin:20px 0;padding-bottom:8px}
-    .ad-tabs button{font:inherit;font-weight:600;padding:10px 15px;border:1px solid transparent;border-radius:7px;background:transparent;color:inherit;cursor:pointer}
-    .ad-tabs button[aria-selected="true"]{background:#e2e8f0;color:#1e293b;border-color:#cbd5e1}
+    .ad-tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid #d5dfe8;margin:18px 0;padding:0}
+    .ad-tabs button{font:inherit;font-size:.92rem;font-weight:600;padding:12px 16px;border:0;border-bottom:3px solid transparent;background:transparent;color:inherit;cursor:pointer}
+    .ad-tabs button[aria-selected="true"]{color:#c50046;border-bottom-color:#c50046;background:transparent}
+    .ad-tabs button:focus-visible,.ad-year:focus-within{outline:2px solid #c50046;outline-offset:3px}
     .ad-panel[hidden],#ad-results[hidden]{display:none!important}
-    .ad-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:16px 0}
-    .ad-metrics div{border:1px solid #cbd5e1;border-radius:8px;padding:14px}
-    .ad-metrics strong{display:block;font-size:26px;margin-top:8px}
+    .ad-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+    .ad-header h2{margin:0 0 6px}
+    .ad-header p{margin:0}
+    .ad-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}
+    .ad-metric{border:1px solid #dbe3eb;border-radius:10px;padding:14px 16px;background:#fff;min-width:0}
+    .ad-metric span{display:block;color:#53657a;font-size:.84rem;line-height:1.35;font-weight:600}
+    .ad-metric strong{display:block;font-size:1.8rem;line-height:1.15;margin:7px 0 0;font-variant-numeric:tabular-nums}
+    .ad-metric-good strong{color:#18734d}
+    .ad-metric-attention strong{color:#a65a12}
+    .ad-split{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:14px 0 0}
+    .ad-breakdown{background:#f7f9fb;border:1px solid #e1e7ee;border-radius:10px;padding:14px 16px}
+    .ad-breakdown h3{margin:0 0 10px;font-size:.92rem}
+    .ad-breakdown dl{margin:0}
+    .ad-breakdown dl div{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:8px 0;border-top:1px solid #e1e7ee;font-size:.85rem}
+    .ad-breakdown dt{color:#53657a}
+    .ad-breakdown dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+    .ad-statusline{display:flex;align-items:center;gap:10px;flex-wrap:wrap;color:#53657a;font-size:.85rem}
+    .ad-status{display:inline-flex;align-items:center;gap:6px;border:1px solid #dbe3eb;border-radius:999px;padding:4px 10px;font-size:.78rem;font-weight:600}
+    .ad-status:before{content:'';width:7px;height:7px;background:#18734d;border-radius:50%}
+    .ad-note{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border:1px solid #dbe3eb;border-radius:10px;margin-bottom:16px;background:#fff}
+    .ad-note p{font-size:.84rem;margin:0;color:#53657a;flex:1;min-width:180px}
+    .ad-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 20px;margin-top:18px}
+    .ad-form-grid .library-field{min-width:0}
+    .ad-form-grid input{width:100%;box-sizing:border-box}
+    .ad-scope{border:0;padding:18px 0;margin:8px 0;border-top:1px solid #e1e7ee;min-width:0}
+    .ad-scope legend{font-weight:700;font-size:.95rem;padding:0 10px 0 0}
+    .ad-scope p{font-size:.85rem;color:#53657a;margin:0 0 12px}
+    .ad-years{display:flex;gap:8px;flex-wrap:wrap}
+    .ad-year{display:inline-flex;align-items:center;gap:8px;border:1px solid #d5dfe8;border-radius:8px;padding:10px 14px;cursor:pointer;font-size:.9rem;font-weight:600;background:white}
+    .ad-year:has(input:checked){border-color:#d58aa6;background:#fff4f8;color:#a00039}
+    .ad-year input{accent-color:#c50046;margin:0}
+    .ad-advanced{border:1px solid #e1e7ee;border-radius:9px;padding:12px 16px;margin:0 0 20px;background:#f7f9fb}
+    .ad-advanced summary{font-size:.88rem;font-weight:600;cursor:pointer}
+    .ad-advanced[open] summary{margin-bottom:14px}
+    .ad-actions{display:flex;justify-content:flex-end;align-items:center;gap:12px;padding-top:16px;margin-top:12px;border-top:1px solid #e1e7ee}
     .ad-panel select{max-width:100%;width:100%;padding:7px}
+    .ad-target{font-weight:600}.ad-dn{margin-top:5px;font-size:.78rem;color:#53657a;overflow-wrap:anywhere;max-width:330px}.ad-dn summary{cursor:pointer}
+    @media(max-width:900px){.ad-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media(max-width:580px){.ad-split,.ad-form-grid{grid-template-columns:1fr}.ad-tabs button{padding:9px 10px}.ad-actions{justify-content:flex-start}.ad-metric{padding:12px}}
     </style>
     <nav class="ad-tabs" role="tablist" aria-label="Active Directory beheer">
     @foreach(['overview'=>'Overzicht','connection'=>'Verbinding','accounts'=>'Accountinstellingen','classes'=>'Klaskoppelingen','history'=>'Historiek'] as $tab=>$label)
@@ -23,37 +59,52 @@
     @endforeach
     </nav>
     <div id="ad-panel-overview" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-overview">
-    <section class="library-form-card"><h2>Overzicht</h2><p>Server: <strong>{{ $config['server'] }}</strong> · Leerjaren {{ implode(', ',$config['years']) }} · Uitsluitend lezen</p>
+    <section class="library-form-card">
+    <div class="ad-header"><div><h2>Synchronisatieoverzicht</h2><p class="ad-statusline"><strong>{{ $config['server'] }}</strong><span>·</span><span>Leerjaren {{ implode(', ',$config['years']) }}</span></p></div>
+    <form method="post" action="{{ route('beheer.ad.preview') }}">@csrf<button class="library-button library-button-primary">Preview uitvoeren</button></form></div>
     @if($report===null)
-    <p>Voer een preview uit om de actuele verschillen te bekijken.</p>
+    <p style="margin-top:20px">Voer een preview uit om de actuele verschillen te bekijken.</p>
     @else
+    @php($okCount=collect($report['rows'])->filter(fn($r)=>empty($r['actions']))->count())
     <div class="ad-metrics">
-    <div>Actieve LVS-leerlingen<strong>{{ count($report['rows']) }}</strong></div>
-    <div>AD-accounts binnen schoolbereik<strong>{{ $report['ad_count'] }}</strong></div>
-    <div>Zonder aandachtspunten<strong>{{ collect($report['rows'])->filter(fn($r)=>empty($r['actions']))->count() }}</strong></div>
-    <div>binnen schoolbereik zonder LVS-match<strong>{{ $report['unmatched'] }}</strong></div>
-    <div>Andere leerjaren (uitgesloten)<strong>{{ $report['tichelrij'] }}</strong></div>
-    <div>Andere OU (uitgesloten)<strong>{{ $report['other_ou'] }}</strong></div>
-    <div>Inactief in LVS (naam komt overeen)<strong>{{ $report['former'] }}</strong></div>
-    <div>Onbekend in LVS (binnen schoolbereik)<strong>{{ $report['unknown'] }}</strong></div>
+    <div class="ad-metric"><span>Actieve LVS-leerlingen</span><strong>{{ count($report['rows']) }}</strong></div>
+    <div class="ad-metric"><span>AD-accounts in bereik</span><strong>{{ $report['ad_count'] }}</strong></div>
+    <div class="ad-metric ad-metric-good"><span>Zonder aandachtspunten</span><strong>{{ $okCount }}</strong></div>
+    <div class="ad-metric ad-metric-attention"><span>Te controleren</span><strong>{{ count($report['rows'])-$okCount }}</strong></div>
+    </div>
+    <div class="ad-split">
+    <div class="ad-breakdown"><h3>AD-accounts zonder actieve LVS-match</h3><dl>
+    <div><dt>Inactief in LVS (gebruikersnaam komt overeen)</dt><dd>{{ $report['former'] }}</dd></div>
+    <div><dt>Onbekend in LVS</dt><dd>{{ $report['unknown'] }}</dd></div>
+    <div><dt><strong>Totaal</strong></dt><dd>{{ $report['unmatched'] }}</dd></div>
+    </dl></div>
+    <div class="ad-breakdown"><h3>Buiten synchronisatiebereik</h3><dl>
+    <div><dt>Andere leerjaren</dt><dd>{{ $report['tichelrij'] }}</dd></div>
+    <div><dt>Overige OU's</dt><dd>{{ $report['other_ou'] }}</dd></div>
+    <div><dt><strong>Totaal uitgesloten</strong></dt><dd>{{ $report['tichelrij']+$report['other_ou'] }}</dd></div>
+    </dl></div>
     </div>
     @endif
-    <form method="post" action="{{ route('beheer.ad.preview') }}">@csrf<button class="library-button library-button-primary">Verbinding testen en preview uitvoeren</button></form></section>
+    </section>
     </div>
     <div id="ad-panel-connection" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-connection">
     <section class="library-form-card">
         <h2>Verbindingsinstellingen</h2>
         <form method="post" action="{{ route('beheer.ad.save') }}">@csrf
+            <div class="ad-form-grid">
             @foreach(['server'=>'Domain controller','domain'=>'AD-domein','student_ou'=>'Leerlingen-OU (volledige DN)','group_ou'=>'Groepen-OU (volledige DN)'] as $key=>$label)
             <div class="library-field"><label for="ad-{{ $key }}">{{ $label }}</label><input id="ad-{{ $key }}" name="{{ $key }}" value="{{ $config[$key] }}" required></div>
             @endforeach
-            <fieldset style="margin:16px 0"><legend>Leerjaren binnen deze school</legend>
-            @foreach(range(1,7) as $year)<label style="display:inline-block;margin:8px"><input type="checkbox" name="years[]" value="{{ $year }}" @checked(in_array($year,$config['years'],true))> {{ $year }}de</label>@endforeach
-            </fieldset>
+            </div>
+            <fieldset class="ad-scope"><legend>Leerjaren binnen deze school</legend>
+            <p>Alleen geselecteerde leerjaren worden meegenomen in de vergelijking met AD.</p>
+            <div class="ad-years">
+            @foreach(range(1,7) as $year)<label class="ad-year"><input type="checkbox" name="years[]" value="{{ $year }}" @checked(in_array($year,$config['years'],true))> {{ $year }}{{ $year===1?'ste':'de' }}</label>@endforeach
+            </div></fieldset>
             <input type="hidden" name="upn_suffix" value="{{ $config['upn_suffix'] }}">
             @if($config['change_password'])<input type="hidden" name="change_password" value="1">@endif
-            <details style="margin-top:16px"><summary>Geavanceerde klaskoppelingen (JSON)</summary><div class="library-field"><label for="ad-map">Afwijkende klaskoppelingen</label><textarea id="ad-map" name="class_map" rows="5">{{ json_encode((object)$config['class_map'],JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE) }}</textarea><p class="library-help">Standaard: klas 3 EL → OU=3 EL,OU=3de onder Leerlingen; klasgroep 3 EL onder Groepen. Afwijking: {"3 EL":{"ou":"volledige DN","group":"groepsnaam"}}.</p></div></details>
-            <button type="submit" class="library-button library-button-primary">Instellingen opslaan</button>
+            <details class="ad-advanced"><summary>Geavanceerde klaskoppelingen (optioneel)</summary><div class="library-field"><label for="ad-map">Afwijkende klaskoppelingen</label><textarea id="ad-map" name="class_map" rows="5">{{ json_encode((object)$config['class_map'],JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE) }}</textarea><p class="library-help">Standaard: klas 3 EL → OU=3 EL,OU=3de onder Leerlingen; klasgroep 3 EL onder Groepen. Afwijking: {"3 EL":{"ou":"volledige DN","group":"groepsnaam"}}.</p></div></details>
+            <div class="ad-actions"><button type="submit" class="library-button library-button-primary">Instellingen opslaan</button></div>
         </form>
     </section>
     </div>
@@ -70,7 +121,7 @@
             <label><input type="checkbox" name="change_password" value="1" @checked($config['change_password'])> Wachtwoord wijzigen bij eerste aanmelding (toekomstige optie)</label>
 
     <p>Gebruikersnaam: Smartschool-gebruikersnaam. Weergavenaam: Voornaam Familienaam. Mailattribuut: leeg. Bestaande wachtwoorden blijven ongewijzigd.</p>
-    <button class="library-button library-button-primary">Accountinstellingen opslaan</button></form></section>
+    <div class="ad-actions"><button class="library-button library-button-primary">Accountinstellingen opslaan</button></div></form></section>
     </div>
     <div id="ad-panel-classes" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-classes">
     @if($report===null)
@@ -102,14 +153,14 @@
     @if(isset($mapping['group']) && !in_array($mapping['group'],$report['class_groups']))<option selected value="{{ $mapping['group'] }}">Niet gevonden: {{ $mapping['group'] }}</option>@endif
     </select></td></tr>
     @endforeach
-    </tbody></table></div><button class="library-button library-button-primary">Klaskoppelingen opslaan</button></form></section>
+    </tbody></table></div><div class="ad-actions"><button class="library-button library-button-primary">Klaskoppelingen opslaan</button></div></form></section>
     @endif
     </div>
     @if($report!==null)
     <section id="ad-results" class="library-form-card"><h2>Resultaat</h2>
-    <p>{{ count($report['rows']) }} actieve LVS-leerlingen · {{ $report['ad_count'] }} AD-accounts binnen binnen schoolbereik · {{ $differences->count() }} met aandachtspunten · {{ $report['unmatched'] }} AD-accounts binnen schoolbereik zonder actieve LVS-match (geen actie). Andere leerjaren en overige OU's zijn uitgesloten.</p>
+    <p>{{ count($report['rows']) }} actieve LVS-leerlingen · {{ $report['ad_count'] }} AD-accounts binnen schoolbereik · {{ $differences->count() }} met aandachtspunten · {{ $report['unmatched'] }} AD-accounts binnen schoolbereik zonder actieve LVS-match (geen actie). Andere leerjaren en overige OU's zijn uitgesloten.</p>
     <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Gebruikersnaam</th><th>Klas</th><th>Doel-OU en groep</th><th>Controle</th></tr></thead><tbody>
-    @foreach($differences as $row)<tr><td>{{ $row['name'] }}</td><td>{{ $row['username'] }}</td><td>{{ $row['class'] }}</td><td>{{ $row['target'] }}<br>{{ $row['group'] }}</td><td>{{ implode(' · ',$row['actions']) }}</td></tr>@endforeach
+    @foreach($differences as $row)<tr><td>{{ $row['name'] }}</td><td>{{ $row['username'] }}</td><td>{{ $row['class'] }}</td><td><span class="ad-target">{{ $row['group'] ?: 'Niet bepaald' }}</span>@if($row['target'])<details class="ad-dn"><summary>OU-pad bekijken</summary>{{ $row['target'] }}</details>@endif</td><td>{{ implode(' · ',$row['actions']) }}</td></tr>@endforeach
     </tbody></table></div></section>
     @endif
     <div id="ad-panel-history" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-history">
