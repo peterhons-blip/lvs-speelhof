@@ -25,6 +25,9 @@ class LvsIncidentVisibility
 
     public static function matrix(): array
     {
+        // A write on this connection may have revoked access since the first read.
+        if (DB::connection()->hasModifiedRecords()) return self::loadMatrix();
+
         return self::readOnce('matrix', fn()=>self::loadMatrix());
     }
 
