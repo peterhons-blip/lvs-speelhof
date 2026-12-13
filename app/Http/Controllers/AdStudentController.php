@@ -54,7 +54,7 @@ final class AdStudentController extends Controller
             }
         }
         foreach($map as $class=>$mapping) {
-            if (!is_string($class) || !is_array($mapping) || !isset($mapping['ou'],$mapping['group']) || !is_string($mapping['ou']) || !is_string($mapping['group']) || !preg_match('/^[1-7][\pL\pN ._-]+$/uD',$mapping['group']) || preg_match('/(?: LK|^[1-7]de)$/iD',$mapping['group']) || !str_ends_with(mb_strtolower($mapping['ou']),','.mb_strtolower($config['student_ou']))) return back()->withErrors(['class_map'=>'Elke klaskoppeling vereist een OU binnen de leerlingen-OU en een groepsnaam.']);
+            if (!is_string($class) || !is_array($mapping) || !isset($mapping['ou'],$mapping['group']) || !is_string($mapping['ou']) || !is_string($mapping['group']) || !preg_match('/^[3-7][\pL\pN ._-]+$/uD',$mapping['group']) || preg_match('/(?: LK|^[1-7]de)$/iD',$mapping['group']) || !in_array(AdStudentPreview::campusYear($mapping['ou'],$config['student_ou']),[3,4,5,6,7],true)) return back()->withErrors(['class_map'=>'Elke klaskoppeling vereist een OU binnen de leerlingen-OU en een groepsnaam.']);
         }
         $config['class_map']=$map;
         $fields=['configuration'=>json_encode($config,JSON_THROW_ON_ERROR),'updated_at'=>now()];
