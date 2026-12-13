@@ -233,6 +233,12 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
         ->middleware([\App\Http\Middleware\RequirePortalPermission::class.':beheer.student_sync.manage', 'throttle:3,1'])
         ->name('beheer.smartschool-sync.start');
 
+    Route::prefix('beheer/active-directory')->name('beheer.ad.')->middleware(\App\Http\Middleware\RequirePortalPermission::class.':beheer.ad.manage')->group(function () {
+        Route::get('/',[\App\Http\Controllers\AdStudentController::class,'index'])->name('index');
+        Route::post('/instellingen',[\App\Http\Controllers\AdStudentController::class,'save'])->name('save');
+        Route::post('/preview',[\App\Http\Controllers\AdStudentController::class,'preview'])->middleware('throttle:3,1')->name('preview');
+    });
+
     // Personeelssynchronisatie: uitsluitend ICT-beheer, preview als standaard.
     Route::get('/beheer/personeelssync', [\App\Http\Controllers\SmartschoolStaffSyncController::class, 'index'])
         ->middleware(\App\Http\Middleware\RequirePortalPermission::class.':beheer.staff_sync.manage')

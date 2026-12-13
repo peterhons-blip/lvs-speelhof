@@ -180,6 +180,7 @@ return [
             'beheer.students.status' => 'Leerlingstatus wijzigen',
             'beheer.smartschool_test.send' => 'Smartschool-testberichten versturen',
             'beheer.student_sync.manage' => 'Leerlingensynchronisatie starten',
+            'beheer.ad.manage' => 'Active Directory-instellingen en leerlingenvergelijking beheren',
             'beheer.staff_sync.manage' => 'Personeelssynchronisatie starten',
             'beheer.scheduled_tasks.view' => 'Geplande taken bekijken',
             'beheer.scheduled_tasks.logs' => 'Technische taaklogs bekijken',

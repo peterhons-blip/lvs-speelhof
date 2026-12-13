@@ -1,0 +1,72 @@
+<?php
+namespace App\Services;
+
+use Illuminate\Support\Facades\DB;
+use Symfony\Component\Process\Process;
+
+final class AdStudentPreview
+{
+    public static function defaults(): array
+    {
+        return ['server'=>'SRV01.ad.atheneumsinttruiden.be','domain'=>'ad.atheneumsinttruiden.be',
+            'student_ou'=>'OU=Leerlingen,DC=ad,DC=atheneumsinttruiden,DC=be',
+            'group_ou'=>'OU=Groepen,DC=ad,DC=atheneumsinttruiden,DC=be',
+            'upn_suffix'=>'ad.atheneumsinttruiden.be','change_password'=>true,'class_map'=>[]];
+    }
+
+    public static function compare(array $config): array
+    {
+        if (SchoolContext::id()!==1 || !SchoolContext::canRunSchool(1) || LocalSchoolDemo::enabled()) throw new \RuntimeException('AD-controle niet vrijgegeven.');
+        if (PHP_OS_FAMILY!=='Windows') throw new \RuntimeException('AD-controle vereist Windows met de ActiveDirectory PowerShell-module.');
+        $students=DB::table('leerlingen as l')->leftJoin('klassen as k',function($join){
+            $join->on('k.id','=','l.klasid')->where('k.schoolid',1);
+        })->where('l.schoolid',1)->where('l.active',1)->orderBy('l.id')->get(['l.id','l.gebruikersnaam','l.voornaam','l.naam','k.klasnaam']);
+        if (!$students->count()) throw new \RuntimeException('Geen actieve leerlingen gevonden. Controle afgebroken.');
+        $process=new Process(['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe','-NoProfile','-NonInteractive','-File',base_path('scripts/ad/student-preview.ps1')]);
+        $process->setInput(json_encode(['server'=>$config['server'],'student_ou'=>$config['student_ou'],'group_ou'=>$config['group_ou']],JSON_THROW_ON_ERROR));
+        $process->setTimeout(90);
+        $process->run();
+        if (!$process->isSuccessful()) throw new \RuntimeException('AD-opvraag mislukt. Controleer RSAT, DNS, verbinding en leesrechten van het Windows-serviceaccount.');
+        $ad=json_decode($process->getOutput(),true,512,JSON_THROW_ON_ERROR);
+        if (!isset($ad['users'],$ad['ous'],$ad['groups']) || !is_array($ad['users']) || !is_array($ad['ous']) || !is_array($ad['groups'])) throw new \RuntimeException('AD gaf geen volledige inventaris terug.');
+        $users=collect($ad['users'])->groupBy(fn($u)=>mb_strtolower($u['sam']));
+        $ous=collect($ad['ous'])->map(fn($u)=>mb_strtolower($u))->flip();
+        $groups=collect($ad['groups'])->groupBy(fn($g)=>mb_strtolower($g['name']));
+        $localCounts=$students->groupBy(fn($s)=>mb_strtolower(trim((string)$s->gebruikersnaam)))->map->count();
+        $result=[];
+        foreach ($students as $student) {
+            $username=mb_strtolower(trim((string)$student->gebruikersnaam));$class=(string)$student->klasnaam;
+            $name=trim($student->voornaam.' '.$student->naam);
+            $actions=[];$target='';$groupName='';$current='';
+            if (!preg_match('/^[a-z0-9._-]{1,20}$/D',$username) || $localCounts[$username]!==1 || !preg_match('/^([1-7]) [\pL\pN ._-]+$/uD',$class,$m)) {
+                $actions[]='Handmatige controle: gebruikersnaam of klas';
+            } else {
+                $map=$config['class_map'][$class]??[];
+                $target=$map['ou']??('OU='.$class.',OU='.$m[1].'de,'.$config['student_ou']);
+                $groupName=$map['group']??$class;
+                $matches=$users->get($username,collect());$groupMatches=$groups->get(mb_strtolower($groupName),collect());
+                if (!$ous->has(mb_strtolower($target))) $actions[]='Klas-OU ontbreekt';
+                if ($groupMatches->count()!==1) $actions[]='Klasgroep ontbreekt of is dubbel';
+                if ($matches->count()>1) $actions[]='Dubbele AD-identiteit';
+                elseif ($matches->isEmpty()) $actions[]='Account niet gevonden in leerlingen-OU (domeincontrole nodig)';
+                else {
+                    $user=$matches->first();$current=$user['dn'];
+                    if (!str_ends_with(mb_strtolower($current),','.mb_strtolower($target))) $actions[]='OU controleren / verplaatsen';
+                    if (!$user['enabled']) $actions[]='AD-account uitgeschakeld';
+                    if ($groupMatches->count()===1 && !in_array(mb_strtolower($groupMatches->first()['dn']),array_map('mb_strtolower',$user['groups']),true)) $actions[]='Lidmaatschap toevoegen';
+                    // Only report memberships of known class groups; never propose removal of unrelated groups.
+                    $knownClasses=$students->pluck('klasnaam')->filter()->unique()->all();
+                    foreach ($knownClasses as $other) {
+                        $otherName=$config['class_map'][$other]['group']??$other;
+                        if (strcasecmp($otherName,$groupName)===0) continue;
+                        $old=$groups->get(mb_strtolower($otherName),collect());
+                        if ($old->count()===1 && in_array(mb_strtolower($old->first()['dn']),array_map('mb_strtolower',$user['groups']),true)) $actions[]='Oude klasgroep controleren: '.$otherName;
+                    }
+                }
+            }
+            $result[]=['name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions];
+        }
+        $unmatched=collect($ad['users'])->filter(fn($u)=>!$localCounts->has(mb_strtolower($u['sam'])))->count();
+        return ['rows'=>$result,'ad_count'=>count($ad['users']),'unmatched'=>$unmatched];
+    }
+}

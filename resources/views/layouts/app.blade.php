@@ -240,7 +240,7 @@
                         @if(request()->routeIs('beheer.*'))
                         <nav class="portal-nav-submenu" aria-label="Portaalbeheer">
                                 <a href="{{ route('beheer.dashboard') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.dashboard') ? 'is-active' : '' }}">Overzicht</a>
-                                @if((app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.classes.manage')) || (app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.students.manage')) || (Route::has('beheer.coaccounts.index') && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.view')) || (app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.student_sync.manage')))
+                                @if((app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.classes.manage')) || (app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.students.manage')) || (Route::has('beheer.coaccounts.index') && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.view')) || (app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.student_sync.manage')) || (app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.ad.manage')))
                                 <div role="group" aria-label="Leerlingen en klassen" style="margin-top:9px">
                                     <div aria-hidden="true" style="padding:5px 10px 3px;color:#64748b;font-size:10px;font-weight:700;letter-spacing:.055em;text-transform:uppercase">Leerlingen en klassen</div>
                                     @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.classes.manage'))
@@ -251,6 +251,9 @@
                                     @endif
                                     @if(Route::has('beheer.coaccounts.index') && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.view'))
                                     <a href="{{ route('beheer.coaccounts.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.coaccounts.*') ? 'is-active' : '' }}">Co-accountbeheer</a>
+                                    @endif
+                                    @if(Route::has('beheer.ad.index') && \App\Services\SchoolContext::id()===1 && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.ad.manage'))
+                                    <a href="{{ route('beheer.ad.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.ad.*')?'is-active':'' }}">Active Directory</a>
                                     @endif
                                     @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.student_sync.manage'))
                                     <a href="{{ route('beheer.smartschool-sync.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.smartschool-sync.*') ? 'is-active' : '' }}">Leerlingensynchronisatie</a>
