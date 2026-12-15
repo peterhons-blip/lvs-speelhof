@@ -185,9 +185,12 @@ final class AdStudentController extends Controller
         $pending=$request->session()->pull('ad_batch_pending');
         $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',1800);
         if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.'])->with('ad_tab','batch');
-        $batch=[];$batchToken=null;$batchDone=$apply;$batchDiagnostics=[];$eligibleCount=0;$attempts=0;$nextOffset=0;$offset=0;$batchCategories=[];$batchLimit=(int)($input['limit']??5);
+        $batch=[];$batchToken=null;$batchDone=$apply;$batchDiagnostics=[];$eligibleCount=0;$attempts=0;$nextOffset=0;$offset=0;$batchCategories=[];$batchLimit=(int)($apply?($pending['limit']??5):($input['limit']??$request->session()->get('ad_batch_limit',5)));
+        if (!in_array($batchLimit,[5,10,25,50],true)) $batchLimit=5;
+        $request->session()->put('ad_batch_limit',$batchLimit);
         try {
             if (!$apply) {
+                @set_time_limit(900);
                 $report=AdStudentPreview::compare($config);
                 $students=\App\Services\AdManualStudent::students($config)->keyBy(fn($s)=>mb_strtolower(trim($s->gebruikersnaam)));
                 $offset=(int)($input['offset']??0);
@@ -206,7 +209,8 @@ final class AdStudentController extends Controller
                     };
                     $batchCategories[$category][]=$row;
                 }
-                $deadline=microtime(true)+35;
+                // Allow the selected batch to finish preparing, but retain a bounded request budget.
+                $deadline=microtime(true)+240;
                 foreach ($report['rows'] as $row) {
 
                     $student=$students->get($row['username']);
@@ -241,6 +245,7 @@ final class AdStudentController extends Controller
                 $selected=array_map('intval',$input['selected']??[]);
                 $items=array_values(array_filter($pending['items'],fn($i)=>in_array($i['id'],$selected,true)));
                 if (!$items || count($items)!==count($selected) || count($items)>min(50,(int)($pending['limit']??5))) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Selecteer uitsluitend de voorbereide leerlingen binnen de gekozen limiet.'])->with('ad_tab','batch');
+                @set_time_limit(900);
                 // Recheck every selected plan before the first write.
                 foreach ($items as $item) {
                     $check=\App\Services\AdManualStudent::run($config,$item['id'],$item['operation']);

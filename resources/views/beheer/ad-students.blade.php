@@ -301,8 +301,8 @@
     @elseif(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
     <form method="post" action="{{ route('beheer.ad.batch') }}">@csrf
     <div class="ad-batch-toolbar">
-        <div class="ad-batch-intro"><strong>Nieuwe synchronisatie voorbereiden</strong><p>Kies het maximum aantal leerlingen. Je bevestigt de wijzigingen pas na de controle.</p></div>
-        <div class="ad-batch-controls"><div class="library-field ad-batch-limit"><label for="ad-batch-limit">Aantal leerlingen</label><select id="ad-batch-limit" name="limit">@foreach([5,10,25,50] as $limit)<option value="{{ $limit }}" @selected(($batchLimit??5)===$limit)>{{ $limit }} leerlingen</option>@endforeach</select></div><button type="submit" class="library-button library-button-primary">Leerlingen voorbereiden</button></div>
+        <div class="ad-batch-intro"><strong>Nieuwe synchronisatie voorbereiden</strong><p>Kies het maximum aantal leerlingen. Bij grotere aantallen kan de controle enkele minuten duren. Je bevestigt de wijzigingen pas daarna.</p></div>
+        <div class="ad-batch-controls"><div class="library-field ad-batch-limit"><label for="ad-batch-limit">Aantal leerlingen</label><select id="ad-batch-limit" name="limit">@foreach([5,10,25,50] as $limit)<option value="{{ $limit }}" @selected((int)($batchLimit??session('ad_batch_limit',5))===$limit)>{{ $limit }} leerlingen</option>@endforeach</select></div><button type="submit" class="library-button library-button-primary">Leerlingen voorbereiden</button></div>
     </div></form>
     @if(isset($batch))
     @if(!$batchDone)
@@ -321,8 +321,9 @@
     @endif</div>@endforeach
     </td></tr>@endforeach
     </tbody></table></div></details>@endforeach</div>
-    <p>{{ $eligibleCount }} mogelijke kandidaten · {{ $attempts }} gecontroleerd · {{ count($batch) }} goedgekeurd.</p>
+    <p>{{ $eligibleCount }} mogelijke kandidaten · {{ $attempts }} gecontroleerd · {{ count($batch) }} van maximaal {{ $batchLimit }} voorbereid.</p>
     @if($batchDiagnostics)<details class="ad-advanced" open><summary>Afgewezen kandidaten ({{ count($batchDiagnostics) }})</summary><dl>@foreach($batchDiagnostics as $item)<div><dt>{{ $item['name'] }}</dt><dd style="overflow-wrap:anywhere">{{ $item['reason'] }}</dd></div>@endforeach</dl></details>@endif
+    @if(count($batch)<$batchLimit && $nextOffset<$eligibleCount)<p class="ad-field-help">Niet alle kandidaten konden binnen het controlebudget worden voorbereid. Je kunt deze selectie uitvoeren of de volgende kandidaten controleren.</p>@endif
     @if($nextOffset<$eligibleCount)<form method="post" action="{{ route('beheer.ad.batch') }}">@csrf<input type="hidden" name="offset" value="{{ $nextOffset }}"><input type="hidden" name="limit" value="{{ $batchLimit }}"><button class="library-button ad-secondary">Volgende kandidaten controleren</button></form>@endif
     @if(!$batch)<p>{{ $eligibleCount===0?'Geen kandidaten binnen de toegestane acties.':'Geen van de gecontroleerde kandidaten is goedgekeurd.' }}</p>
     @else
