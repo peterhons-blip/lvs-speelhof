@@ -121,7 +121,7 @@
     <form method="post" action="{{ route('beheer.ad.preview') }}">@csrf<button class="library-button library-button-primary">Testsynchronisatie starten</button></form></div>
     <div class="ad-split" style="margin-top:16px">
     <div class="ad-breakdown"><h3>1. Verbinding controleren</h3><p>Test de opgeslagen server, het domein, de OU's en de standaard wachtwoordpolicy. Zonder leerlingenvergelijking.</p><form method="post" action="{{ route('beheer.ad.connection') }}">@csrf<button class="library-button ad-secondary">Verbinding testen</button></form></div>
-    <div class="ad-breakdown"><h3>2. Testsynchronisatie</h3><p>Bekijk de afwijkingen per leerling. Er wordt niets aangemaakt, verplaatst of verwijderd.</p><p><strong>3. Echte synchronisatie:</strong> individueel of maximaal vijf leerlingen via Bulksynchronisatie.</p></div>
+    <div class="ad-breakdown"><h3>2. Testsynchronisatie</h3><p>Bekijk de afwijkingen per leerling. Er wordt niets aangemaakt, verplaatst of verwijderd.</p><p><strong>3. Echte synchronisatie:</strong> individueel of maximaal 100 leerlingen per batch via Bulksynchronisatie.</p></div>
     </div>
     @if($report===null)
     <p style="margin-top:20px">Start een testsynchronisatie om de verschillen tussen LVS en AD te berekenen. Er worden geen wijzigingen uitgevoerd.</p>
@@ -135,8 +135,8 @@
     </div>
     <div class="ad-split">
     <div class="ad-breakdown"><h3>AD-accounts zonder actieve LVS-match</h3><dl>
-    <div><dt>Inactief in LVS (gebruikersnaam komt overeen)</dt><dd>{{ $report['former'] }}</dd></div>
-    <div><dt>Onbekend in LVS</dt><dd>{{ $report['unknown'] }}</dd></div>
+    <div><dt><a href="#ad-unmatched-former" data-ad-unmatched-link="former">Inactief in LVS (gebruikersnaam komt overeen)</a></dt><dd>{{ $report['former'] }}</dd></div>
+    <div><dt><a href="#ad-unmatched-unknown" data-ad-unmatched-link="unknown">Onbekend in LVS</a></dt><dd>{{ $report['unknown'] }}</dd></div>
     <div><dt><strong>Totaal</strong></dt><dd>{{ $report['unmatched'] }}</dd></div>
     </dl></div>
     <div class="ad-breakdown"><h3>Buiten synchronisatiebereik (leerlingen-OU)</h3><dl>
@@ -145,6 +145,33 @@
     <div><dt><strong>Totaal uitgesloten</strong></dt><dd>{{ $report['tichelrij']+$report['other_ou'] }}</dd></div>
     </dl></div>
     </div>
+    <section class="ad-breakdown" style="margin-top:16px" aria-label="Onderzoek niet-gekoppelde accounts">
+        <h3>AD-accounts onderzoeken</h3>
+        <p>Momentopname van de testsynchronisatie. Een ontbrekende actieve match bewijst niet dat een account mag worden geblokkeerd. Er worden hier geen wijzigingen uitgevoerd.</p>
+        @if(!isset($report['unmatched_details']))
+        <p>Start een nieuwe testsynchronisatie om de accountdetails op te halen.</p>
+        @else
+        @foreach(['former'=>'Inactief in LVS','unknown'=>'Onbekend in LVS'] as $kind=>$heading)
+        @php($investigationRows=collect($report['unmatched_details'])->where('category',$kind))
+        <details class="ad-advanced" id="ad-unmatched-{{ $kind }}" style="margin:12px 0">
+            <summary>{{ $heading }} ({{ $investigationRows->count() }})</summary>
+            @if($kind==='former')<p>De AD-gebruikersnaam komt overeen met een inactieve LVS-leerling. Controleer de identiteit en uitschrijving.</p>@else<p>Geen actieve match en geen overeenkomstige inactieve LVS-gebruikersnaam volgens de huidige vergelijking. Controleer mogelijke naamwijzigingen, andere campussen of historische accounts.</p>@endif
+            @if($investigationRows->isEmpty())<p>Geen accounts in deze categorie.</p>@else
+            <div class="library-field"><label for="ad-investigation-{{ $kind }}">Zoeken op naam, gebruikersnaam, OU of status</label><input id="ad-investigation-{{ $kind }}" type="search" data-ad-investigation-search="{{ $kind }}" placeholder="Zoek account…"></div>
+            <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Naam</th><th>Gebruikersnaam / UPN</th><th>Leerjaar en OU</th><th>AD-status</th></tr></thead><tbody>
+            @foreach($investigationRows as $account)
+            <tr data-ad-investigation-row="{{ $kind }}"><td>{{ $account['name'] ?: '—' }}</td><td><strong>{{ $account['sam'] }}</strong><br>{{ $account['upn'] ?: '—' }}</td><td>{{ $account['year'] ?: '—' }}<details class="ad-dn"><summary>Volledig OU-pad</summary>{{ $account['dn'] }}</details></td><td><span class="ad-result-status {{ $account['enabled']?'ad-result-success':'ad-result-skipped' }}">{{ $account['enabled']?'Actief':'Uitgeschakeld' }}</span></td></tr>
+            @endforeach
+            </tbody></table></div>
+            @endif
+        </details>
+        @endforeach
+        <script>
+        document.querySelectorAll('[data-ad-unmatched-link]').forEach(link=>link.addEventListener('click',()=>{const details=document.getElementById('ad-unmatched-'+link.dataset.adUnmatchedLink);if(details)details.open=true;}));
+        document.querySelectorAll('[data-ad-investigation-search]').forEach(input=>input.addEventListener('input',()=>{const term=input.value.trim().toLocaleLowerCase();document.querySelectorAll('[data-ad-investigation-row="'+input.dataset.adInvestigationSearch+'"]').forEach(row=>{row.hidden=!row.textContent.toLocaleLowerCase().includes(term);});}));
+        </script>
+        @endif
+    </section>
     @endif
     </section>
     </div>
