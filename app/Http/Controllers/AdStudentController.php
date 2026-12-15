@@ -166,8 +166,8 @@ final class AdStudentController extends Controller
                     if (count($batch)>=5) break;
                     $student=$students->get($row['username']);
                     if (!$student || !$row['actions']) continue;
-                    $create=in_array('Account niet gevonden in leerlingen-OU (domeincontrole nodig)',$row['actions'],true);
-                    $allowed=$create?['Account niet gevonden in leerlingen-OU (domeincontrole nodig)']:['OU controleren / verplaatsen','Klaslidmaatschap controleren / toevoegen'];
+                    $create=in_array('Account niet gevonden in AD-domein',$row['actions'],true);
+                    $allowed=$create?['Account niet gevonden in AD-domein']:['OU controleren / verplaatsen','Klaslidmaatschap controleren / toevoegen'];
                     $eligible=true;
                     foreach ($row['actions'] as $action) if (!in_array($action,$allowed,true) && !(!$create && str_starts_with($action,'Oude klasgroep controleren: '))) $eligible=false;
                     if (!$eligible) continue;

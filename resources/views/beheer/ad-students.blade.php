@@ -103,7 +103,7 @@
     <div><dt>Onbekend in LVS</dt><dd>{{ $report['unknown'] }}</dd></div>
     <div><dt><strong>Totaal</strong></dt><dd>{{ $report['unmatched'] }}</dd></div>
     </dl></div>
-    <div class="ad-breakdown"><h3>Buiten synchronisatiebereik</h3><dl>
+    <div class="ad-breakdown"><h3>Buiten synchronisatiebereik (leerlingen-OU)</h3><dl>
     <div><dt>Andere leerjaren</dt><dd>{{ $report['tichelrij'] }}</dd></div>
     <div><dt>Overige OU's</dt><dd>{{ $report['other_ou'] }}</dd></div>
     <div><dt><strong>Totaal uitgesloten</strong></dt><dd>{{ $report['tichelrij']+$report['other_ou'] }}</dd></div>
@@ -220,9 +220,9 @@
     @endif
     </div>
     @if($report!==null)
-    <section id="ad-results" class="library-form-card"><h2>Resultaat testsynchronisatie</h2><p>Momentopname: {{ now()->format('d/m/Y H:i:s') }} · Geen AD-wijzigingen uitgevoerd.</p>
+    <section id="ad-results" class="library-form-card"><h2>Resultaat testsynchronisatie</h2><p>Momentopname: {{ now()->format('d/m/Y H:i:s') }} · {{ $report['domain_accounts'] }} accounts in het AD-domein gecontroleerd · Geen AD-wijzigingen uitgevoerd.</p>
     <p>{{ count($report['rows']) }} actieve LVS-leerlingen · {{ $report['ad_count'] }} AD-accounts binnen schoolbereik · {{ $differences->count() }} met aandachtspunten · {{ $report['unmatched'] }} AD-accounts binnen schoolbereik zonder actieve LVS-match (geen actie). Andere leerjaren en overige OU's zijn uitgesloten.</p>
-    <div class="ad-form-grid"><div class="library-field"><label for="ad-search">Zoeken</label><input id="ad-search" type="search" placeholder="Naam, gebruikersnaam of klas"></div><div class="library-field"><label for="ad-filter">Type aandachtspunt</label><select id="ad-filter"><option value="">Alle aandachtspunten</option>@foreach(['Account niet gevonden'=>'Account ontbreekt','lange gebruikersnaam'=>'Lange gebruikersnaam','OU controleren'=>'Verkeerde OU','Klaslidmaatschap'=>'Klaslidmaatschap','Oude klasgroep'=>'Oude klasgroep','Klas-OU ontbreekt'=>'Ontbrekende OU','Klasgroep ontbreekt'=>'Ontbrekende groep','Handmatige controle'=>'Handmatige controle','uitgeschakeld'=>'Uitgeschakeld','buiten schoolbereik'=>'Buiten bereik','wijkt af'=>'Organisatiegegevens'] as $value=>$label)<option value="{{ $value }}">{{ $label }}</option>@endforeach</select></div></div><p id="ad-visible-count" aria-live="polite"></p>
+    <div class="ad-form-grid"><div class="library-field"><label for="ad-search">Zoeken</label><input id="ad-search" type="search" placeholder="Naam, gebruikersnaam of klas"></div><div class="library-field"><label for="ad-filter">Type aandachtspunt</label><select id="ad-filter"><option value="">Alle aandachtspunten</option>@foreach(['Account niet gevonden'=>'Account ontbreekt','lange gebruikersnaam'=>'Lange gebruikersnaam','OU controleren'=>'Verkeerde OU','Klaslidmaatschap'=>'Klaslidmaatschap','Oude klasgroep'=>'Oude klasgroep','Klas-OU ontbreekt'=>'Ontbrekende OU','Klasgroep ontbreekt'=>'Ontbrekende groep','Handmatige controle'=>'Handmatige controle','uitgeschakeld'=>'Uitgeschakeld','buiten schoolbereik'=>'Buiten bereik','Campusovergang'=>'Campusovergang Tichelrij → Speelhof','wijkt af'=>'Organisatiegegevens'] as $value=>$label)<option value="{{ $value }}">{{ $label }}</option>@endforeach</select></div></div><p id="ad-visible-count" aria-live="polite"></p>
     <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Gebruikersnaam</th><th>Klas</th><th>Doel-OU en groep</th><th>Controle</th></tr></thead><tbody>
     @foreach($differences as $row)<tr data-ad-result data-issues="{{ implode(' · ',$row['actions']) }}"><td>{{ $row['name'] }}</td><td>{{ $row['username'] }}</td><td>{{ $row['class'] }}</td><td><span class="ad-target">{{ $row['group'] ?: 'Niet bepaald' }}</span>@if($row['target'])<details class="ad-dn"><summary>OU-pad bekijken</summary>{{ $row['target'] }}</details>@endif</td><td>{{ implode(' · ',$row['actions']) }}</td></tr>@endforeach
     </tbody></table></div></section>
@@ -262,7 +262,7 @@
     </section></div>
     <div id="ad-panel-batch" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-batch">
     <section class="library-form-card"><h2>Bulksynchronisatie — eerste testfase</h2>
-    <p>Maximaal vijf geschikte leerlingen per uitvoering. Alleen ontbrekende accounts aanmaken en klas-OU of klasgroep corrigeren. Geen blokkeringen, verwijderingen of wachtwoordwijzigingen bij bestaande accounts.</p>
+    <p>Campusovergangen worden voorlopig niet automatisch uitgevoerd. Maximaal vijf geschikte leerlingen per uitvoering. Alleen ontbrekende accounts aanmaken en klas-OU of klasgroep corrigeren. Geen blokkeringen, verwijderingen of wachtwoordwijzigingen bij bestaande accounts.</p>
     @if(!\Illuminate\Support\Facades\Schema::hasTable('ad_batch_history'))
     <p>Voer eerst de migratie voor AD-bulkhistoriek uit.</p>
     @elseif(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
@@ -270,7 +270,7 @@
     @if(isset($batch))
     @if(!$batchDone)
     <h3>Voorgestelde acties — nog niets uitgevoerd</h3>
-    @if(!$batch)<p>Geen geschikte leerlingen gevonden. Onzekere identiteiten en ontbrekende klasstructuren worden overgeslagen.</p>
+    @if(!$batch)<p>Geen geschikte leerlingen gevonden. Onzekere identiteiten, campusovergangen en ontbrekende klasstructuren worden overgeslagen.</p>
     @else
     <form method="post" action="{{ route('beheer.ad.batch') }}" onsubmit="return confirm('Echte AD-wijzigingen uitvoeren voor de geselecteerde leerlingen?')">@csrf
     <input type="hidden" name="confirm" value="1"><input type="hidden" name="token" value="{{ $batchToken }}">

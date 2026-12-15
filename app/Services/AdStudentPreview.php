@@ -68,7 +68,8 @@ final class AdStudentPreview
         $allUsers=collect($ad['users']);
         $campusUsers=$allUsers->filter(fn($u)=>in_array(self::campusYear($u['dn'],$config['student_ou']),$years,true));
         $tichelrij=$allUsers->filter(fn($u)=>self::campusYear($u['dn'],$config['student_ou'])!==null && !in_array(self::campusYear($u['dn'],$config['student_ou']),$years,true));
-        $otherOu=$allUsers->count()-$campusUsers->count()-$tichelrij->count();
+        $studentUsers=$allUsers->filter(fn($u)=>str_ends_with(mb_strtolower($u['dn']),','.mb_strtolower($config['student_ou'])));
+        $otherOu=$studentUsers->count()-$campusUsers->count()-$tichelrij->count();
         $users=$allUsers->groupBy(fn($u)=>mb_strtolower($u['sam']));
         $upns=$allUsers->filter(fn($u)=>!empty($u['upn']))->groupBy(fn($u)=>mb_strtolower($u['upn']));
         $ous=collect($ad['ous'])->map(fn($u)=>mb_strtolower($u))->flip();
@@ -99,11 +100,14 @@ final class AdStudentPreview
                 if (!$ous->has(mb_strtolower($target))) $actions[]='Klas-OU ontbreekt';
                 if ($groupMatches->count()!==1) $actions[]='Klasgroep ontbreekt of is dubbel';
                 if ($matches->count()>1) $actions[]='Dubbele AD-identiteit';
-                elseif ($matches->isEmpty()) $actions[]=strlen($username)>20?'Geen accountmatch: lange gebruikersnaam handmatig controleren':'Account niet gevonden in leerlingen-OU (domeincontrole nodig)';
+                elseif ($matches->isEmpty()) $actions[]=strlen($username)>20?'Geen accountmatch: lange gebruikersnaam handmatig controleren':'Account niet gevonden in AD-domein';
                 else {
                     $user=$matches->first();$current=$user['dn'];
                     if (!in_array(self::campusYear($current,$config['student_ou']),$years,true)) {
-                        $actions[]='AD-account buiten schoolbereik: handmatige controle, geen actie';
+                        $sourceYear=self::campusYear($current,$config['student_ou']);
+                        $actions[]=in_array($sourceYear,[1,2],true) && in_array($year,[3,4,5,6,7],true)
+                            ?'Campusovergang Tichelrij naar Speelhof: bestaande account verplaatsen (afzonderlijk goedkeuren)'
+                            :'AD-account buiten schoolbereik: handmatige controle, geen actie';
                         $result[]=['name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions];
                         continue;
                     }
@@ -141,7 +145,7 @@ final class AdStudentPreview
         $inactive=DB::table('leerlingen')->where('schoolid',1)->where('active',0)->pluck('gebruikersnaam')->map(fn($u)=>mb_strtolower(trim((string)$u)))->flip();
         $unmatchedUsers=$campusUsers->filter(fn($u)=>!$localCounts->has(mb_strtolower($u['sam'])) && !(!empty($u['upn']) && str_ends_with(mb_strtolower($u['upn']),'@'.mb_strtolower($config['upn_suffix'])) && $localCounts->has(mb_strtolower(explode('@',$u['upn'])[0]))));
         $former=$unmatchedUsers->filter(fn($u)=>$inactive->has(mb_strtolower($u['sam'])))->count();
-        return ['rows'=>$result,'ad_count'=>$campusUsers->count(),'total_ad'=>$allUsers->count(),
+        return ['rows'=>$result,'ad_count'=>$campusUsers->count(),'total_ad'=>$studentUsers->count(),'domain_accounts'=>$allUsers->count(),
             'tichelrij'=>$tichelrij->count(),'other_ou'=>$otherOu,'unmatched'=>$unmatchedUsers->count(),
             'former'=>$former,'unknown'=>$unmatchedUsers->count()-$former,
             'classes'=>$knownClasses,'ous'=>collect($ad['ous'])->filter(fn($dn)=>in_array(self::campusYear($dn,$config['student_ou']),$years,true))->values()->all(),

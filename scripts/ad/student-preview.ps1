@@ -18,7 +18,7 @@ try {
         @{connected=$true;identity=$(if ($cfg.credential_user) {$cfg.credential_user} else {[Security.Principal.WindowsIdentity]::GetCurrent().Name});domain=[string]$root.defaultNamingContext;student_ou=$studentRoot.DistinguishedName;group_ou=$groupRoot.DistinguishedName;min_length=$policy.MinPasswordLength;complexity=[bool]$policy.ComplexityEnabled} | ConvertTo-Json -Compress
         exit 0
     }
-    $users = @(Get-ADUser -Filter * -SearchBase $studentRoot.DistinguishedName -SearchScope Subtree -Server $cfg.server @auth -Properties memberOf,Enabled,UserPrincipalName,title,department,company,description | ForEach-Object {
+    $users = @(Get-ADUser -Filter * -SearchBase $root.defaultNamingContext -SearchScope Subtree -Server $cfg.server @auth -Properties memberOf,Enabled,UserPrincipalName,title,department,company,description | ForEach-Object {
         @{sam=$_.SamAccountName;upn=$_.UserPrincipalName;title=$_.Title;department=$_.Department;company=$_.Company;description=$_.Description;dn=$_.DistinguishedName;enabled=[bool]$_.Enabled;groups=@($_.memberOf | Where-Object { $_ })}
     })
     $ous = @(Get-ADOrganizationalUnit -Filter * -SearchBase $studentRoot.DistinguishedName -SearchScope Subtree -Server $cfg.server @auth | ForEach-Object {$_.DistinguishedName})
