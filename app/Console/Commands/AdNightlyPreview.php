@@ -101,7 +101,7 @@ final class AdNightlyPreview extends Command {
                 else $passwords++;
             }
             if (!$failed && $settings['ad_departure_disable']) {
-                $days=max(7,min(90,(int)$settings['ad_departure_days']));
+                $days=max(0,min(90,(int)$settings['ad_departure_days']));
                 $cutoff=now('Europe/Brussels')->subDays($days)->format('Y-m-d');
                 foreach ($departures as $departure) {
                     if ($departure->first_seen>$cutoff || $departure->observations<($days+1) || $disabled>=5 || $created+$moved+$transferred+$passwords+$structures+$disabled+$reactivated >= $limit || microtime(true)>=$deadline) continue;
