@@ -11,9 +11,11 @@ final class AdPasswordTemplateTest extends TestCase
         self::assertNotSame($a,$b);
         self::assertGreaterThanOrEqual(12,strlen($a));
     }
-    public function test_rejects_username_only_and_unknown_tokens(): void
+    public function test_accepts_username_only_and_rejects_unknown_tokens(): void
     {
-        self::assertFalse(AdPasswordTemplate::valid('<gebruikersnaam>'));
+        self::assertTrue(AdPasswordTemplate::valid('<gebruikersnaam>'));
+        self::assertSame('demo',AdPasswordTemplate::render('<gebruikersnaam>',['gebruikersnaam'=>'demo'],'2026-2027'));
+        self::assertTrue(AdPasswordTemplate::valid('abcd'));
         self::assertFalse(AdPasswordTemplate::valid('<unknown>'));
     }
     public function test_replaces_tokens(): void

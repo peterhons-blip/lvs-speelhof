@@ -30,7 +30,7 @@ final class AdStudentController extends Controller
         abort_unless(Schema::hasTable('ad_sync_settings'),503);
         $password=$request->input('initial_password');
         $request->request->remove('initial_password');
-        if ($password!==null && $password!=='' && (!is_string($password) || !AdPasswordTemplate::valid($password))) return back()->withErrors(['initial_password'=>'Ongeldig sjabloon. Gebruik een vast wachtwoord van minstens 12 tekens, <willekeurig>, of variabelen met minstens vier vaste tekens.']);
+        if ($password!==null && $password!=='' && (!is_string($password) || !AdPasswordTemplate::valid($password))) return back()->withErrors(['initial_password'=>'Ongeldig sjabloon. Gebruik vaste tekst of een van de beschikbare variabelen (maximaal 128 tekens).']);
         $data=$request->validate([
             'years'=>'required|array|min:1|max:7','years.*'=>'required|integer|between:1,7|distinct',
             'server'=>'required|string|max:253|regex:/^[a-zA-Z0-9.-]+$/D',

@@ -34,9 +34,25 @@
     .ad-status:before{content:'';width:7px;height:7px;background:#18734d;border-radius:50%}
     .ad-note{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 16px;border:1px solid #dbe3eb;border-radius:10px;margin-bottom:16px;background:#fff}
     .ad-note p{font-size:.84rem;margin:0;color:#53657a;flex:1;min-width:180px}
-    .ad-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 20px;margin-top:18px}
+    .ad-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 20px;margin-top:20px}
     .ad-form-grid .library-field{min-width:0}
-    .ad-form-grid input{width:100%;box-sizing:border-box}
+    .ad-form-grid input,.ad-panel select{width:100%;min-width:0;box-sizing:border-box}
+    .ad-panel,.ad-panel .library-form-card{min-width:0;max-width:100%;box-sizing:border-box}
+    .ad-panel .library-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:10px 18px;font-size:.88rem;font-weight:650;border-radius:8px;line-height:1.35;white-space:normal;text-align:center;box-sizing:border-box}
+    .ad-panel .ad-secondary{background:#fff;color:#34465b;border:1px solid #cbd5e1}
+    .ad-panel .ad-secondary:hover{background:#f0f4f8;border-color:#94a3b8}
+    .ad-panel .library-button:focus-visible{outline:2px solid #c50046;outline-offset:3px}
+    .ad-connection-result{border:1px solid #cce5d8;border-radius:10px;background:#f6fbf8;padding:14px 16px;margin:18px 0;overflow-wrap:anywhere}
+    .ad-connection-result h3{margin:0 0 6px;font-size:.95rem;color:#17603f}
+    .ad-connection-result p{margin:5px 0;font-size:.85rem;color:#53657a}
+    .ad-policy{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+    .ad-policy span{border:1px solid #dbe3eb;background:#fff;padding:6px 10px;border-radius:6px;font-size:.8rem}
+    .ad-action-form{margin:0}
+    .ad-token-list{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+    .ad-token-list code{font-size:.82rem;background:#f0f4f8;border:1px solid #dbe3eb;padding:4px 7px;border-radius:5px}
+    .ad-field-help{font-size:.83rem;color:#53657a;margin:8px 0}
+    .ad-actions{flex-wrap:wrap}
+    @media(max-width:850px){.ad-form-grid{grid-template-columns:1fr}}
     .ad-scope{border:0;padding:18px 0;margin:8px 0;border-top:1px solid #e1e7ee;min-width:0}
     .ad-scope legend{font-weight:700;font-size:.95rem;padding:0 10px 0 0}
     .ad-scope p{font-size:.85rem;color:#53657a;margin:0 0 12px}
@@ -63,7 +79,7 @@
     <div class="ad-header"><div><h2>Synchronisatieoverzicht</h2><p class="ad-statusline"><strong>{{ $config['server'] }}</strong><span>·</span><span>Leerjaren {{ implode(', ',$config['years']) }}</span></p></div>
     <form method="post" action="{{ route('beheer.ad.preview') }}">@csrf<button class="library-button library-button-primary">Testsynchronisatie starten</button></form></div>
     <div class="ad-split" style="margin-top:16px">
-    <div class="ad-breakdown"><h3>1. Verbinding controleren</h3><p>Test de opgeslagen server, het domein, de OU's en de standaard wachtwoordpolicy. Zonder leerlingenvergelijking.</p><form method="post" action="{{ route('beheer.ad.connection') }}">@csrf<button class="library-button">Verbinding testen</button></form></div>
+    <div class="ad-breakdown"><h3>1. Verbinding controleren</h3><p>Test de opgeslagen server, het domein, de OU's en de standaard wachtwoordpolicy. Zonder leerlingenvergelijking.</p><form method="post" action="{{ route('beheer.ad.connection') }}">@csrf<button class="library-button ad-secondary">Verbinding testen</button></form></div>
     <div class="ad-breakdown"><h3>2. Testsynchronisatie</h3><p>Bekijk de afwijkingen per leerling. Er wordt niets aangemaakt, verplaatst of verwijderd.</p><p><strong>3. Echte synchronisatie:</strong> nog niet vrijgegeven.</p></div>
     </div>
     @if($report===null)
@@ -93,9 +109,13 @@
     </div>
     <div id="ad-panel-connection" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-connection">
     <section class="library-form-card">
-        <h2>Verbindingsinstellingen</h2>
-        @if(session('ad_connection'))<div class="ad-breakdown"><h3>Verbinding geslaagd</h3><p>{{ session('ad_connection.server') }} · {{ session('ad_connection.time') }}</p><p>Standaard domeinpolicy: minimum {{ session('ad_connection.min_length') }} tekens; complexiteit {{ session('ad_connection.complexity')?'vereist':'niet vereist' }}. Afwijkende gebruikerspolicies zijn mogelijk.</p></div>@endif
-        <form method="post" action="{{ route('beheer.ad.connection') }}">@csrf<button class="library-button">Opgeslagen verbinding testen</button></form>
+        <div class="ad-header"><div><h2>Verbindingsinstellingen</h2><p class="ad-field-help">Configureer de directory en het bereik van deze school.</p></div>
+        <form class="ad-action-form" method="post" action="{{ route('beheer.ad.connection') }}">@csrf<button class="library-button ad-secondary">Verbinding testen</button></form></div>
+        @if(session('ad_connection'))
+        <div class="ad-connection-result"><h3>Verbinding geslaagd</h3><p>{{ session('ad_connection.server') }} · {{ session('ad_connection.time') }}</p>
+        <div class="ad-policy"><span>Minimumlengte: <strong>{{ session('ad_connection.min_length') }} tekens</strong></span><span>Complexiteit: <strong>{{ session('ad_connection.complexity')?'vereist':'niet vereist' }}</strong></span></div>
+        <p>Standaard domeinpolicy. Afwijkende gebruikerspolicies zijn mogelijk.</p></div>
+        @endif
         <form method="post" action="{{ route('beheer.ad.save') }}">@csrf
             <input type="hidden" name="ad_tab" value="connection">
             <div class="ad-form-grid">
@@ -123,9 +143,9 @@
     @foreach($config['years'] as $year)<input type="hidden" name="years[]" value="{{ $year }}">@endforeach
     <input type="hidden" name="class_map" value="{{ json_encode((object)$config['class_map']) }}">
     <div class="library-field"><label for="ad-upn">UPN-suffix</label><input id="ad-upn" name="upn_suffix" value="{{ $config['upn_suffix'] }}" required></div>
-            <div class="library-field"><label for="ad-password">Initieel wachtwoord of wachtwoordsjabloon</label><input id="ad-password" name="initial_password" type="password" autocomplete="new-password" placeholder="{{ $passwordSet?'Ingesteld — leeg laten om te behouden':'Nog niet ingesteld' }}" maxlength="128"><p class="library-help">Wordt versleuteld bewaard, nooit getoond. Beschikbare variabelen:
+            <div class="library-field"><label for="ad-password">Initieel wachtwoord of wachtwoordsjabloon</label><input id="ad-password" name="initial_password" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="{{ $passwordSet?'Ingesteld — leeg laten om te behouden':'Nog niet ingesteld' }}" maxlength="128"><p class="library-help">De nieuwe invoer is zichtbaar. Een eerder opgeslagen sjabloon wordt niet teruggestuurd naar de browser. Beschikbare variabelen:</p><div class="ad-token-list">
             @foreach(\App\Services\AdPasswordTemplate::TOKENS as $token)<code>{{ $token }}</code> @endforeach
-            . Aanbevolen: &lt;willekeurig&gt;. Een gebruikersnaam alleen is niet toegestaan. De uiteindelijke AD-wachtwoordpolicy wordt pas bij accountaanmaak gecontroleerd.</p></div>
+            </div><p class="ad-field-help">Je kunt ook uitsluitend &lt;gebruikersnaam&gt; gebruiken. Dit is voorspelbaar; een willekeurig tijdelijk wachtwoord is veiliger. De geldende AD-policy wordt bij toekomstige accountaanmaak gecontroleerd.</p></div>
             <label><input type="checkbox" name="change_password" value="1" @checked($config['change_password'])> Wachtwoord wijzigen bij eerste aanmelding (toekomstige optie)</label>
 
     <p>Gebruikersnaam: Smartschool-gebruikersnaam. Weergavenaam: Voornaam Familienaam. Mailattribuut: leeg. Bestaande wachtwoorden blijven ongewijzigd.</p>
