@@ -26,6 +26,9 @@ Route::get('/scholen-kiezen/test-login',function(\Illuminate\Http\Request $reque
 
 Route::get('/mijn-portaal', [\App\Http\Controllers\ExternalPortalController::class,'index'])->name('external.dashboard');
 Route::post('/mijn-portaal/aanvragen', [\App\Http\Controllers\ExternalLibraryWorkflowController::class,'submit'])->name('external.requests.submit')->middleware('throttle:20,1');
+// Read-only progress capability: signed URL issued only by the authorized AD page.
+Route::get('/beheer/active-directory/bulk-voortgang',[\App\Http\Controllers\AdStudentController::class,'batchProgress'])
+    ->withoutMiddleware('web')->middleware(['signed','throttle:60,1'])->name('beheer.ad.batchProgress');
 // ===== Protected (na SSO) =====
 Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\RecordManagementActivity::class])->group(function () {
     Route::get('/platform/scholen',[\App\Http\Controllers\PlatformSchoolsController::class,'index'])->name('platform.schools.index');
@@ -238,7 +241,6 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
         Route::post('/instellingen',[\App\Http\Controllers\AdStudentController::class,'save'])->name('save');
         Route::post('/verbindingstest',[\App\Http\Controllers\AdStudentController::class,'connection'])->middleware('throttle:5,1')->name('connection');
         Route::post('/structuur',[\App\Http\Controllers\AdStudentController::class,'structure'])->middleware('throttle:10,1')->name('structure');
-        Route::get('/bulk-voortgang',[\App\Http\Controllers\AdStudentController::class,'batchProgress'])->middleware('throttle:60,1')->name('batchProgress');
         Route::post('/bulk',[\App\Http\Controllers\AdStudentController::class,'batch'])->middleware('throttle:15,1')->name('batch');
         Route::post('/identiteit-ongedaan',[\App\Http\Controllers\AdStudentController::class,'undoIdentity'])->middleware('throttle:5,1')->name('undoIdentity');
         Route::post('/koppelen',[\App\Http\Controllers\AdStudentController::class,'link'])->middleware('throttle:5,1')->name('link');

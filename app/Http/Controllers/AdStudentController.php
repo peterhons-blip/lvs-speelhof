@@ -173,12 +173,13 @@ final class AdStudentController extends Controller
         return response()->view('beheer.ad-students',compact('ready','config','passwordSet','report','structure','structureToken'))->header('Cache-Control','no-store');
     }
 
-    public function batchProgress(Request $request,LibraryAccess $access)
+    public function batchProgress(Request $request)
     {
-        $this->authorizeAd($request,$access);
-        abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
-        $data=$request->validate(['id'=>'required|uuid']);
-        return response()->json(\Illuminate\Support\Facades\Cache::get('ad-batch-progress:1:'.$access->staffId($request).':'.$data['id'],['phase'=>'waiting','done'=>0,'total'=>0]))->header('Cache-Control','no-store');
+        abort_unless($request->hasValidSignature(),403);
+        $data=$request->validate(['id'=>'required|uuid','actor'=>'required|integer|min:1']);
+        // This endpoint deliberately does not start a session. The short-lived signed
+        // capability exposes only aggregate counters for this single random run.
+        return response()->json(\Illuminate\Support\Facades\Cache::store('file')->get('ad-batch-progress:1:'.$data['actor'].':'.$data['id'],['phase'=>'waiting','done'=>0,'total'=>0]))->header('Cache-Control','no-store, private')->header('Referrer-Policy','no-referrer');
     }
 
     public function batch(Request $request,LibraryAccess $access)
@@ -198,7 +199,7 @@ final class AdStudentController extends Controller
         $request->session()->put('ad_batch_limit',$batchLimit);
         $progressKey=isset($input['progress_id'])?'ad-batch-progress:1:'.$access->staffId($request).':'.$input['progress_id']:null;
         $progress=function(string $phase,int $done,int $total) use ($progressKey) {
-            if ($progressKey) \Illuminate\Support\Facades\Cache::put($progressKey,['phase'=>$phase,'done'=>$done,'total'=>$total],now()->addMinutes(30));
+            if ($progressKey) \Illuminate\Support\Facades\Cache::store('file')->put($progressKey,['phase'=>$phase,'done'=>$done,'total'=>$total],now()->addMinutes(30));
         };
         try {
             $progress($apply?'recheck':'inventory',0,0);
@@ -284,7 +285,7 @@ final class AdStudentController extends Controller
             }
         } catch (\Throwable $e) {
             return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Bulktest of uitvoering onderbroken. Controleer de historiek en AD voordat je opnieuw start.'])->with('ad_tab','batch');
-        } finally { $progress('finished',count($batch),count($batch)); $lock->release(); }
+        } finally { try { $progress('finished',count($batch),count($batch)); } finally { $lock->release(); } }
         return response()->view('beheer.ad-students',compact('ready','config','passwordSet','report','batch','batchToken','batchDone','batchDiagnostics','eligibleCount','attempts','nextOffset','offset','batchCategories','batchLimit'))->header('Cache-Control','no-store');
     }
 

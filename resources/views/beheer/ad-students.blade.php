@@ -408,7 +408,10 @@
             historySearch.addEventListener('input',filterHistory);[historyStatus,historyOperation,historySource].forEach(el=>el.addEventListener('change',filterHistory));
         }
         const progressBox=document.getElementById('ad-live-progress');
-        if(progressBox && typeof crypto!=='undefined' && crypto.randomUUID){
+        @if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && app(\App\Services\LibraryAccess::class)->staffId(request()))
+        @php($progressId=(string)\Illuminate\Support\Str::uuid())
+        @php($progressUrl=\Illuminate\Support\Facades\URL::temporarySignedRoute('beheer.ad.batchProgress',now()->addMinutes(30),['id'=>$progressId,'actor'=>app(\App\Services\LibraryAccess::class)->staffId(request())]))
+        if(progressBox){
             document.querySelectorAll('#ad-panel-batch form').forEach(form=>{
                 if(form.getAttribute('action')!==@json(route('beheer.ad.batch'))) return;
                 form.addEventListener('submit',async e=>{
@@ -416,12 +419,20 @@
                     e.preventDefault();
                     if(form.dataset.running) return;
                     form.dataset.running='1';
-                    const id=crypto.randomUUID(), data=new FormData(form);
+                    const id=@json($progressId), data=new FormData(form);
                     data.set('progress_id',id);
                     progressBox.hidden=false;
                     const bar=document.getElementById('ad-progress-bar'),label=document.getElementById('ad-progress-text');
-                    const poll=async()=>{try{const res=await fetch(@json(route('beheer.ad.batchProgress'))+'?id='+encodeURIComponent(id),{cache:'no-store',headers:{Accept:'application/json'}});if(!res.ok)return;const p=await res.json();label.textContent=({waiting:'Verbinding maken',inventory:'AD inventariseren',prepare:'Leerlingen voorbereiden',recheck:'Bevestigde plannen opnieuw controleren',apply:'AD-wijzigingen uitvoeren',finished:'Resultaat laden'})[p.phase]||'Bezig';if(p.total>0){bar.max=p.total;bar.value=p.done;label.textContent+=' · '+p.done+' / '+p.total;}else bar.removeAttribute('value');}catch{}};
+                    let polling=false;
+                    const poll=async()=>{if(polling)return;polling=true;try{
+                        const res=await fetch(@json($progressUrl),{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer',headers:{Accept:'application/json'}});
+                        if(!res.ok){label.textContent='Voortgang niet beschikbaar (HTTP '+res.status+'). De opdracht kan nog lopen.';bar.removeAttribute('value');return;}
+                        const p=await res.json();
+                        label.textContent=({waiting:'Wachten op server',inventory:'AD inventariseren',prepare:'Leerlingen voorbereiden',recheck:'Bevestigde plannen opnieuw controleren',apply:'AD-wijzigingen uitvoeren',finished:'Resultaat laden'})[p.phase]||'Bezig';
+                        if(p.total>0){bar.max=p.total;bar.value=p.done;label.textContent+=' · '+p.done+' / '+p.total+' ('+Math.floor(100*p.done/p.total)+'%)';}else bar.removeAttribute('value');
+                    }catch{label.textContent='Voortgang tijdelijk niet bereikbaar. De opdracht kan nog lopen.';bar.removeAttribute('value');}finally{polling=false;}};
                     const timer=setInterval(poll,2000);
+                    poll();
                     form.querySelectorAll('button[type=submit],button:not([type])').forEach(b=>b.disabled=true);
                     try{
                         const response=await fetch(form.action,{method:'POST',body:data});
@@ -434,6 +445,7 @@
                 });
             });
         }
+        @endif
         const initial=@json(isset($structure)?'classes':(isset($batch)?'batch':(isset($manual)?'manual':session('ad_tab',request('ad_tab')==='classes'?'classes':''))));
         activate(initial || (location.hash.startsWith('#ad-')?location.hash.slice(4):'overview'));
     })();
