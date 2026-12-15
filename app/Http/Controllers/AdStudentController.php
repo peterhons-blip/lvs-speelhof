@@ -189,14 +189,15 @@ final class AdStudentController extends Controller
         abort_unless(Schema::hasTable('ad_batch_history') && Schema::hasTable('ad_sync_settings') && Schema::hasTable('ad_student_links'),503);
         [$config,$passwordSet]=$this->settings();$ready=true;$report=null;
         if ($config['auth_mode']!=='service') return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Stel eerst het AD-serviceaccount in.'])->with('ad_tab','batch');
-        $input=$request->validate(['confirm'=>'nullable|in:1','token'=>'nullable|string|max:64','selected'=>'nullable|array|max:100','limit'=>'nullable|in:5,10,25,50,100','progress_id'=>'nullable|uuid','selected.*'=>'integer|distinct','offset'=>'nullable|integer|min:0|max:10000']);
+        $input=$request->validate(['confirm'=>'nullable|in:1','token'=>'nullable|string|max:64','selected'=>'nullable|array|max:100','limit'=>'nullable|in:5,10,25,50,100','progress_id'=>'nullable|uuid','batch_type'=>'nullable|in:standard,transfer','selected.*'=>'integer|distinct','offset'=>'nullable|integer|min:0|max:10000']);
         $apply=$request->boolean('confirm');
         $pending=$request->session()->pull('ad_batch_pending');
+        $batchType=$apply?($pending['type']??'standard'):($input['batch_type']??'standard');
         $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',1800);
         if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.'])->with('ad_tab','batch');
-        $batch=[];$batchToken=null;$batchDone=$apply;$batchDiagnostics=[];$eligibleCount=0;$attempts=0;$nextOffset=0;$offset=0;$batchCategories=[];$batchLimit=(int)($apply?($pending['limit']??5):($input['limit']??$request->session()->get('ad_batch_limit',5)));
+        $batch=[];$batchToken=null;$batchDone=$apply;$batchDiagnostics=[];$eligibleCount=0;$attempts=0;$nextOffset=0;$offset=0;$batchCategories=[];$batchLimit=(int)($apply?($pending['limit']??5):($batchType==='transfer'?100:($input['limit']??$request->session()->get('ad_batch_limit',5))));
         if (!in_array($batchLimit,[5,10,25,50,100],true)) $batchLimit=5;
-        $request->session()->put('ad_batch_limit',$batchLimit);
+        if ($batchType==='standard') $request->session()->put('ad_batch_limit',$batchLimit);
         $progressKey=isset($input['progress_id'])?'ad-batch-progress:1:'.$access->staffId($request).':'.$input['progress_id']:null;
         $progress=function(string $phase,int $done,int $total) use ($progressKey) {
             if ($progressKey) \Illuminate\Support\Facades\Cache::store('file')->put($progressKey,['phase'=>$phase,'done'=>$done,'total'=>$total],now()->addMinutes(30));
@@ -234,6 +235,10 @@ final class AdStudentController extends Controller
                     $operation=$create?'create':($row['actions']===['Wachtwoordopties corrigeren']?'password_options':'move');
                     $eligible=true;
                     foreach ($row['actions'] as $action) if (!in_array($action,$allowed,true) && !(!$create && str_starts_with($action,'Oude klasgroep controleren: '))) $eligible=false;
+                    if ($batchType==='transfer') {
+                        $operation=\App\Services\AdNightlyCandidates::operation($row['actions'],['ad_transfer'=>true]);
+                        $eligible=$operation==='transfer' && (int)$student->id===(int)$row['id'];
+                    }
                     if (!$eligible) continue;
                     $eligibleCount++;
                     if ($eligibleCount<=$offset || count($batch)>=$batchLimit || $attempts>=2*$batchLimit || ($attempts>0 && microtime(true)>=$deadline)) continue;
@@ -253,7 +258,7 @@ final class AdStudentController extends Controller
                 }
                 $nextOffset=$offset+$attempts;
                 $batchToken=bin2hex(random_bytes(24));
-                $request->session()->put('ad_batch_pending',['token'=>$batchToken,'actor'=>$access->staffId($request),'expires'=>time()+300,'limit'=>$batchLimit,'items'=>$batch]);
+                $request->session()->put('ad_batch_pending',['token'=>$batchToken,'actor'=>$access->staffId($request),'expires'=>time()+300,'limit'=>$batchLimit,'type'=>$batchType,'items'=>$batch]);
                 $report=null;
             } else {
                 if (!$pending || $pending['actor']!==$access->staffId($request) || $pending['expires']<time() || !hash_equals($pending['token'],(string)($input['token']??''))) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Bulkbevestiging verlopen. Maak een nieuwe test.'])->with('ad_tab','batch');
@@ -286,7 +291,7 @@ final class AdStudentController extends Controller
         } catch (\Throwable $e) {
             return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Bulktest of uitvoering onderbroken. Controleer de historiek en AD voordat je opnieuw start.'])->with('ad_tab','batch');
         } finally { try { $progress('finished',count($batch),count($batch)); } finally { $lock->release(); } }
-        return response()->view('beheer.ad-students',compact('ready','config','passwordSet','report','batch','batchToken','batchDone','batchDiagnostics','eligibleCount','attempts','nextOffset','offset','batchCategories','batchLimit'))->header('Cache-Control','no-store');
+        return response()->view('beheer.ad-students',compact('ready','config','passwordSet','report','batch','batchToken','batchDone','batchDiagnostics','eligibleCount','attempts','nextOffset','offset','batchCategories','batchLimit','batchType'))->header('Cache-Control','no-store');
     }
 
     public function undoIdentity(Request $request,LibraryAccess $access)
