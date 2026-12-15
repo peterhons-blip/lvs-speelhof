@@ -78,7 +78,16 @@ final class AdManualStudent
         $process->setInput(json_encode($data,JSON_THROW_ON_ERROR));
         $process->setTimeout(60);$process->run();
         $result=json_decode($process->getOutput(),true);
-        if (!is_array($result)||!isset($result['status'])) throw new \RuntimeException('Geen bevestigde AD-respons.');
+        if (!is_array($result)||!isset($result['status'])) {
+            // Never disclose raw process output: it may contain student or credential data.
+            $stderr=$process->getErrorOutput();
+            $kind='Geen geldige JSON-respons';
+            if (preg_match('/ParserError|ParseException|UnexpectedToken|MissingEnd|InvalidVariableReference|MissingExpression/i',$stderr)) $kind='PowerShell-syntaxisfout';
+            elseif (preg_match('/PSSecurityException|UnauthorizedAccess|execution policy/i',$stderr)) $kind='PowerShell-uitvoeringsbeleid of toegang';
+            elseif (preg_match('/CommandNotFoundException|ModuleNotFound/i',$stderr)) $kind='PowerShell-module of opdracht ontbreekt';
+            elseif (trim($process->getOutput())==='') $kind='PowerShell gaf geen uitvoer';
+            return ['status'=>'failed','stage'=>'process','error_type'=>$kind,'error_id'=>'Exitcode '.(string)$process->getExitCode()];
+        }
         return $result;
     }
 }

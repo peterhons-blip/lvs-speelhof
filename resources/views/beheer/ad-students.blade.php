@@ -277,6 +277,17 @@
     @if(isset($batch))
     @if(!$batchDone)
     <h3>Voorgestelde acties — nog niets uitgevoerd</h3>
+    <div class="ad-breakdown" style="margin:16px 0"><h3>Alle aandachtspunten per categorie</h3><p>Ook leerlingen die niet in de eerste vijf kunnen worden verwerkt staan hieronder.</p>
+    @foreach($batchCategories as $category=>$rows)
+    <details class="ad-advanced" style="margin:8px 0"><summary>{{ $category }} ({{ count($rows) }})</summary>
+    <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Klas</th><th>Aandachtspunt</th></tr></thead><tbody>
+    @foreach($rows as $row)<tr><td>{{ $row['name'] }}<br>{{ $row['username'] }}</td><td>{{ $row['class'] }}</td><td>{{ implode(' · ',$row['actions']) }}
+    @foreach($row['candidates']??[] as $candidate)<div class="ad-breakdown"><strong>{{ $candidate['name'] }} · {{ $candidate['sam'] }}</strong><p>{{ $candidate['upn'] }}</p><details class="ad-dn"><summary>Huidige OU</summary>{{ $candidate['dn'] }}</details>
+    @if(in_array(\App\Services\AdStudentPreview::campusYear($candidate['dn'],$config['student_ou']),[1,2,3,4,5,6,7],true))
+    <form method="post" action="{{ route('beheer.ad.link') }}" onsubmit="return confirm('Bevestig dat dit dezelfde leerling is. Alleen de LVS-koppeling wordt opgeslagen.')">@csrf<input type="hidden" name="student_id" value="{{ $row['id'] }}"><input type="hidden" name="guid" value="{{ $candidate['guid'] }}"><button class="library-button ad-secondary">Bestaand account koppelen</button></form>
+    @endif</div>@endforeach
+    </td></tr>@endforeach
+    </tbody></table></div></details>@endforeach</div>
     <p>{{ $eligibleCount }} mogelijke kandidaten · {{ $attempts }} gecontroleerd · {{ count($batch) }} goedgekeurd.</p>
     @if($batchDiagnostics)<details class="ad-advanced" open><summary>Afgewezen kandidaten ({{ count($batchDiagnostics) }})</summary><dl>@foreach($batchDiagnostics as $item)<div><dt>{{ $item['name'] }}</dt><dd style="overflow-wrap:anywhere">{{ $item['reason'] }}</dd></div>@endforeach</dl></details>@endif
     @if($nextOffset<$eligibleCount)<form method="post" action="{{ route('beheer.ad.batch') }}">@csrf<input type="hidden" name="offset" value="{{ $nextOffset }}"><button class="library-button ad-secondary">Volgende kandidaten controleren</button></form>@endif
