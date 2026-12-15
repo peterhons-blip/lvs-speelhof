@@ -152,20 +152,20 @@ final class AdStudentController extends Controller
         abort_unless(Schema::hasTable('ad_batch_history') && Schema::hasTable('ad_sync_settings') && Schema::hasTable('ad_student_links'),503);
         [$config,$passwordSet]=$this->settings();$ready=true;$report=null;
         if ($config['auth_mode']!=='service') return back()->withErrors(['ad'=>'Stel eerst het AD-serviceaccount in.'])->with('ad_tab','batch');
-        $input=$request->validate(['confirm'=>'nullable|in:1','token'=>'nullable|string|max:64','selected'=>'nullable|array|max:5','selected.*'=>'integer|distinct']);
+        $input=$request->validate(['confirm'=>'nullable|in:1','token'=>'nullable|string|max:64','selected'=>'nullable|array|max:5','selected.*'=>'integer|distinct','offset'=>'nullable|integer|min:0|max:10000']);
         $apply=$request->boolean('confirm');
         $pending=$request->session()->pull('ad_batch_pending');
         $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',1800);
         if (!$lock->get()) return back()->withErrors(['ad'=>'Er loopt al een AD-actie.'])->with('ad_tab','batch');
-        $batch=[];$batchToken=null;$batchDone=$apply;
+        $batch=[];$batchToken=null;$batchDone=$apply;$batchDiagnostics=[];$eligibleCount=0;$attempts=0;$nextOffset=0;$offset=0;
         try {
             if (!$apply) {
                 $report=AdStudentPreview::compare($config);
                 $students=\App\Services\AdManualStudent::students($config)->keyBy(fn($s)=>mb_strtolower(trim($s->gebruikersnaam)));
-                $attempts=0;
-                $deadline=microtime(true)+20;
+                $offset=(int)($input['offset']??0);
+                $deadline=microtime(true)+35;
                 foreach ($report['rows'] as $row) {
-                    if ($attempts>=5 || microtime(true)>=$deadline) break;
+
                     $student=$students->get($row['username']);
                     if (!$student || !$row['actions']) continue;
                     $create=in_array('Account niet gevonden in AD-domein',$row['actions'],true);
@@ -173,13 +173,22 @@ final class AdStudentController extends Controller
                     $eligible=true;
                     foreach ($row['actions'] as $action) if (!in_array($action,$allowed,true) && !(!$create && str_starts_with($action,'Oude klasgroep controleren: '))) $eligible=false;
                     if (!$eligible) continue;
+                    $eligibleCount++;
+                    if ($eligibleCount<=$offset || count($batch)>=5 || $attempts>=10 || ($attempts>0 && microtime(true)>=$deadline)) continue;
                     $attempts++;
                     try {
                         $plan=\App\Services\AdManualStudent::run($config,(int)$student->id,$create?'create':'move');
-                        if ($plan['status']!=='preview') continue;
+                        if ($plan['status']!=='preview') {
+                            $batchDiagnostics[]=['name'=>$row['name'],'reason'=>implode(' · ',array_filter([$plan['stage']??null,$plan['error_type']??null,$plan['category']??null,$plan['error_id']??null]))?:'AD-controle afgewezen'];
+                            continue;
+                        }
                         $batch[]=['id'=>(int)$student->id,'operation'=>$create?'create':'move','plan'=>$plan];
-                    } catch (\Throwable $e) { continue; }
+                    } catch (\Throwable $e) {
+                        $safe=['Niet vrijgegeven.','Ongeldige actie.','Onbekende klas.','Leerling buiten bereik.','Ongeldige gebruikersnaam.','Meerdere of tegenstrijdige LVS-identiteiten.','SAM-naam te lang.','Doel buiten bereik.','Stel eerst een wachtwoordsjabloon in.','Geen bevestigde AD-respons.','Bestaande AD-koppeling: handmatige controle nodig.'];
+                        $batchDiagnostics[]=['name'=>$row['name'],'reason'=>in_array($e->getMessage(),$safe,true)?$e->getMessage():get_class($e)];
+                    }
                 }
+                $nextOffset=$offset+$attempts;
                 $batchToken=bin2hex(random_bytes(24));
                 $request->session()->put('ad_batch_pending',['token'=>$batchToken,'actor'=>$access->staffId($request),'expires'=>time()+300,'items'=>$batch]);
                 $report=null;
@@ -210,7 +219,7 @@ final class AdStudentController extends Controller
         } catch (\Throwable $e) {
             return back()->withErrors(['ad'=>'Bulktest of uitvoering onderbroken. Controleer de historiek en AD voordat je opnieuw start.'])->with('ad_tab','batch');
         } finally { $lock->release(); }
-        return response()->view('beheer.ad-students',compact('ready','config','passwordSet','report','batch','batchToken','batchDone'))->header('Cache-Control','no-store');
+        return response()->view('beheer.ad-students',compact('ready','config','passwordSet','report','batch','batchToken','batchDone','batchDiagnostics','eligibleCount','attempts','nextOffset','offset'))->header('Cache-Control','no-store');
     }
 
     public function link(Request $request,LibraryAccess $access)

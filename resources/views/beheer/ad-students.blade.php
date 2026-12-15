@@ -277,7 +277,10 @@
     @if(isset($batch))
     @if(!$batchDone)
     <h3>Voorgestelde acties — nog niets uitgevoerd</h3>
-    @if(!$batch)<p>Geen geschikte leerlingen gevonden. Onzekere identiteiten, campusovergangen en ontbrekende klasstructuren worden overgeslagen.</p>
+    <p>{{ $eligibleCount }} mogelijke kandidaten · {{ $attempts }} gecontroleerd · {{ count($batch) }} goedgekeurd.</p>
+    @if($batchDiagnostics)<details class="ad-advanced" open><summary>Afgewezen kandidaten ({{ count($batchDiagnostics) }})</summary><dl>@foreach($batchDiagnostics as $item)<div><dt>{{ $item['name'] }}</dt><dd style="overflow-wrap:anywhere">{{ $item['reason'] }}</dd></div>@endforeach</dl></details>@endif
+    @if($nextOffset<$eligibleCount)<form method="post" action="{{ route('beheer.ad.batch') }}">@csrf<input type="hidden" name="offset" value="{{ $nextOffset }}"><button class="library-button ad-secondary">Volgende kandidaten controleren</button></form>@endif
+    @if(!$batch)<p>{{ $eligibleCount===0?'Geen kandidaten binnen de toegestane acties.':'Geen van de gecontroleerde kandidaten is goedgekeurd.' }}</p>
     @else
     <form method="post" action="{{ route('beheer.ad.batch') }}" onsubmit="return confirm('Echte AD-wijzigingen uitvoeren voor de geselecteerde leerlingen?')">@csrf
     <input type="hidden" name="confirm" value="1"><input type="hidden" name="token" value="{{ $batchToken }}">
