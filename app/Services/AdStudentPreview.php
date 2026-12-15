@@ -168,10 +168,13 @@ final class AdStudentPreview
         $inactive=DB::table('leerlingen')->where('schoolid',1)->where('active',0)->pluck('gebruikersnaam')->map(fn($u)=>mb_strtolower(trim((string)$u)))->flip();
         $linkedGuids=$links->filter(fn($l)=>strcasecmp($l->domain,$config['domain'])===0 && $students->contains('id',$l->student_id))->pluck('object_guid')->map(fn($g)=>strtolower($g))->all();
         $unmatchedUsers=$campusUsers->filter(fn($u)=>!in_array(strtolower($u['guid']),$linkedGuids,true) && !$localCounts->has(mb_strtolower($u['sam'])) && !(!empty($u['upn']) && str_ends_with(mb_strtolower($u['upn']),'@'.mb_strtolower($config['upn_suffix'])) && $localCounts->has(mb_strtolower(explode('@',$u['upn'])[0]))));
+        $unmatchedDetails=$unmatchedUsers->map(function($u) use ($inactive,$config) {
+            return ['name'=>(string)($u['name']??''),'sam'=>(string)$u['sam'],'upn'=>(string)($u['upn']??''),'dn'=>(string)$u['dn'],'enabled'=>(bool)$u['enabled'],'year'=>self::campusYear($u['dn'],$config['student_ou']),'category'=>$inactive->has(mb_strtolower($u['sam']))?'former':'unknown'];
+        })->sortBy('name',SORT_NATURAL|SORT_FLAG_CASE)->values()->all();
         $former=$unmatchedUsers->filter(fn($u)=>$inactive->has(mb_strtolower($u['sam'])))->count();
         return ['rows'=>$result,'ad_count'=>$campusUsers->count(),'total_ad'=>$studentUsers->count(),'domain_accounts'=>$allUsers->count(),
             'tichelrij'=>$tichelrij->count(),'other_ou'=>$otherOu,'unmatched'=>$unmatchedUsers->count(),
-            'former'=>$former,'unknown'=>$unmatchedUsers->count()-$former,
+            'former'=>$former,'unknown'=>$unmatchedUsers->count()-$former,'unmatched_details'=>$unmatchedDetails,
             'classes'=>$knownClasses,'ous'=>collect($ad['ous'])->filter(fn($dn)=>in_array(self::campusYear($dn,$config['student_ou']),$years,true))->values()->all(),
             'class_groups'=>$classGroups->pluck('name')->sort()->values()->all()];
     }
