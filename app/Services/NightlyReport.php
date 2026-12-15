@@ -10,7 +10,7 @@ final class NightlyReport
     public const SYNCS=['student_sync','staff_sync','class_staff_sync','ad_sync'];
     public static function settings(int $school): array
     {
-        $defaults=['ad_enabled'=>false,'ad_transfer'=>false,'ad_departure_disable'=>false,'ad_departure_days'=>7,'ad_apply'=>false,'ad_limit'=>25,'ad_create'=>false,'ad_move'=>false,'ad_password_options'=>false,'ad_structure'=>false,'ad_time'=>'06:00','mail_enabled'=>false,'mail_time'=>'08:30','recipients'=>'','mail_each_sync'=>false];
+        $defaults=['ad_enabled'=>false,'ad_transfer'=>false,'ad_reactivate'=>false,'ad_departure_disable'=>false,'ad_departure_days'=>7,'ad_apply'=>false,'ad_limit'=>25,'ad_create'=>false,'ad_move'=>false,'ad_password_options'=>false,'ad_structure'=>false,'ad_time'=>'06:00','mail_enabled'=>false,'mail_time'=>'08:30','recipients'=>'','mail_each_sync'=>false];
         if (!Schema::hasTable('nightly_report_settings')) return $defaults;
         $row=DB::table('nightly_report_settings')->where('school_id',$school)->first();
         return array_replace($defaults,(array)$row);

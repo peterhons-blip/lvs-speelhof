@@ -15,7 +15,7 @@ final class AdNightlyPreview extends Command {
         $settings=NightlyReport::settings($school);
         $lock=Cache::lock('ad-manual-school-1',1800);
         if (!$lock->get()) {$this->error('AD-controle mislukt: andere actie actief.');return self::FAILURE;}
-        $disabled=0;$departurePending=0;$created=0;$moved=0;$transferred=0;$passwords=0;$structures=0;$failed=0;$skipped=0;
+        $disabled=0;$registered=0;$reactivated=0;$departurePending=0;$created=0;$moved=0;$transferred=0;$passwords=0;$structures=0;$failed=0;$skipped=0;
         $deadline=microtime(true)+1200;
         try {
             $row=DB::table('ad_sync_settings')->where('school_id',$school)->first();
@@ -28,7 +28,11 @@ final class AdNightlyPreview extends Command {
                 $day=now('Europe/Brussels')->startOfDay()->setTimezone(config('app.timezone'));
                 $sync=SchoolAudit::table('scheduled_task_runs')->where('task_key','student_sync')->where('started_at','>=',$day)->orderByDesc('id')->first();
                 if ($sync && $sync->status==='completed' && $sync->finished_at && preg_match('/Verwerkt: ([1-9]\d*);[^\r\n]*conflicten: 0; mislukte klassen: 0; lege klassen: 0\./u',(string)$sync->summary)) {
-                    $departures=AdDeparture::observe($cfg,AdStudentPreview::readDirectory($cfg,false),now('Europe/Brussels')->format('Y-m-d'));
+                    $directory=AdStudentPreview::readDirectory($cfg,false);
+                    $departures=DB::transaction(function() use ($cfg,$directory,$settings,&$registered) {
+                        if ($settings['ad_enabled'] && $settings['ad_apply'] && $settings['ad_departure_disable']) $registered=AdDeparture::registerInactive($cfg,$directory,0);
+                        return AdDeparture::observe($cfg,$directory,now('Europe/Brussels')->format('Y-m-d'));
+                    });
                     $departurePending=count($departures);
                 }
             }
@@ -60,10 +64,28 @@ final class AdNightlyPreview extends Command {
                 }
                 $report=AdStudentPreview::compare($cfg);
             }
+            if ($settings['ad_reactivate'] && Schema::hasTable('ad_departure_tracking')) {
+                $returns=DB::table('ad_departure_tracking')->where('school_id',1)->where('status','returned')->orderBy('id')->get();
+                foreach ($returns as $return) {
+                    if ($reactivated+$structures >= $limit || microtime(true)>=$deadline) break;
+                    $fresh=NightlyReport::settings($school);
+                    if (!$fresh['ad_enabled'] || !$fresh['ad_apply'] || !$fresh['ad_reactivate'] || (int)$fresh['ad_limit']!==$limit) throw new \RuntimeException('return settings changed');
+                    try {$plan=AdManualStudent::run($cfg,(int)$return->student_id,'reactivate');} catch (\Throwable $e) {$skipped++;continue;}
+                    if ($plan['status']!=='preview') {$skipped++;continue;}
+                    $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>1,'actor_id'=>0,'student_id'=>$return->student_id,'operation'=>'reactivate','status'=>'started','created_at'=>now(),'updated_at'=>now()]);
+                    try {$result=AdManualStudent::run($cfg,(int)$return->student_id,'reactivate',true,$plan['hash']);} catch (\Throwable $e) {$result=['status'=>'unconfirmed','stage'=>'exception'];}
+                    DB::table('ad_batch_history')->where('id',$audit)->update(['status'=>$result['status'],'stage'=>substr((string)($result['stage']??''),0,100),'updated_at'=>now()]);
+                    DB::table('ad_departure_tracking')->where('id',$return->id)->update(['status'=>$result['status']==='success'?'reactivated':'unconfirmed','updated_at'=>now()]);
+                    if ($result['status']!=='success') {$failed++;break;}
+                    $reactivated++;
+                }
+                if ($reactivated) $report=AdStudentPreview::compare($cfg);
+            }
             foreach ($report['rows'] as $candidate) {
+                if ($failed) break;
                 if (!$candidate['actions']) continue;
                 $operation=AdNightlyCandidates::operation($candidate['actions'],$settings);
-                if (!$operation || $created+$moved+$transferred+$passwords+$structures >= $limit || microtime(true)>=$deadline) {$skipped++;continue;}
+                if (!$operation || $created+$moved+$transferred+$passwords+$structures+$reactivated >= $limit || microtime(true)>=$deadline) {$skipped++;continue;}
                 $fresh=NightlyReport::settings($school);
                 if (!$fresh['ad_enabled'] || !$fresh['ad_apply'] || AdNightlyCandidates::operation($candidate['actions'],$fresh)!==$operation || (int)$fresh['ad_limit']!==$limit) throw new \RuntimeException('settings changed');
                 $plan=AdManualStudent::run($cfg,(int)$candidate['id'],$operation);
@@ -82,7 +104,7 @@ final class AdNightlyPreview extends Command {
                 $days=max(7,min(90,(int)$settings['ad_departure_days']));
                 $cutoff=now('Europe/Brussels')->subDays($days)->format('Y-m-d');
                 foreach ($departures as $departure) {
-                    if ($departure->first_seen>$cutoff || $departure->observations<2 || $disabled>=5 || $created+$moved+$transferred+$passwords+$structures+$disabled >= $limit || microtime(true)>=$deadline) continue;
+                    if ($departure->first_seen>$cutoff || $departure->observations<($days+1) || $disabled>=5 || $created+$moved+$transferred+$passwords+$structures+$disabled+$reactivated >= $limit || microtime(true)>=$deadline) continue;
                     $fresh=NightlyReport::settings($school);
                     if (!$fresh['ad_enabled'] || !$fresh['ad_apply'] || !$fresh['ad_departure_disable'] || (int)$fresh['ad_departure_days']!==$days || (int)$fresh['ad_limit']!==$limit) throw new \RuntimeException('departure settings changed');
                     $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>1,'actor_id'=>0,'student_id'=>$departure->student_id,'operation'=>'archive','status'=>'started','created_at'=>now(),'updated_at'=>now()]);
@@ -95,6 +117,7 @@ final class AdNightlyPreview extends Command {
                 }
             }
             $this->line("AD_DEPARTURES wachtend=$departurePending geblokkeerd=$disabled");
+            $this->line("AD_RETURNS geregistreerd=$registered heractiveerd=$reactivated");
             $this->line("AD_TRANSFERS overgezet=$transferred");
             $this->line("AD_APPLY aangemaakt=$created klas=$moved opties=$passwords structuur=$structures mislukt=$failed overgeslagen=$skipped");
             if ($failed || $skipped) $this->warn('WAARSCHUWING: AD-acties vereisen opvolging.');

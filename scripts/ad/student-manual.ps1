@@ -46,17 +46,19 @@ try {
         if ($nameMatches.Count -gt 0) { throw 'possible existing identity' }
         $collision=@(Get-ADObject -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth)
         if ($collision.Count -ne 0) { throw 'identity collision' }
-    } elseif ($c.operation -in @('move','password_options','transfer')) {
+    } elseif ($c.operation -in @('move','password_options','transfer','reactivate')) {
         if ($matches.Count -ne 1) { throw 'source' }
         $sourceDn=$matches[0].DistinguishedName
-        if ($c.operation -eq 'transfer') {
+        if ($c.operation -eq 'reactivate') {
+            if (!$c.linked_guid -or $matches[0].Enabled -or !$sourceDn.EndsWith(',OU=Uitgeschreven leerlingen,'+$root,[StringComparison]::OrdinalIgnoreCase) -or $matches[0].SamAccountName -ne $sam -or $matches[0].UserPrincipalName -ne $upn) { throw 'reactivation identity or scope' }
+        } elseif ($c.operation -eq 'transfer') {
             if (!$sourceDn.EndsWith(',OU=1de,'+$root,[StringComparison]::OrdinalIgnoreCase) -and !$sourceDn.EndsWith(',OU=2de,'+$root,[StringComparison]::OrdinalIgnoreCase)) { throw 'transfer source' }
             if (!$matches[0].Enabled) { throw 'disabled transfer account' }
         } elseif (!(InScope $sourceDn)) { throw 'source' }
         if ($c.reserved_guids -contains ([string]$matches[0].ObjectGUID)) { throw 'identity already linked to another student' }
-        if (!$matches[0].Enabled) { throw 'disabled account' }
+        if (!$matches[0].Enabled -and $c.operation -ne 'reactivate') { throw 'disabled account' }
         $u=$matches[0];$source=$u.DistinguishedName;$guid=[string]$u.ObjectGUID
-        if ($c.operation -in @('move','transfer')) { foreach ($dn in @($u.memberOf)) {
+        if ($c.operation -in @('move','transfer','reactivate')) { foreach ($dn in @($u.memberOf)) {
             if (!$dn -or $dn -eq $g.DistinguishedName -or !$dn.EndsWith(",$groupRoot",[StringComparison]::OrdinalIgnoreCase)) { continue }
             $existing=Get-ADGroup -Identity $dn -Server $server @auth
             # Only known class groups, or a confirmed former first/second-year class group.
@@ -67,7 +69,7 @@ try {
         }
         }
     } else { throw 'operation' }
-    if ($c.operation -in @('move','transfer','create')) {
+    if ($c.operation -in @('move','transfer','create','reactivate')) {
         $objectName=if ($c.operation -eq 'create') {[string]$c.name} else {[string]$u.Name}
         $sameName=@(Get-ADObject -Filter 'Name -eq $objectName' -SearchBase $target -SearchScope OneLevel -Server $server @auth)
         if (@($sameName | Where-Object { [string]$_.ObjectGUID -ne $guid }).Count -gt 0) { throw 'target object name conflict' }
@@ -76,7 +78,7 @@ try {
     $signature=(@($c.config_hash,$source,$guid,$target,[string]$g.ObjectGUID,[string]$u.pwdLastSet,[string]$u.PasswordNeverExpires,(@($old|Sort-Object)-join '|')) -join [Environment]::NewLine)
     $hash=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($signature))).Replace('-','')
     if (!$c.apply) {
-        @{status='preview';hash=$hash;name=$c.name;username=$sam;upn=$upn;source=$source;target=$target;group=$g.Name;remove=$old;operation=$c.operation;password_options=($c.operation -eq 'password_options' -or ($c.operation -in @('move','transfer') -and $c.check_password_options));change_password=[bool]$c.change_password;never_expires=[bool]$c.never_expires} | ConvertTo-Json -Depth 5 -Compress
+        @{status='preview';hash=$hash;name=$c.name;username=$sam;upn=$upn;source=$source;target=$target;group=$g.Name;remove=$old;operation=$c.operation;password_options=($c.operation -eq 'password_options' -or ($c.operation -in @('move','transfer','reactivate') -and $c.check_password_options));change_password=[bool]$c.change_password;never_expires=[bool]$c.never_expires} | ConvertTo-Json -Depth 5 -Compress
         exit 0
     }
     if ($c.expected -ne $hash) { throw 'stale preview' }
@@ -93,7 +95,7 @@ try {
         $stage='group'
         Add-ADGroupMember -Identity $g.ObjectGUID -Members $u.ObjectGUID -Server $server @auth
         if ($c.enabled) { $stage='enable';Enable-ADAccount -Identity $u.ObjectGUID -Server $server @auth }
-    } elseif ($c.operation -in @('move','transfer')) {
+    } elseif ($c.operation -in @('move','transfer','reactivate')) {
         $stage='move'
         if (!$source.EndsWith(",$target",[StringComparison]::OrdinalIgnoreCase)) { Move-ADObject -Identity $u.ObjectGUID -TargetPath $target -Server $server @auth }
         $stage='add group'
@@ -121,11 +123,18 @@ try {
     $stage='verify'
     $final=Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties memberOf,pwdLastSet,PasswordNeverExpires
     if ($c.operation -ne 'password_options' -and (!$final.DistinguishedName.EndsWith(",$target",[StringComparison]::OrdinalIgnoreCase) -or $final.memberOf -notcontains $g.DistinguishedName)) { throw 'verify' }
-    if ($c.operation -eq 'password_options' -or ($c.operation -in @('move','transfer') -and $c.check_password_options)) {
+    if ($c.operation -eq 'password_options' -or ($c.operation -in @('move','transfer','reactivate') -and $c.check_password_options)) {
         if (!(InScope $final.DistinguishedName) -or [bool]$final.PasswordNeverExpires -ne [bool]$c.never_expires -or (([string]$final.pwdLastSet -eq '0') -ne [bool]$c.change_password)) { throw 'verify password options' }
     }
-    if ($c.operation -in @('move','transfer')) {
+    if ($c.operation -in @('move','transfer','reactivate')) {
         foreach ($dn in $old) { if ($final.memberOf -contains $dn) { throw 'verify old class membership' } }
+    }
+    if ($c.operation -eq 'reactivate') {
+        if ($final.Enabled) { throw 'unexpected enabled account' }
+        $stage='enable'
+        Enable-ADAccount -Identity $u.ObjectGUID -Server $server @auth
+        $stage='verify'
+        if (!(Get-ADUser -Identity $u.ObjectGUID -Server $server @auth).Enabled) { throw 'verify enabled' }
     }
     if ($c.operation -eq 'create' -and $final.Enabled -ne [bool]$c.enabled) { throw 'verify enabled' }
     @{status='success';stage=$stage} | ConvertTo-Json -Compress

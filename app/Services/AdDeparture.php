@@ -87,7 +87,7 @@ final class AdDeparture
             $existing=(clone $table)->where('student_id',$link->student_id)->first();
             if (!$student) continue;
             if ($student->active) {
-                if ($existing && $existing->status!=='unconfirmed') (clone $table)->where('id',$existing->id)->update(['status'=>in_array($existing->status,['disabled','archived','returned'],true)?'returned':'cancelled','updated_at'=>now()]);
+                if ($existing && $existing->status!=='unconfirmed') (clone $table)->where('id',$existing->id)->update(['status'=>in_array($existing->status,['archived','returned'],true)?'returned':($existing->status==='disabled'?'review':($existing->status==='reactivated'?'reactivated':'cancelled')),'updated_at'=>now()]);
                 continue;
             }
             $username=mb_strtolower(trim((string)$student->gebruikersnaam));
@@ -106,7 +106,8 @@ final class AdDeparture
                 if ($existing && in_array($existing->status,['disabled','archived','returned','unconfirmed','deleted'],true)) continue;
                 DB::table('ad_departure_tracking')->updateOrInsert(['school_id'=>1,'student_id'=>$student->id],['domain'=>strtolower($cfg['domain']),'object_guid'=>$guid,'username'=>$username,'first_seen'=>$day,'last_seen'=>$day,'observations'=>1,'status'=>'pending','created_at'=>now(),'updated_at'=>now()]);
             } elseif ($existing->last_seen!==$day) {
-                (clone $table)->where('id',$existing->id)->update(['last_seen'=>$day,'observations'=>$existing->observations+1,'updated_at'=>now()]);
+                $consecutive=\Illuminate\Support\Carbon::parse($existing->last_seen)->addDay()->format('Y-m-d')===$day;
+                (clone $table)->where('id',$existing->id)->update(['first_seen'=>$consecutive?$existing->first_seen:$day,'last_seen'=>$day,'observations'=>$consecutive?$existing->observations+1:1,'updated_at'=>now()]);
             }
             $eligible[]=$student->id;
         }

@@ -25,7 +25,7 @@ final class AdManualStudent
     public static function run(array $config,int $id,string $operation,bool $apply=false,?string $expected=null,?array $external=null): array
     {
         if (SchoolContext::id()!==1 || !SchoolContext::canRunSchool(1) || LocalSchoolDemo::enabled() || PHP_OS_FAMILY!=='Windows') throw new \RuntimeException('Niet vrijgegeven.');
-        if (!in_array($operation,['create','move','password_options','transfer'],true)) throw new \RuntimeException('Ongeldige actie.');
+        if (!in_array($operation,['create','move','password_options','transfer','reactivate'],true)) throw new \RuntimeException('Ongeldige actie.');
         if ($external!==null) {
             if ($operation!=='create' || $id!==0) throw new \RuntimeException('Ongeldige actie.');
             $class=DB::table('klassen')->where('schoolid',1)->where('id',(int)$external['class_id'])->value('klasnaam');
@@ -62,6 +62,14 @@ final class AdManualStudent
         if ($operation==='password_options' && (empty($config['check_password_options']) || $external!==null)) throw new \RuntimeException('Wachtwoordcontrole niet ingeschakeld.');
         $link=$external===null?DB::table('ad_student_links')->where('school_id',1)->where('student_id',$id)->first():null;
         if ($link && ($operation==='create' || strcasecmp($link->domain,$config['domain'])!==0)) throw new \RuntimeException('Bestaande AD-koppeling: handmatige controle nodig.');
+        if ($operation==='reactivate') {
+            if (!$link || $external!==null || !app()->environment('production') || ($config['auth_mode']??'')!=='service' || !$config['account_enabled']) throw new \RuntimeException('Heractivering niet vrijgegeven.');
+            $row=DB::table('ad_departure_tracking')->where('school_id',1)->where('student_id',$id)->where('domain',strtolower($config['domain']))->where('object_guid',$link->object_guid)->where('username',$username)->where('status','returned')->first();
+            if (!$row || DB::table('leerlingen')->where('gebruikersnaam',$username)->count()!==1 || DB::table('ad_student_links')->where('domain',$row->domain)->where('object_guid',$row->object_guid)->count()!==1) throw new \RuntimeException('Heractivering: identiteit niet bevestigd.');
+            $archive=DB::table('ad_batch_history')->where('school_id',1)->where('student_id',$id)->where('operation','archive')->where('status','success')->where('created_at','>=',$row->created_at)->exists();
+            if (!$archive) throw new \RuntimeException('Geen bevestigde LVS-archivering.');
+            $data['check_password_options']=false;
+        }
         $data['linked_guid']=$link?->object_guid;
         $data['ignored_guids']=$external===null?DB::table('ad_identity_exclusions')->where('school_id',1)->where('student_id',$id)->where('domain',strtolower($config['domain']))->orderBy('object_guid')->pluck('object_guid')->all():[];
         $data['reserved_guids']=DB::table('ad_student_links')->where('domain',strtolower($config['domain']))->where(function($q) use ($id){$q->where('school_id','<>',1)->orWhere('student_id','<>',$id);})->orderBy('object_guid')->pluck('object_guid')->all();
