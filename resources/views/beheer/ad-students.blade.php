@@ -322,7 +322,7 @@
     </section></div>
     <div id="ad-panel-batch" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-batch">
     <section class="library-form-card"><h2>Bulksynchronisatie</h2>
-    <p>Campusovergangen kunnen individueel via Handmatig beheer of automatisch via Geplande taken. Kies maximaal 100 geschikte leerlingen per uitvoering. Alleen ontbrekende accounts aanmaken en klas-OU of klasgroep corrigeren. Geen blokkeringen, verwijderingen of wachtwoordwijzigingen bij bestaande accounts.</p>
+    <p>Campusovergangen kunnen afzonderlijk in bulk, individueel of automatisch via Geplande taken. Kies maximaal 100 geschikte leerlingen per uitvoering. Alleen ontbrekende accounts aanmaken en klas-OU of klasgroep corrigeren. Geen blokkeringen, verwijderingen of wachtwoordresets bij bestaande accounts.</p>
     @if(!\Illuminate\Support\Facades\Schema::hasTable('ad_batch_history'))
     <p>Voer eerst de migratie voor AD-bulkhistoriek uit.</p>
     @elseif(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
@@ -331,13 +331,18 @@
         <div class="ad-batch-intro"><strong>Nieuwe synchronisatie voorbereiden</strong><p>Kies het maximum aantal leerlingen. Bij grotere aantallen kan de controle enkele minuten duren. Je bevestigt de wijzigingen pas daarna.</p></div>
         <div class="ad-batch-controls"><div class="library-field ad-batch-limit"><label for="ad-batch-limit">Aantal leerlingen</label><select id="ad-batch-limit" name="limit">@foreach([5,10,25,50,100] as $limit)<option value="{{ $limit }}" @selected((int)($batchLimit??session('ad_batch_limit',5))===$limit)>{{ $limit }} leerlingen</option>@endforeach</select></div><button type="submit" class="library-button library-button-primary">Leerlingen voorbereiden</button></div>
     </div></form>
+    <form method="post" action="{{ route('beheer.ad.batch') }}">@csrf
+        <input type="hidden" name="batch_type" value="transfer"><input type="hidden" name="limit" value="100">
+        <div class="ad-batch-toolbar" style="margin-top:12px"><div class="ad-batch-intro"><strong>Campusovergangen Tichelrij → Speelhof</strong><p>Bereid uitsluitend campusovergangen voor. Bestaande accounts en wachtwoorden blijven behouden.</p></div><div class="ad-batch-controls"><button type="submit" class="library-button ad-secondary">Campusovergangen voorbereiden</button></div></div>
+    </form>
     <div id="ad-live-progress" hidden role="status" aria-live="polite" class="ad-breakdown" style="margin:12px 0"><strong id="ad-progress-text">AD-controle starten…</strong><progress id="ad-progress-bar" style="display:block;width:100%;margin-top:8px"></progress><p>Laat dit venster open tot het resultaat verschijnt.</p></div>
     @if(isset($batch))
     @if(!$batchDone)
-    <h3>Voorgestelde acties — nog niets uitgevoerd</h3>
+    <h3>{{ ($batchType??'standard')==='transfer'?'Voorgestelde campusovergangen':'Voorgestelde acties' }} — nog niets uitgevoerd</h3>
     <div class="ad-breakdown" style="margin:16px 0"><h3>Alle aandachtspunten per categorie</h3><p>Ook leerlingen buiten de gekozen batch staan hieronder.</p>
     @foreach($batchCategories as $category=>$rows)
     <details class="ad-advanced" style="margin:8px 0"><summary>{{ $category }} ({{ count($rows) }})</summary>
+    @if($category==='Campusovergangen' && ($batchType??'standard')!=='transfer')<form method="post" action="{{ route('beheer.ad.batch') }}" style="margin:12px 0">@csrf<input type="hidden" name="batch_type" value="transfer"><input type="hidden" name="limit" value="100"><button type="submit" class="library-button ad-secondary">Campusovergangen voorbereiden</button></form>@endif
     <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Klas</th><th>Aandachtspunt</th></tr></thead><tbody>
     @foreach($rows as $row)<tr><td>{{ $row['name'] }}<br>{{ $row['username'] }}</td><td>{{ $row['class'] }}</td><td>{{ implode(' · ',$row['actions']) }}
     @foreach($row['candidates']??[] as $candidate)<div class="ad-breakdown"><strong>{{ $candidate['name'] }} · {{ $candidate['sam'] }}</strong><p>{{ $candidate['upn'] }}<br>AD-klas: <strong>{{ preg_match('/,OU=([^,]+),OU=[1-7]de,/i',$candidate['dn'],$adClass)?$adClass[1]:'Onbekend' }}</strong> · LVS-klas: <strong>{{ $row['class'] }}</strong></p><details class="ad-dn"><summary>Huidige OU</summary>{{ $candidate['dn'] }}</details>
@@ -352,14 +357,14 @@
     <p>{{ $eligibleCount }} mogelijke kandidaten · {{ $attempts }} gecontroleerd · {{ count($batch) }} van maximaal {{ $batchLimit }} voorbereid.</p>
     @if($batchDiagnostics)<details class="ad-advanced" open><summary>Afgewezen kandidaten ({{ count($batchDiagnostics) }})</summary><dl>@foreach($batchDiagnostics as $item)<div><dt>{{ $item['name'] }}</dt><dd style="overflow-wrap:anywhere">{{ $item['reason'] }}</dd></div>@endforeach</dl></details>@endif
     @if(count($batch)<$batchLimit && $nextOffset<$eligibleCount)<p class="ad-field-help">Niet alle kandidaten konden binnen het controlebudget worden voorbereid. Je kunt deze selectie uitvoeren of de volgende kandidaten controleren.</p>@endif
-    @if($nextOffset<$eligibleCount)<form method="post" action="{{ route('beheer.ad.batch') }}">@csrf<input type="hidden" name="offset" value="{{ $nextOffset }}"><input type="hidden" name="limit" value="{{ $batchLimit }}"><button class="library-button ad-secondary">Volgende kandidaten controleren</button></form>@endif
+    @if($nextOffset<$eligibleCount)<form method="post" action="{{ route('beheer.ad.batch') }}">@csrf<input type="hidden" name="batch_type" value="{{ $batchType??'standard' }}"><input type="hidden" name="offset" value="{{ $nextOffset }}"><input type="hidden" name="limit" value="{{ $batchLimit }}"><button class="library-button ad-secondary">Volgende kandidaten controleren</button></form>@endif
     @if(!$batch)<p>{{ $eligibleCount===0?'Geen kandidaten binnen de toegestane acties.':'Geen van de gecontroleerde kandidaten is goedgekeurd.' }}</p>
     @else
     <form method="post" action="{{ route('beheer.ad.batch') }}" onsubmit="return confirm('Echte AD-wijzigingen uitvoeren voor de geselecteerde leerlingen?')">@csrf
     <input type="hidden" name="confirm" value="1"><input type="hidden" name="token" value="{{ $batchToken }}">
     <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Uitvoeren</th><th>Leerling</th><th>Actie</th><th>Doel en klasgroep</th><th>Oude groepen</th></tr></thead><tbody>
-    @foreach($batch as $item)<tr><td><input type="checkbox" name="selected[]" value="{{ $item['id'] }}" checked aria-label="Leerling selecteren"></td><td>{{ $item['plan']['name'] }}<br>{{ $item['plan']['username'] }}</td><td>{{ ['create'=>'Aanmaken','move'=>'Klas corrigeren','password_options'=>'Wachtwoordopties corrigeren'][$item['operation']]??$item['operation'] }}</td><td>{{ $item['plan']['group'] ?: 'Geen klaswijziging' }}@if(!empty($item['plan']['password_options']))<p>Wijzigen bij aanmelding: {{ $item['plan']['change_password']?'Aan':'Uit' }} · Verloopt nooit: {{ $item['plan']['never_expires']?'Aan':'Uit' }}</p>@endif<details class="ad-dn"><summary>OU-pad</summary>{{ $item['plan']['target'] }}</details></td><td>{{ implode('; ',$item['plan']['remove'])?:'Geen' }}</td></tr>@endforeach
-    </tbody></table></div><p>Bevestiging vijf minuten geldig. Stopt bij de eerste fout.</p><div class="ad-actions"><button class="library-button library-button-primary">Geselecteerde acties uitvoeren</button></div></form>
+    @foreach($batch as $item)<tr><td><input type="checkbox" name="selected[]" value="{{ $item['id'] }}" checked aria-label="Leerling selecteren"></td><td>{{ $item['plan']['name'] }}<br>{{ $item['plan']['username'] }}</td><td>{{ ['create'=>'Aanmaken','move'=>'Klas corrigeren','password_options'=>'Wachtwoordopties corrigeren','transfer'=>'Campusovergang'][$item['operation']]??$item['operation'] }}</td><td>{{ $item['plan']['group'] ?: 'Geen klaswijziging' }}@if(!empty($item['plan']['password_options']))<p>Wijzigen bij aanmelding: {{ $item['plan']['change_password']?'Aan':'Uit' }} · Verloopt nooit: {{ $item['plan']['never_expires']?'Aan':'Uit' }}</p>@endif<details class="ad-dn"><summary>OU-pad</summary>@if($item['operation']==='transfer')<p>Van: {{ $item['plan']['source'] }}</p>@endif Naar: {{ $item['plan']['target'] }}</details></td><td>{{ implode('; ',$item['plan']['remove'])?:'Geen' }}</td></tr>@endforeach
+    </tbody></table></div><p>Bevestiging vijf minuten geldig. Stopt bij de eerste fout.</p><div class="ad-actions"><button class="library-button library-button-primary">{{ ($batchType??'standard')==='transfer'?'Geselecteerde campusovergangen uitvoeren':'Geselecteerde acties uitvoeren' }}</button></div></form>
     @endif
     @else
     <h3>Uitvoeringsresultaat</h3>
@@ -367,7 +372,7 @@
     <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Actie</th><th>Resultaat</th><th>Fase en diagnose</th></tr></thead><tbody>
     @foreach($batch as $item)
     @php($status=$item['result']['status'])
-    <tr><td>{{ $item['plan']['name'] }}</td><td>{{ ['create'=>'Aanmaken','move'=>'Klas corrigeren','password_options'=>'Wachtwoordopties corrigeren'][$item['operation']]??$item['operation'] }}</td>
+    <tr><td>{{ $item['plan']['name'] }}</td><td>{{ ['create'=>'Aanmaken','move'=>'Klas corrigeren','password_options'=>'Wachtwoordopties corrigeren','transfer'=>'Campusovergang'][$item['operation']]??$item['operation'] }}</td>
     <td><span class="ad-result-status ad-result-{{ $status }}">{{ ['success'=>'Geslaagd','failed'=>'Mislukt','unconfirmed'=>'Niet bevestigd','skipped'=>'Niet uitgevoerd'][$status]??$status }}</span></td>
     <td>{{ ['verify'=>'Gecontroleerd in AD','move'=>'Account verplaatsen','create'=>'Account aanmaken','password'=>'Wachtwoord instellen','account options'=>'Accountopties instellen','group'=>'Klasgroep toevoegen','add group'=>'Klasgroep toevoegen','remove old group'=>'Oude klasgroep verwijderen','preflight'=>'Voorcontrole','process'=>'PowerShell-uitvoering','exception'=>'Technische fout'][$item['result']['stage']??'']??($item['result']['stage']??'—') }}
     @if(in_array($status,['failed','unconfirmed'],true))
