@@ -424,18 +424,61 @@
     </section></div>
     <div id="ad-panel-history" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-history">
     @if(\Illuminate\Support\Facades\Schema::hasTable('ad_departure_tracking'))
-    <section class="library-form-card"><h2>Uitgeschreven en terugkerende leerlingen</h2><div class="ad-breakdown" style="margin:12px 0"><p>Zoek inactieve leerlingen met een unieke overeenkomst in gebruikersnaam, UPN en voor- en achternaam. Alleen de LVS-koppeling en opvolging worden opgeslagen. Onbekende accounts worden overgeslagen.</p>@if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')<form method="post" action="{{ route('beheer.ad.departureRegister') }}">@csrf<button class="library-button ad-secondary">Inactieve leerlingen controleren en registreren</button></form>@endif</div><p>Opvolging van expliciet gekoppelde accounts na betrouwbare Smartschool-synchronisaties. Terugkerende leerlingen worden niet automatisch gedeblokkeerd.</p>
-    <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Eerste vaststelling</th><th>Laatste vaststelling</th><th>Controles</th><th>Status</th><th>Actie</th></tr></thead><tbody>
-    @forelse(\Illuminate\Support\Facades\DB::table('ad_departure_tracking as d')->leftJoin('leerlingen as l',function($join){$join->on('d.student_id','=','l.id')->where('l.schoolid',1);})->where('d.school_id',1)->orderByDesc('d.updated_at')->limit(500)->get(['d.*','l.voornaam','l.naam']) as $entry)
-    <tr><td>{{ trim($entry->voornaam.' '.$entry->naam) ?: $entry->username }}</td><td>{{ $entry->first_seen }}</td><td>{{ $entry->last_seen }}</td><td>{{ $entry->observations }}</td><td>{{ ['pending'=>'In wachttijd','disabled'=>'Uitgeschakeld in AD (handmatig controleren)','archived'=>'Gearchiveerd in AD','deleted'=>'Definitief verwijderd uit AD','returned'=>'Teruggekeerd: handmatig heractiveren','cancelled'=>'Niet langer uitgeschreven','review'=>'Identiteit controleren','unconfirmed'=>'Blokkering niet bevestigd: AD controleren'][$entry->status]??$entry->status }}</td><td>
+    <section class="library-form-card ad-departures">
+    @php($departures=\Illuminate\Support\Facades\DB::table('ad_departure_tracking as d')->leftJoin('leerlingen as l',function($join){$join->on('d.student_id','=','l.id')->where('l.schoolid',1);})->where('d.school_id',1)->orderBy('l.naam')->orderBy('l.voornaam')->orderBy('d.username')->limit(500)->get(['d.*','l.voornaam','l.naam']))
+    @php($departureLabels=['pending'=>'In wachttijd','disabled'=>'Uitgeschakeld','archived'=>'Gearchiveerd','deleted'=>'Verwijderd','returned'=>'Teruggekeerd','cancelled'=>'Niet langer uitgeschreven','review'=>'Te controleren','unconfirmed'=>'Niet bevestigd'])
+    <style>
+    .ad-departures .ad-header{align-items:center}
+    .ad-departures .ad-metrics{margin:18px 0}
+    .ad-departure-tools{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;margin:16px 0}
+    .ad-departure-tools .library-field{flex:1;min-width:170px;margin:0}
+    .ad-departure-tools .ad-departure-count{font-size:.85rem;color:#596b7d;padding:8px 0}
+    .ad-departure-table td{vertical-align:middle}
+    .ad-departure-table tr[hidden]{display:none!important}
+    .ad-departure-table td:first-child strong{display:block}
+    .ad-departure-sub{display:block;color:#596b7d;font-size:.8rem;margin-top:3px}
+    .ad-departure-table td:last-child,.ad-departure-table th:last-child{text-align:right}
+    .ad-departure-table .library-button{white-space:normal;line-height:1.3;font-size:.82rem;padding:8px 12px;min-height:34px}
+    .ad-departure-table .ad-delete{border:1px solid #dcb4bc;background:#fff;color:#9e2538}
+    .ad-departure-table .ad-delete:hover{background:#fdecef}
+    .ad-result-pending,.ad-result-review{background:#fff3dc;color:#80520e}
+    </style>
+    <div class="ad-header"><div><h2>Uitgeschreven en terugkerende leerlingen</h2><p>Beheer de uitstroom en opvolging van gekoppelde AD-accounts.</p></div>
+    @if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
+    <form method="post" action="{{ route('beheer.ad.departureRegister') }}">@csrf<button class="library-button ad-secondary">Inactieve leerlingen controleren en registreren</button></form>
+    @endif</div>
+    <p class="ad-field-help">Registreren wijzigt niets in AD. Archiveren blokkeert het account en verplaatst het naar de OU Uitgeschreven leerlingen. Verwijderen is definitief. Terugkerende leerlingen worden niet automatisch gedeblokkeerd.</p>
+    <div class="ad-metrics">
+    <div class="ad-metric"><span>Te archiveren</span><strong>{{ $departures->whereIn('status',['pending','disabled'])->count() }}</strong></div>
+    <div class="ad-metric ad-metric-good"><span>Gearchiveerd</span><strong>{{ $departures->where('status','archived')->count() }}</strong></div>
+    <div class="ad-metric ad-metric-attention"><span>Opvolging vereist</span><strong>{{ $departures->whereIn('status',['returned','review','unconfirmed'])->count() }}</strong></div>
+    <div class="ad-metric"><span>Verwijderd</span><strong>{{ $departures->where('status','deleted')->count() }}</strong></div>
+    </div>
+    <div class="ad-departure-tools">
+        <div class="library-field"><label for="ad-departure-search">Leerling zoeken</label><input id="ad-departure-search" type="search" placeholder="Naam of gebruikersnaam"></div>
+        <div class="library-field"><label for="ad-departure-status">Status</label><select id="ad-departure-status"><option value="">Alle statussen</option>@foreach($departureLabels as $key=>$label)<option value="{{ $key }}">{{ $label }}</option>@endforeach</select></div>
+        <strong class="ad-departure-count" id="ad-departure-count">{{ $departures->count() }} resultaten</strong>
+    </div>
+    <div class="library-table-wrap"><table class="library-table ad-departure-table"><thead><tr><th>Leerling</th><th>Status</th><th>Vastgesteld</th><th>Controles</th><th>Actie</th></tr></thead><tbody>
+    @forelse($departures as $entry)
+    <tr data-ad-departure-row data-status="{{ $entry->status }}"><td><strong>{{ trim($entry->voornaam.' '.$entry->naam) ?: $entry->username }}</strong><span class="ad-departure-sub">{{ $entry->username }}</span></td>
+    <td><span class="ad-result-status ad-result-{{ ['archived'=>'success','returned'=>'review','deleted'=>'skipped','disabled'=>'pending'][$entry->status]??$entry->status }}">{{ $departureLabels[$entry->status]??$entry->status }}</span></td>
+    <td>{{ \Illuminate\Support\Carbon::parse($entry->first_seen)->format('d/m/Y') }}<span class="ad-departure-sub">Laatste: {{ \Illuminate\Support\Carbon::parse($entry->last_seen)->format('d/m/Y') }}</span></td>
+    <td>{{ $entry->observations }}</td><td>
     @if(in_array($entry->status,['pending','disabled','archived'],true) && app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
     <form method="post" action="{{ route('beheer.ad.departure') }}">@csrf
     <input type="hidden" name="id" value="{{ $entry->id }}"><input type="hidden" name="operation" value="{{ $entry->status==='archived'?'delete':'archive' }}">
-    <button type="submit" class="library-button ad-secondary">{{ $entry->status==='archived'?'AD-account definitief verwijderen':'Nu archiveren' }}</button></form>
-    @endif
+    <button type="submit" class="library-button ad-secondary {{ $entry->status==='archived'?'ad-delete':'' }}">{{ $entry->status==='archived'?'Definitief verwijderen':'Archiveren' }}</button></form>
+    @else<span class="ad-departure-sub">—</span>@endif
     </td></tr>
-    @empty<tr><td colspan="6">Nog geen vaststellingen.</td></tr>@endforelse
-    </tbody></table></div></section>
+    @empty<tr><td colspan="5">Nog geen vaststellingen. Controleer en registreer eerst de inactieve leerlingen.</td></tr>@endforelse
+    </tbody></table></div>
+    <p id="ad-departure-empty" hidden>Geen resultaten voor deze selectie.</p>
+    <p class="ad-field-help">Overzicht van maximaal 500 geregistreerde leerlingen.</p>
+    <script>
+    (()=>{const search=document.getElementById('ad-departure-search'),status=document.getElementById('ad-departure-status'),rows=[...document.querySelectorAll('[data-ad-departure-row]')];if(!search||!status)return;const filter=()=>{const q=search.value.trim().toLocaleLowerCase();let count=0;rows.forEach(row=>{const show=(!status.value||row.dataset.status===status.value)&&row.textContent.toLocaleLowerCase().includes(q);row.hidden=!show;if(show)count++;});document.getElementById('ad-departure-count').textContent=count+' resultaten';document.getElementById('ad-departure-empty').hidden=count!==0||rows.length===0;};search.addEventListener('input',filter);status.addEventListener('change',filter);})();
+    </script>
+    </section>
     @endif
     <section class="library-form-card"><h2>Synchronisatiehistoriek</h2><p>De laatste 500 geregistreerde bulkacties, inclusief nachtelijke synchronisaties. Individuele handmatige acties staan voorlopig in het Laravel-log.</p>
     @if(\Illuminate\Support\Facades\Schema::hasTable('ad_batch_history'))
