@@ -284,7 +284,7 @@
         <div class="ad-breakdown"><h3>Voorgestelde wijziging (nog niets uitgevoerd)</h3><dl>
         @foreach(['name'=>'Leerling','username'=>'Gebruikersnaam','upn'=>'UPN','source'=>'Huidige locatie','target'=>'Doel-OU','group'=>'Klasgroep'] as $key=>$label)<div><dt>{{ $label }}</dt><dd style="overflow-wrap:anywhere">{{ $manual[$key]?:'—' }}</dd></div>@endforeach
         <div><dt>Oude rechtstreekse klasgroepen verwijderen</dt><dd>{{ implode('; ',$manual['remove'])?:'Geen' }}</dd></div></dl>
-        <p>Bevestigen voert een echte wijziging uit. Persoonlijke groepen blijven behouden. Bij een campusovergang blijven oude Tichelrij-groepen voorlopig behouden voor afzonderlijke controle. Bevestiging is vijf minuten geldig.</p>
+        <p>Bevestigen voert een echte wijziging uit. Persoonlijke groepen blijven behouden. Bij een campusovergang wordt de klasgroep die exact overeenkomt met de oorspronkelijke klas-OU verwijderd. Andere groepen blijven behouden. Bevestiging is vijf minuten geldig.</p>
         <form method="post" action="{{ route('beheer.ad.manual') }}" onsubmit="return confirm('Echte wijziging in Active Directory uitvoeren voor deze leerling?')">@csrf
         <input type="hidden" name="student_id" value="{{ $data['student_id'] }}"><input type="hidden" name="operation" value="{{ $data['operation'] }}">@if((int)$data['student_id']===0)@foreach(['first','last','username','class_id'] as $field)<input type="hidden" name="{{ $field }}" value="{{ $data[$field] }}">@endforeach @endif<input type="hidden" name="token" value="{{ $manual['token'] }}"><input type="hidden" name="confirm" value="1">
         <div class="ad-actions"><button class="library-button library-button-primary">Bevestigen en uitvoeren</button></div></form></div>

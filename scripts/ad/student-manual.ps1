@@ -58,7 +58,11 @@ try {
         if ($c.operation -in @('move','transfer')) { foreach ($dn in @($u.memberOf)) {
             if (!$dn -or $dn -eq $g.DistinguishedName -or !$dn.EndsWith(",$groupRoot",[StringComparison]::OrdinalIgnoreCase)) { continue }
             $existing=Get-ADGroup -Identity $dn -Server $server @auth
-            if ($existing.GroupCategory -eq 'Security' -and ($c.known_groups -contains $existing.Name)) { $old+= $existing.DistinguishedName }
+            # Only known class groups, or a confirmed former first/second-year class group.
+            # For a transfer the source class OU provides the exact group name.
+            $formerClass=$null
+            if ($c.operation -eq 'transfer' -and $source -match ',OU=([^,]+),OU=[12]de,') { $formerClass=$Matches[1] }
+            if ($existing.GroupCategory -eq 'Security' -and (($c.known_groups -contains $existing.Name) -or ($formerClass -and $existing.Name -eq $formerClass))) { $old+= $existing.DistinguishedName }
         }
         }
     } else { throw 'operation' }
@@ -118,6 +122,9 @@ try {
     if ($c.operation -ne 'password_options' -and (!$final.DistinguishedName.EndsWith(",$target",[StringComparison]::OrdinalIgnoreCase) -or $final.memberOf -notcontains $g.DistinguishedName)) { throw 'verify' }
     if ($c.operation -eq 'password_options' -or ($c.operation -eq 'move' -and $c.check_password_options)) {
         if (!(InScope $final.DistinguishedName) -or [bool]$final.PasswordNeverExpires -ne [bool]$c.never_expires -or (([string]$final.pwdLastSet -eq '0') -ne [bool]$c.change_password)) { throw 'verify password options' }
+    }
+    if ($c.operation -in @('move','transfer')) {
+        foreach ($dn in $old) { if ($final.memberOf -contains $dn) { throw 'verify old class membership' } }
     }
     if ($c.operation -eq 'create' -and $final.Enabled -ne [bool]$c.enabled) { throw 'verify enabled' }
     @{status='success';stage=$stage} | ConvertTo-Json -Compress
