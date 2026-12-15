@@ -33,9 +33,16 @@
                 <div class="platform-field"><label for="city">Gemeente</label><input id="city" name="city" maxlength="120" required value="{{ old('city',$brand['city']) }}"></div>
             </div>
             <div class="platform-subsection">
-                <h3>Vaste schoolidentificatie</h3>
-                <dl class="platform-readonly-grid"><div><dt>Administratieve schoolnaam</dt><dd>{{ $record->schoolnaam }}</dd></div><div><dt>Instellingsnummer</dt><dd>{{ $record->instellingsnummer }}</dd></div><div><dt>Schoolcode</dt><dd>{{ $released->slug }}</dd></div></dl>
-                <p class="platform-muted">De bestaande administratieve identiteit en unieke schoollink blijven behouden.</p>
+                <h3>Registratiegegevens (referentie voor een nieuwe school)</h3>
+                <dl class="platform-readonly-grid">
+                    <div><dt>Schoolnaam</dt><dd>{{ $brand['school_name'] }}</dd></div>
+                    <div><dt>Instellingsnummer</dt><dd>{{ $record->instellingsnummer }}</dd></div>
+                    <div><dt>Campus</dt><dd>{{ $brand['campus'] ?: 'Niet ingesteld' }}</dd></div>
+                    <div><dt>Gemeente</dt><dd>{{ $brand['city'] }}</dd></div>
+                    <div><dt>Unieke schoolcode</dt><dd><code>{{ $released->slug }}</code></dd></div>
+                    <div><dt>Smartschool-host</dt><dd><code>{{ $released->host }}</code></dd></div>
+                </dl>
+                <p class="platform-muted">Dit zijn dezelfde velden als bij Nieuwe school. Gebruik ze als referentie; het instellingsnummer en de schoolcode van een andere campus moeten afzonderlijk gecontroleerd worden. De bestaande administratieve identiteit en unieke schoollink blijven behouden.</p>
                 @if($link)<div class="platform-link-box"><code>{{ $link }}</code><a class="library-button library-button-secondary" href="{{ $link }}">Aanmeldpagina bekijken</a></div>@endif
             </div>
             <div class="platform-actions"><span class="platform-muted">Wijzigt alleen de zichtbare schoolgegevens.</span><button class="library-button library-button-primary" type="submit">Schoolinstellingen bewaren</button></div>
