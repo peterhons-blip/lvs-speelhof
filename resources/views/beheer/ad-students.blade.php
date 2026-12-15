@@ -479,7 +479,7 @@
     @endif</div>
     @if(session()->has('ad_unknown_inventory'))
     @php($unknownRows=collect(session('ad_unknown_inventory',[])))
-    <p class="ad-field-help">Laatste aanmelding is gebaseerd op lastLogonTimestamp en kan achterlopen. Geen datum betekent niet noodzakelijk dat nooit werd aangemeld. Mogelijke naamovereenkomsten blokkeren archivering.</p>
+    <p class="ad-field-help">Laatste aanmelding is gebaseerd op lastLogonTimestamp en kan achterlopen. Geen datum betekent niet noodzakelijk dat nooit werd aangemeld. Een unieke inactieve naamovereenkomst binnen Speelhof kan handmatig worden gearchiveerd. Actieve leerlingen, andere campussen en conflicterende koppelingen blijven geblokkeerd.</p>
     <div class="ad-departure-tools"><div class="library-field"><label for="ad-unknown-filter">Status</label><select id="ad-unknown-filter"><option value="new">Nog te beoordelen</option><option value="all">Alle accounts</option><option value="keep">Behouden</option><option value="ignore">Genegeerd</option><option value="archived">Gearchiveerd</option><option value="unconfirmed">Niet bevestigd</option></select></div><div class="library-field"><label for="ad-unknown-search">Zoeken</label><input id="ad-unknown-search" type="search" placeholder="Naam of gebruikersnaam"></div></div>
     @if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
     <form id="ad-unknown-form" method="post" action="{{ route('beheer.ad.unknownAccounts') }}">@csrf

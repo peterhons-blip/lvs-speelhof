@@ -34,7 +34,10 @@ final class AdUnknownAccounts
             $reasons=[];
             if (!preg_match('/^[a-z0-9._-]{1,20}$/D',$sam) || $upn!==$sam.'@'.mb_strtolower($cfg['upn_suffix'])) $reasons[]='Gebruikersnaam of UPN wijkt af';
             if ($users->filter(fn($a)=>strcasecmp($a['sam'],$sam)===0 || strcasecmp((string)$a['upn'],$upn)===0)->count()!==1) $reasons[]='Dubbele AD-identiteit';
-            if ($candidates->isNotEmpty()) $reasons[]='Mogelijke LVS-identiteit op naam';
+            $uniqueInactive=$candidates->count()===1 && (int)$candidates->first()->schoolid===1 && (int)$candidates->first()->active===0;
+            if ($candidates->contains(fn($a)=>(int)$a->active!==0)) $reasons[]='Mogelijke overeenkomst met actieve LVS-leerling';
+            elseif ($candidates->isNotEmpty() && !$uniqueInactive) $reasons[]='Meerdere naamovereenkomsten of andere campus';
+            if ($uniqueInactive && DB::table('ad_student_links')->where('school_id',1)->where('student_id',$candidates->first()->id)->exists()) $reasons[]='Inactieve leerling heeft al een AD-koppeling';
             if ($decision && $decision->username!==$sam) $reasons[]='Gebruikersnaam gewijzigd sinds beslissing';
             if ($decision && $decision->status==='unconfirmed') $reasons[]='Eerdere actie niet bevestigd';
             if ($decision && $decision->status==='archived' && (!$archived || $u['enabled'])) $reasons[]='Archiefstatus gewijzigd';
