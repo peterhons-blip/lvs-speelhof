@@ -349,7 +349,7 @@ final class AdStudentController extends Controller
         abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
         abort_unless(Schema::hasTable('ad_departure_tracking') && Schema::hasTable('ad_student_links') && Schema::hasTable('ad_identity_exclusions'),503);
         $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',1800);
-        if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.']);
+        if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.'])->with('ad_tab','departures');
         try {
             [$cfg]=$this->settings();
             $directory=AdStudentPreview::readDirectory($cfg,false);
@@ -358,9 +358,9 @@ final class AdStudentController extends Controller
                 \App\Services\AdDeparture::observe($cfg,$directory,now('Europe/Brussels')->format('Y-m-d'));
                 return $count;
             });
-            return redirect()->route('beheer.ad.index')->with('success',"$count nieuwe gecontroleerde koppelingen. Geen AD-wijzigingen uitgevoerd.")->with('ad_tab','history');
+            return redirect()->route('beheer.ad.index')->with('success',"$count nieuwe gecontroleerde koppelingen. Geen AD-wijzigingen uitgevoerd.")->with('ad_tab','departures');
         } catch (\Throwable $e) {
-            return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Registratie mislukt. Controleer AD-verbinding en instellingen.'])->with('ad_tab','history');
+            return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Registratie mislukt. Controleer AD-verbinding en instellingen.'])->with('ad_tab','departures');
         } finally {$lock->release();}
     }
 
@@ -373,7 +373,7 @@ final class AdStudentController extends Controller
         $ids=array_map('intval',$data['ids']??[$data['id']]);
         $operation=$data['operation'];
         $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',3600);
-        if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.'])->with('ad_tab','history');
+        if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.'])->with('ad_tab','departures');
         $done=0;
         try {
             @set_time_limit(900);
@@ -398,9 +398,9 @@ final class AdStudentController extends Controller
                 DB::table('ad_departure_tracking')->where('id',$row->id)->update(['status'=>$operation==='delete'?'deleted':'archived','updated_at'=>now()]);
                 $done++;
             }
-            return redirect()->route('beheer.ad.index')->with('success',"$done AD-acties uitgevoerd en gecontroleerd.")->with('ad_tab','history');
+            return redirect()->route('beheer.ad.index')->with('success',"$done AD-acties uitgevoerd en gecontroleerd.")->with('ad_tab','departures');
         } catch (\Throwable $e) {
-            return redirect()->route('beheer.ad.index')->withErrors(['ad'=>"$done van ".count($ids)." acties geslaagd. Verwerking gestopt; controleer selectie, identiteit, AD en historiek."])->with('ad_tab','history');
+            return redirect()->route('beheer.ad.index')->withErrors(['ad'=>"$done van ".count($ids)." acties geslaagd. Verwerking gestopt; controleer selectie, identiteit, AD en historiek."])->with('ad_tab','departures');
         } finally {$lock->release();}
     }
 

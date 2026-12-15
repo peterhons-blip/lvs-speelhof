@@ -35,10 +35,14 @@
     </section>
     @if(!$ready)<section class="library-form-card">Voer eerst de AD-instellingenmigratie uit.</section>@else
     <style>
-    .ad-tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid #d5dfe8;margin:18px 0;padding:0}
-    .ad-tabs button{font:inherit;font-size:.92rem;font-weight:600;padding:12px 16px;border:0;border-bottom:3px solid transparent;background:transparent;color:inherit;cursor:pointer}
-    .ad-tabs button[aria-selected="true"]{color:#c50046;border-bottom-color:#c50046;background:transparent}
+    .ad-tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;border:1px solid #dbe3eb;border-radius:12px;background:#f7f9fb;margin:20px 0;padding:8px}
+    .ad-tabs button{font:inherit;font-size:.86rem;font-weight:650;display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:10px 12px;border:1px solid transparent;border-radius:8px;background:transparent;color:#53657a;cursor:pointer;line-height:1.35;text-align:left;transition:background .15s,border-color .15s}
+    .ad-tabs button svg{width:18px;height:18px;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+    .ad-tabs button:hover{background:#fff;border-color:#dbe3eb;color:#34465b}
+    .ad-tabs button[aria-selected="true"]{color:#a00039;border-color:#e4b7c8;background:#fff0f5;box-shadow:0 1px 2px #a0003910}
     .ad-tabs button:focus-visible,.ad-year:focus-within{outline:2px solid #c50046;outline-offset:3px}
+    @media(max-width:1100px){.ad-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}}
+    @media(max-width:580px){.ad-tabs{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.ad-tabs button{justify-content:flex-start;font-size:.82rem}}
     .ad-panel[hidden],#ad-results[hidden],[data-ad-result][hidden]{display:none!important}
     .ad-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
     .ad-header h2{margin:0 0 6px}
@@ -111,8 +115,21 @@
     @media(max-width:580px){.ad-split,.ad-form-grid{grid-template-columns:1fr}.ad-tabs button{padding:9px 10px}.ad-actions{justify-content:flex-start}.ad-metric{padding:12px}}
     </style>
     <nav class="ad-tabs" role="tablist" aria-label="Active Directory beheer">
-    @foreach(['overview'=>'Overzicht','connection'=>'Verbinding','accounts'=>'Accountinstellingen','classes'=>'Klaskoppelingen','manual'=>'Handmatig beheer','batch'=>'Bulksynchronisatie','identities'=>'Accountkoppelingen','history'=>'Historiek'] as $tab=>$label)
-    <button type="button" id="ad-tab-{{ $tab }}" role="tab" aria-controls="ad-panel-{{ $tab }}" aria-selected="{{ $tab==='overview'?'true':'false' }}" data-ad-tab="{{ $tab }}">{{ $label }}</button>
+    @foreach(['overview'=>'Overzicht','manual'=>'Handmatig beheer','batch'=>'Bulksynchronisatie','departures'=>'Uitstroom','history'=>'Historiek','connection'=>'Verbinding','accounts'=>'Accountinstellingen','classes'=>'Klaskoppelingen','identities'=>'Accountkoppelingen'] as $tab=>$label)
+    <button type="button" id="ad-tab-{{ $tab }}" role="tab" aria-controls="ad-panel-{{ $tab }}" aria-selected="{{ $tab==='overview'?'true':'false' }}" data-ad-tab="{{ $tab }}">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+    @switch($tab)
+    @case('overview')<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>@break
+    @case('manual')<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a7 7 0 0 1 11-5M16 17h6m-3-3v6"/>@break
+    @case('batch')<path d="M20 7a9 9 0 0 0-15-2L2 8m0-5v5h5m-3 9a9 9 0 0 0 15 2l3-3m0 5v-5h-5"/>@break
+    @case('departures')<circle cx="9" cy="7" r="4"/><path d="M2 21v-2a7 7 0 0 1 11-5m3 3h6"/>@break
+    @case('history')<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>@break
+    @case('connection')<rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01"/>@break
+    @case('accounts')<path d="M12 3l8 3v6c0 5-5 8-8 9-3-1-8-4-8-9V6l8-3z"/><path d="m9 12 2 2 4-4"/>@break
+    @case('classes')<path d="M3 7h7l2 2h9v12H3zM3 7V4h7l2 3"/>@break
+    @case('identities')<path d="M10 13a4 4 0 0 0 6 0l4-4a4 4 0 0 0-6-6l-2 2m2 6a4 4 0 0 0-6 0l-4 4a4 4 0 0 0 6 6l2-2"/>@break
+    @endswitch
+    </svg><span>{{ $label }}</span></button>
     @endforeach
     </nav>
     <div id="ad-panel-overview" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-overview">
@@ -422,7 +439,7 @@
     </tbody></table></div>
     @endforeach @endif
     </section></div>
-    <div id="ad-panel-history" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-history">
+    <div id="ad-panel-departures" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-departures" hidden>
     @if(\Illuminate\Support\Facades\Schema::hasTable('ad_departure_tracking'))
     <section class="library-form-card ad-departures">
     @php($departures=\Illuminate\Support\Facades\DB::table('ad_departure_tracking as d')->leftJoin('leerlingen as l',function($join){$join->on('d.student_id','=','l.id')->where('l.schoolid',1);})->where('d.school_id',1)->orderBy('l.naam')->orderBy('l.voornaam')->orderBy('d.username')->limit(500)->get(['d.*','l.voornaam','l.naam']))
@@ -496,7 +513,11 @@
     search.addEventListener('input',filter);status.addEventListener('change',filter);refresh();})();
     </script>
     </section>
+    @else
+    <section class="library-form-card"><h2>Uitstroom</h2><p>Voer eerst de migratie voor AD-uitstroom uit.</p></section>
     @endif
+    </div>
+    <div id="ad-panel-history" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-history" hidden>
     <section class="library-form-card"><h2>Synchronisatiehistoriek</h2><p>De laatste 500 geregistreerde bulkacties, inclusief nachtelijke synchronisaties. Individuele handmatige acties staan voorlopig in het Laravel-log.</p>
     @if(\Illuminate\Support\Facades\Schema::hasTable('ad_batch_history'))
     @php($entries=\Illuminate\Support\Facades\DB::table('ad_batch_history as h')->leftJoin('leerlingen as l',function($join){$join->on('h.student_id','=','l.id')->where('l.schoolid',1);})->where('h.school_id',1)->orderByDesc('h.id')->limit(500)->get(['h.*','l.voornaam','l.naam','l.gebruikersnaam']))
