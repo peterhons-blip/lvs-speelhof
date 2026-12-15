@@ -85,12 +85,12 @@ final class AdNightlyPreview extends Command {
                     if ($departure->first_seen>$cutoff || $departure->observations<2 || $disabled>=5 || $created+$moved+$transferred+$passwords+$structures+$disabled >= $limit || microtime(true)>=$deadline) continue;
                     $fresh=NightlyReport::settings($school);
                     if (!$fresh['ad_enabled'] || !$fresh['ad_apply'] || !$fresh['ad_departure_disable'] || (int)$fresh['ad_departure_days']!==$days || (int)$fresh['ad_limit']!==$limit) throw new \RuntimeException('departure settings changed');
-                    $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>1,'actor_id'=>0,'student_id'=>$departure->student_id,'operation'=>'disable','status'=>'started','created_at'=>now(),'updated_at'=>now()]);
+                    $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>1,'actor_id'=>0,'student_id'=>$departure->student_id,'operation'=>'archive','status'=>'started','created_at'=>now(),'updated_at'=>now()]);
                     DB::table('ad_departure_tracking')->where('id',$departure->id)->update(['status'=>'unconfirmed','updated_at'=>now()]);
                     try {$result=AdDeparture::disable($cfg,$departure);} catch (\Throwable $e) {$result=['status'=>'unconfirmed','stage'=>'exception'];}
                     DB::table('ad_batch_history')->where('id',$audit)->update(['status'=>$result['status'],'stage'=>substr((string)($result['stage']??''),0,100),'updated_at'=>now()]);
                     if ($result['status']!=='success') {$failed++;break;}
-                    DB::table('ad_departure_tracking')->where('id',$departure->id)->update(['status'=>'disabled','updated_at'=>now()]);
+                    DB::table('ad_departure_tracking')->where('id',$departure->id)->update(['status'=>'archived','updated_at'=>now()]);
                     $disabled++;
                 }
             }

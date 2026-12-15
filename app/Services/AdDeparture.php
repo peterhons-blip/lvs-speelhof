@@ -19,7 +19,7 @@ final class AdDeparture
             $existing=(clone $table)->where('student_id',$link->student_id)->first();
             if (!$student) continue;
             if ($student->active) {
-                if ($existing) (clone $table)->where('id',$existing->id)->update(['status'=>$existing->status==='disabled' || $existing->status==='returned'?'returned':'cancelled','updated_at'=>now()]);
+                if ($existing && $existing->status!=='unconfirmed') (clone $table)->where('id',$existing->id)->update(['status'=>in_array($existing->status,['disabled','archived','returned'],true)?'returned':'cancelled','updated_at'=>now()]);
                 continue;
             }
             $username=mb_strtolower(trim((string)$student->gebruikersnaam));
@@ -31,7 +31,7 @@ final class AdDeparture
             }
             if (!$u['enabled']) continue; // Never claim ownership of a previously disabled account.
             if (!$existing || $existing->status!=='pending' || $existing->object_guid!==$guid || $existing->username!==$username || $existing->domain!==strtolower($cfg['domain'])) {
-                if ($existing && in_array($existing->status,['disabled','returned','unconfirmed'],true)) continue;
+                if ($existing && in_array($existing->status,['disabled','archived','returned','unconfirmed','deleted'],true)) continue;
                 DB::table('ad_departure_tracking')->updateOrInsert(['school_id'=>1,'student_id'=>$student->id],['domain'=>strtolower($cfg['domain']),'object_guid'=>$guid,'username'=>$username,'first_seen'=>$day,'last_seen'=>$day,'observations'=>1,'status'=>'pending','created_at'=>now(),'updated_at'=>now()]);
             } elseif ($existing->last_seen!==$day) {
                 (clone $table)->where('id',$existing->id)->update(['last_seen'=>$day,'observations'=>$existing->observations+1,'updated_at'=>now()]);
@@ -49,7 +49,8 @@ final class AdDeparture
         $student=DB::table('leerlingen')->where('schoolid',1)->where('id',$row->student_id)->first();
         if (!$student || $student->active || strcasecmp(trim($student->gebruikersnaam),$row->username)!==0 || DB::table('leerlingen')->where('gebruikersnaam',$row->username)->count()!==1) throw new \RuntimeException('departure identity');
         if (DB::table('ad_student_links')->where('school_id',1)->where('student_id',$row->student_id)->where('domain',$row->domain)->where('object_guid',$row->object_guid)->count()!==1 || DB::table('ad_student_links')->where('domain',$row->domain)->where('object_guid',$row->object_guid)->count()!==1 || $row->domain!==strtolower($cfg['domain'])) throw new \RuntimeException('departure link');
-        $data=['server'=>$cfg['server'],'domain_dn'=>implode(',',array_map(fn($p)=>'DC='.$p,explode('.',$cfg['domain']))),'student_ou'=>$cfg['student_ou'],'years'=>array_values(array_intersect([3,4,5,6,7],array_map('intval',$cfg['years']))),'guid'=>$row->object_guid,'username'=>$row->username,'upn'=>$row->username.'@'.$cfg['upn_suffix']]+AdStudentPreview::credentials($cfg);
+        $knownGroups=DB::table('klassen')->where('schoolid',1)->pluck('klasnaam')->map(fn($c)=>$cfg['class_map'][$c]['group']??$c)->filter(fn($g)=>in_array(AdStudentPreview::classYear($g),[3,4,5,6,7],true) && !preg_match('/(?: LK|^[1-7]de)$/iD',$g))->unique()->values()->all();
+        $data=['group_ou'=>$cfg['group_ou'],'known_groups'=>$knownGroups,'server'=>$cfg['server'],'domain_dn'=>implode(',',array_map(fn($p)=>'DC='.$p,explode('.',$cfg['domain']))),'student_ou'=>$cfg['student_ou'],'years'=>array_values(array_intersect([3,4,5,6,7],array_map('intval',$cfg['years']))),'guid'=>$row->object_guid,'username'=>$row->username,'upn'=>$row->username.'@'.$cfg['upn_suffix']]+AdStudentPreview::credentials($cfg);
         $p=new Process(['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe','-NoProfile','-NonInteractive','-File',base_path('scripts/ad/student-departure.ps1')]);
         $p->setInput(json_encode($data,JSON_THROW_ON_ERROR));$p->setTimeout(60);$p->run();
         $r=json_decode($p->getOutput(),true);

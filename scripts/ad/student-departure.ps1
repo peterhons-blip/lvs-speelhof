@@ -1,4 +1,4 @@
-# Disable only an explicitly linked, enabled Speelhof student. Never move or delete.
+# Archive only an explicitly linked Speelhof student. Never delete.
 $ErrorActionPreference='Stop'
 [Console]::InputEncoding=[System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
@@ -19,11 +19,23 @@ try {
     $sam=[string]$c.username;$upn=[string]$c.upn
     $matches=@(Get-ADUser -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth)
     if ($matches.Count -ne 1 -or $matches[0].ObjectGUID -ne $u.ObjectGUID) { throw 'identity' }
+    $archive=Get-ADOrganizationalUnit -Identity ("OU=Uitgeschreven leerlingen,"+$root) -Server $server @auth
+    $classGroups=@()
+    foreach($groupDn in @( (Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties MemberOf).MemberOf )) {
+        $g=Get-ADGroup -Identity $groupDn -Server $server @auth
+        if ($g.DistinguishedName.EndsWith(","+$c.group_ou,[StringComparison]::OrdinalIgnoreCase) -and $g.Name -in @($c.known_groups) -and $g.GroupCategory -eq 'Security') { $classGroups+= $g }
+    }
     $stage='disable'
     Disable-ADAccount -Identity $u.ObjectGUID -Server $server @auth -Confirm:$false
+    $stage='remove class groups'
+    foreach($g in $classGroups) { Remove-ADGroupMember -Identity $g.ObjectGUID -Members $u.ObjectGUID -Server $server @auth -Confirm:$false }
+    $stage='archive'
+    Move-ADObject -Identity $u.ObjectGUID -TargetPath $archive.DistinguishedName -Server $server @auth
     $stage='verify'
     $final=Get-ADUser -Identity $u.ObjectGUID -Server $server @auth
-    if ($final.Enabled) { throw 'verify' }
+    if ($final.Enabled -or !$final.DistinguishedName.EndsWith(","+$archive.DistinguishedName,[StringComparison]::OrdinalIgnoreCase)) { throw 'verify' }
+    $remaining=@((Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties MemberOf).MemberOf)
+    foreach($g in $classGroups) { if ($remaining -contains $g.DistinguishedName) { throw 'group verify' } }
     @{status='success';stage=$stage}|ConvertTo-Json -Compress
 } catch {
     @{status='failed';stage=$stage;error_type=$_.Exception.GetType().Name}|ConvertTo-Json -Compress
