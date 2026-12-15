@@ -162,8 +162,10 @@ final class AdStudentController extends Controller
             if (!$apply) {
                 $report=AdStudentPreview::compare($config);
                 $students=\App\Services\AdManualStudent::students($config)->keyBy(fn($s)=>mb_strtolower(trim($s->gebruikersnaam)));
+                $attempts=0;
+                $deadline=microtime(true)+20;
                 foreach ($report['rows'] as $row) {
-                    if (count($batch)>=5) break;
+                    if ($attempts>=5 || microtime(true)>=$deadline) break;
                     $student=$students->get($row['username']);
                     if (!$student || !$row['actions']) continue;
                     $create=in_array('Account niet gevonden in AD-domein',$row['actions'],true);
@@ -171,6 +173,7 @@ final class AdStudentController extends Controller
                     $eligible=true;
                     foreach ($row['actions'] as $action) if (!in_array($action,$allowed,true) && !(!$create && str_starts_with($action,'Oude klasgroep controleren: '))) $eligible=false;
                     if (!$eligible) continue;
+                    $attempts++;
                     try {
                         $plan=\App\Services\AdManualStudent::run($config,(int)$student->id,$create?'create':'move');
                         if ($plan['status']!=='preview') continue;
