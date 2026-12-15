@@ -3,10 +3,11 @@ namespace App\Services;
 
 final class AdNightlyCandidates
 {
-    /** No campus transfers, unknown identities, disabled accounts or unapproved actions. */
+    /** Only explicitly enabled operations; no ambiguous identities or disabled accounts. */
     public static function operation(array $actions,array $settings): ?string
     {
         if (!$actions) return null;
+        if ($actions===['Campusovergang Tichelrij naar Speelhof: bestaande account verplaatsen (afzonderlijk goedkeuren)']) return !empty($settings['ad_transfer'])?'transfer':null;
         if ($actions===['Account niet gevonden in AD-domein']) return !empty($settings['ad_create'])?'create':null;
         $password=in_array('Wachtwoordopties corrigeren',$actions,true);
         $move=false;

@@ -15,7 +15,7 @@ final class AdNightlyPreview extends Command {
         $settings=NightlyReport::settings($school);
         $lock=Cache::lock('ad-manual-school-1',1800);
         if (!$lock->get()) {$this->error('AD-controle mislukt: andere actie actief.');return self::FAILURE;}
-        $disabled=0;$departurePending=0;$created=0;$moved=0;$passwords=0;$structures=0;$failed=0;$skipped=0;
+        $disabled=0;$departurePending=0;$created=0;$moved=0;$transferred=0;$passwords=0;$structures=0;$failed=0;$skipped=0;
         $deadline=microtime(true)+1200;
         try {
             $row=DB::table('ad_sync_settings')->where('school_id',$school)->first();
@@ -63,7 +63,7 @@ final class AdNightlyPreview extends Command {
             foreach ($report['rows'] as $candidate) {
                 if (!$candidate['actions']) continue;
                 $operation=AdNightlyCandidates::operation($candidate['actions'],$settings);
-                if (!$operation || $created+$moved+$passwords+$structures >= $limit || microtime(true)>=$deadline) {$skipped++;continue;}
+                if (!$operation || $created+$moved+$transferred+$passwords+$structures >= $limit || microtime(true)>=$deadline) {$skipped++;continue;}
                 $fresh=NightlyReport::settings($school);
                 if (!$fresh['ad_enabled'] || !$fresh['ad_apply'] || AdNightlyCandidates::operation($candidate['actions'],$fresh)!==$operation || (int)$fresh['ad_limit']!==$limit) throw new \RuntimeException('settings changed');
                 $plan=AdManualStudent::run($cfg,(int)$candidate['id'],$operation);
@@ -75,13 +75,14 @@ final class AdNightlyPreview extends Command {
                 if ($result['status']!=='success') {$failed++;break;}
                 if ($operation==='create') $created++;
                 elseif ($operation==='move') $moved++;
+                elseif ($operation==='transfer') $transferred++;
                 else $passwords++;
             }
             if (!$failed && $settings['ad_departure_disable']) {
                 $days=max(7,min(90,(int)$settings['ad_departure_days']));
                 $cutoff=now('Europe/Brussels')->subDays($days)->format('Y-m-d');
                 foreach ($departures as $departure) {
-                    if ($departure->first_seen>$cutoff || $departure->observations<2 || $disabled>=5 || $created+$moved+$passwords+$structures+$disabled >= $limit || microtime(true)>=$deadline) continue;
+                    if ($departure->first_seen>$cutoff || $departure->observations<2 || $disabled>=5 || $created+$moved+$transferred+$passwords+$structures+$disabled >= $limit || microtime(true)>=$deadline) continue;
                     $fresh=NightlyReport::settings($school);
                     if (!$fresh['ad_enabled'] || !$fresh['ad_apply'] || !$fresh['ad_departure_disable'] || (int)$fresh['ad_departure_days']!==$days || (int)$fresh['ad_limit']!==$limit) throw new \RuntimeException('departure settings changed');
                     $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>1,'actor_id'=>0,'student_id'=>$departure->student_id,'operation'=>'disable','status'=>'started','created_at'=>now(),'updated_at'=>now()]);
@@ -94,10 +95,12 @@ final class AdNightlyPreview extends Command {
                 }
             }
             $this->line("AD_DEPARTURES wachtend=$departurePending geblokkeerd=$disabled");
+            $this->line("AD_TRANSFERS overgezet=$transferred");
             $this->line("AD_APPLY aangemaakt=$created klas=$moved opties=$passwords structuur=$structures mislukt=$failed overgeslagen=$skipped");
             if ($failed || $skipped) $this->warn('WAARSCHUWING: AD-acties vereisen opvolging.');
             return $failed?self::FAILURE:self::SUCCESS;
         } catch (\Throwable $e) {
+            $this->line("AD_TRANSFERS overgezet=$transferred");
             $this->line("AD_APPLY aangemaakt=$created klas=$moved opties=$passwords structuur=$structures mislukt=".($failed+1)." overgeslagen=$skipped");
             $this->error('AD-controle mislukt of veiligheidsstop; controleer instellingen, Smartschool-historiek en AD.');
             return self::FAILURE;

@@ -7,7 +7,10 @@ final class AdNightlyCandidatesTest extends TestCase {
         $s=['ad_create'=>true,'ad_move'=>true,'ad_password_options'=>false];
         self::assertSame('create',AdNightlyCandidates::operation(['Account niet gevonden in AD-domein'],$s));
         self::assertSame('move',AdNightlyCandidates::operation(['OU controleren / verplaatsen','Oude klasgroep controleren: 3 EL'],$s));
-        self::assertNull(AdNightlyCandidates::operation(['Campusovergang Tichelrij naar Speelhof'],$s));
+        self::assertNull(AdNightlyCandidates::operation(['Campusovergang Tichelrij naar Speelhof: bestaande account verplaatsen (afzonderlijk goedkeuren)'],$s));
+        self::assertSame('transfer',AdNightlyCandidates::operation(['Campusovergang Tichelrij naar Speelhof: bestaande account verplaatsen (afzonderlijk goedkeuren)'],$s+['ad_transfer'=>true]));
+        self::assertNull(AdNightlyCandidates::operation(['Campusovergang Tichelrij naar Speelhof: bestaande account verplaatsen (afzonderlijk goedkeuren)','Klas-OU ontbreekt'],$s+['ad_transfer'=>true]));
+        self::assertNull(AdNightlyCandidates::operation(['AD-account buiten schoolbereik: handmatige controle, geen actie'],$s+['ad_transfer'=>true]));
         self::assertNull(AdNightlyCandidates::operation(['OU controleren / verplaatsen','AD-account uitgeschakeld'],$s));
         self::assertNull(AdNightlyCandidates::operation(['Wachtwoordopties corrigeren'],$s));
     }
