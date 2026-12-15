@@ -1,4 +1,4 @@
-# Archive only an explicitly linked Speelhof student. Never delete.
+# Archive or explicitly delete a verified, disabled, archived Speelhof student.
 $ErrorActionPreference='Stop'
 [Console]::InputEncoding=[System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
@@ -15,11 +15,22 @@ try {
     foreach($year in $c.years) {
         if ($year -in @(3,4,5,6,7) -and $u.DistinguishedName.EndsWith(",OU="+$year+"de,"+$root,[StringComparison]::OrdinalIgnoreCase)) { $inScope=$true }
     }
-    if (!$inScope -or !$u.Enabled) { throw 'scope or disabled' }
+    if ($c.operation -ne 'delete' -and !$inScope) { throw 'scope' }
     $sam=[string]$c.username;$upn=[string]$c.upn
     $matches=@(Get-ADUser -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth)
     if ($matches.Count -ne 1 -or $matches[0].ObjectGUID -ne $u.ObjectGUID) { throw 'identity' }
     $archive=Get-ADOrganizationalUnit -Identity ("OU=Uitgeschreven leerlingen,"+$root) -Server $server @auth
+    if ($c.operation -eq 'delete') {
+        if ($u.Enabled -or !$u.DistinguishedName.EndsWith(","+$archive.DistinguishedName,[StringComparison]::OrdinalIgnoreCase)) { throw 'not disabled and archived' }
+        $stage='delete'
+        Remove-ADUser -Identity $u.ObjectGUID -Server $server @auth -Confirm:$false
+        $stage='verify'
+        try { $null=Get-ADUser -Identity $u.ObjectGUID -Server $server @auth; throw 'still present' }
+        catch [Microsoft.ActiveDirectory.Management.ADIdentityNotFoundException] {}
+        @{status='success';stage=$stage}|ConvertTo-Json -Compress
+        exit 0
+    }
+    if ($c.operation -ne 'archive') { throw 'operation' }
     $classGroups=@()
     foreach($groupDn in @( (Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties MemberOf).MemberOf )) {
         $g=Get-ADGroup -Identity $groupDn -Server $server @auth

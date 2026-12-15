@@ -343,6 +343,29 @@ final class AdStudentController extends Controller
         return redirect()->route('beheer.ad.index')->with('success','AD-identiteit gekoppeld. Voer opnieuw een testsynchronisatie uit. Er is niets gewijzigd in AD.');
     }
 
+    public function departureAction(Request $request,LibraryAccess $access)
+    {
+        $this->authorizeAd($request,$access);
+        abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
+        $data=$request->validate(['id'=>'required|integer|min:1','operation'=>'required|in:archive,delete','confirmation'=>'required|string|max:100']);
+        $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',1800);
+        if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.']);
+        try {
+            [$cfg]=$this->settings();
+            $row=DB::table('ad_departure_tracking')->where('school_id',1)->where('id',$data['id'])->first();
+            if (!$row || !hash_equals($row->username,$data['confirmation']) || !in_array($row->status,$data['operation']==='delete'?['archived']:['pending','disabled'],true)) throw new \RuntimeException('confirmation');
+            $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>1,'actor_id'=>$access->staffId($request),'student_id'=>$row->student_id,'operation'=>$data['operation'],'status'=>'started','created_at'=>now(),'updated_at'=>now()]);
+            DB::table('ad_departure_tracking')->where('id',$row->id)->update(['status'=>'unconfirmed','updated_at'=>now()]);
+            try {$result=\App\Services\AdDeparture::disable($cfg,$row,$data['operation']);} catch (\Throwable $e) {$result=['status'=>'unconfirmed','stage'=>'exception'];}
+            DB::table('ad_batch_history')->where('id',$audit)->update(['status'=>$result['status'],'stage'=>substr((string)($result['stage']??''),0,100),'updated_at'=>now()]);
+            if ($result['status']!=='success') throw new \RuntimeException('AD action');
+            DB::table('ad_departure_tracking')->where('id',$row->id)->update(['status'=>$data['operation']==='delete'?'deleted':'archived','updated_at'=>now()]);
+            return redirect()->route('beheer.ad.index')->with('success','AD-actie uitgevoerd en gecontroleerd.')->with('ad_tab','history');
+        } catch (\Throwable $e) {
+            return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Actie geweigerd of niet bevestigd. Controleer identiteit, AD en historiek.'])->with('ad_tab','history');
+        } finally {$lock->release();}
+    }
+
     public function preview(Request $request,LibraryAccess $access)
     {
         $this->authorizeAd($request,$access);

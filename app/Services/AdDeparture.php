@@ -43,14 +43,15 @@ final class AdDeparture
         return (clone $table)->where('status','pending')->whereIn('student_id',$eligible)->orderBy('first_seen')->get()->all();
     }
 
-    public static function disable(array $cfg,object $row): array
+    public static function disable(array $cfg,object $row,string $operation='archive'): array
     {
+        if (!in_array($operation,['archive','delete'],true)) throw new \RuntimeException('operation');
         if (SchoolContext::id()!==1 || !SchoolContext::canRunSchool(1) || LocalSchoolDemo::enabled() || !app()->environment('production') || PHP_OS_FAMILY!=='Windows' || ($cfg['auth_mode']??'')!=='service') throw new \RuntimeException('departure gate');
         $student=DB::table('leerlingen')->where('schoolid',1)->where('id',$row->student_id)->first();
         if (!$student || $student->active || strcasecmp(trim($student->gebruikersnaam),$row->username)!==0 || DB::table('leerlingen')->where('gebruikersnaam',$row->username)->count()!==1) throw new \RuntimeException('departure identity');
         if (DB::table('ad_student_links')->where('school_id',1)->where('student_id',$row->student_id)->where('domain',$row->domain)->where('object_guid',$row->object_guid)->count()!==1 || DB::table('ad_student_links')->where('domain',$row->domain)->where('object_guid',$row->object_guid)->count()!==1 || $row->domain!==strtolower($cfg['domain'])) throw new \RuntimeException('departure link');
         $knownGroups=DB::table('klassen')->where('schoolid',1)->pluck('klasnaam')->map(fn($c)=>$cfg['class_map'][$c]['group']??$c)->filter(fn($g)=>in_array(AdStudentPreview::classYear($g),[3,4,5,6,7],true) && !preg_match('/(?: LK|^[1-7]de)$/iD',$g))->unique()->values()->all();
-        $data=['group_ou'=>$cfg['group_ou'],'known_groups'=>$knownGroups,'server'=>$cfg['server'],'domain_dn'=>implode(',',array_map(fn($p)=>'DC='.$p,explode('.',$cfg['domain']))),'student_ou'=>$cfg['student_ou'],'years'=>array_values(array_intersect([3,4,5,6,7],array_map('intval',$cfg['years']))),'guid'=>$row->object_guid,'username'=>$row->username,'upn'=>$row->username.'@'.$cfg['upn_suffix']]+AdStudentPreview::credentials($cfg);
+        $data=['operation'=>$operation,'group_ou'=>$cfg['group_ou'],'known_groups'=>$knownGroups,'server'=>$cfg['server'],'domain_dn'=>implode(',',array_map(fn($p)=>'DC='.$p,explode('.',$cfg['domain']))),'student_ou'=>$cfg['student_ou'],'years'=>array_values(array_intersect([3,4,5,6,7],array_map('intval',$cfg['years']))),'guid'=>$row->object_guid,'username'=>$row->username,'upn'=>$row->username.'@'.$cfg['upn_suffix']]+AdStudentPreview::credentials($cfg);
         $p=new Process(['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe','-NoProfile','-NonInteractive','-File',base_path('scripts/ad/student-departure.ps1')]);
         $p->setInput(json_encode($data,JSON_THROW_ON_ERROR));$p->setTimeout(60);$p->run();
         $r=json_decode($p->getOutput(),true);
