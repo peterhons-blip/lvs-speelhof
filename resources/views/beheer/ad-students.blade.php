@@ -459,9 +459,19 @@
         <div class="library-field"><label for="ad-departure-status">Status</label><select id="ad-departure-status"><option value="">Alle statussen</option>@foreach($departureLabels as $key=>$label)<option value="{{ $key }}">{{ $label }}</option>@endforeach</select></div>
         <strong class="ad-departure-count" id="ad-departure-count">{{ $departures->count() }} resultaten</strong>
     </div>
-    <div class="library-table-wrap"><table class="library-table ad-departure-table"><thead><tr><th>Leerling</th><th>Status</th><th>Vastgesteld</th><th>Controles</th><th>Actie</th></tr></thead><tbody>
+    @php($canDeparture=app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
+    @if($canDeparture)
+    <form id="ad-departure-bulk" method="post" action="{{ route('beheer.ad.departure') }}">@csrf</form>
+    <div class="ad-departure-tools" aria-label="Bulkacties">
+        <label><input id="ad-departure-all" type="checkbox"> Zichtbare geschikte leerlingen selecteren (max. 50)</label>
+        <strong id="ad-departure-selected">0 geselecteerd</strong>
+        <button form="ad-departure-bulk" type="submit" name="operation" value="archive" id="ad-departure-archive" class="library-button ad-secondary" disabled>Geselecteerde archiveren</button>
+        <button form="ad-departure-bulk" type="submit" name="operation" value="delete" id="ad-departure-delete" class="library-button ad-delete" disabled>Geselecteerde definitief verwijderen</button>
+    </div>
+    @endif
+    <div class="library-table-wrap"><table class="library-table ad-departure-table"><thead><tr>@if($canDeparture)<th scope="col">Selectie</th>@endif<th>Leerling</th><th>Status</th><th>Vastgesteld</th><th>Controles</th><th>Actie</th></tr></thead><tbody>
     @forelse($departures as $entry)
-    <tr data-ad-departure-row data-status="{{ $entry->status }}"><td><strong>{{ trim($entry->voornaam.' '.$entry->naam) ?: $entry->username }}</strong><span class="ad-departure-sub">{{ $entry->username }}</span></td>
+    <tr data-ad-departure-row data-status="{{ $entry->status }}">@if($canDeparture)<td>@if(in_array($entry->status,['pending','disabled','archived'],true))<input form="ad-departure-bulk" type="checkbox" name="ids[]" value="{{ $entry->id }}" data-departure-check data-operation="{{ $entry->status==='archived'?'delete':'archive' }}" aria-label="Selecteer {{ $entry->username }}">@endif</td>@endif<td><strong>{{ trim($entry->voornaam.' '.$entry->naam) ?: $entry->username }}</strong><span class="ad-departure-sub">{{ $entry->username }}</span></td>
     <td><span class="ad-result-status ad-result-{{ ['archived'=>'success','returned'=>'review','deleted'=>'skipped','disabled'=>'pending'][$entry->status]??$entry->status }}">{{ $departureLabels[$entry->status]??$entry->status }}</span></td>
     <td>{{ \Illuminate\Support\Carbon::parse($entry->first_seen)->format('d/m/Y') }}<span class="ad-departure-sub">Laatste: {{ \Illuminate\Support\Carbon::parse($entry->last_seen)->format('d/m/Y') }}</span></td>
     <td>{{ $entry->observations }}</td><td>
@@ -471,12 +481,19 @@
     <button type="submit" class="library-button ad-secondary {{ $entry->status==='archived'?'ad-delete':'' }}">{{ $entry->status==='archived'?'Definitief verwijderen':'Archiveren' }}</button></form>
     @else<span class="ad-departure-sub">—</span>@endif
     </td></tr>
-    @empty<tr><td colspan="5">Nog geen vaststellingen. Controleer en registreer eerst de inactieve leerlingen.</td></tr>@endforelse
+    @empty<tr><td colspan="{{ $canDeparture?6:5 }}">Nog geen vaststellingen. Controleer en registreer eerst de inactieve leerlingen.</td></tr>@endforelse
     </tbody></table></div>
     <p id="ad-departure-empty" hidden>Geen resultaten voor deze selectie.</p>
     <p class="ad-field-help">Overzicht van maximaal 500 geregistreerde leerlingen.</p>
     <script>
-    (()=>{const search=document.getElementById('ad-departure-search'),status=document.getElementById('ad-departure-status'),rows=[...document.querySelectorAll('[data-ad-departure-row]')];if(!search||!status)return;const filter=()=>{const q=search.value.trim().toLocaleLowerCase();let count=0;rows.forEach(row=>{const show=(!status.value||row.dataset.status===status.value)&&row.textContent.toLocaleLowerCase().includes(q);row.hidden=!show;if(show)count++;});document.getElementById('ad-departure-count').textContent=count+' resultaten';document.getElementById('ad-departure-empty').hidden=count!==0||rows.length===0;};search.addEventListener('input',filter);status.addEventListener('change',filter);})();
+    (()=>{const search=document.getElementById('ad-departure-search'),status=document.getElementById('ad-departure-status'),rows=[...document.querySelectorAll('[data-ad-departure-row]')];if(!search||!status)return;
+    const checks=[...document.querySelectorAll('[data-departure-check]')],all=document.getElementById('ad-departure-all'),form=document.getElementById('ad-departure-bulk'),archive=document.getElementById('ad-departure-archive'),remove=document.getElementById('ad-departure-delete');
+    const chosen=()=>checks.filter(c=>c.checked),visible=()=>checks.filter(c=>!c.closest('tr').hidden);
+    const refresh=()=>{if(!all)return;const selected=chosen(),op=selected[0]?.dataset.operation;checks.forEach(c=>c.disabled=c.closest('tr').hidden||(!c.checked&&((op&&c.dataset.operation!==op)||selected.length>=50)));archive.disabled=!selected.length||op!=='archive';remove.disabled=!selected.length||op!=='delete';document.getElementById('ad-departure-selected').textContent=selected.length+' geselecteerd';const eligible=visible().filter(c=>!op||c.dataset.operation===op);all.checked=eligible.length>0&&eligible.every(c=>c.checked);all.indeterminate=selected.length>0&&!all.checked;};
+    const filter=()=>{const q=search.value.trim().toLocaleLowerCase();let count=0;rows.forEach(row=>{const show=(!status.value||row.dataset.status===status.value)&&row.textContent.toLocaleLowerCase().includes(q);row.hidden=!show;if(show)count++;else {const c=row.querySelector('[data-departure-check]');if(c)c.checked=false;}});document.getElementById('ad-departure-count').textContent=count+' resultaten';document.getElementById('ad-departure-empty').hidden=count!==0||rows.length===0;refresh();};
+    checks.forEach(c=>c.addEventListener('change',refresh));if(all)all.addEventListener('change',()=>{if(!all.checked){checks.forEach(c=>c.checked=false);}else{const candidates=visible(),op=chosen()[0]?.dataset.operation||(candidates.some(c=>c.dataset.operation==='archive')?'archive':'delete');checks.forEach(c=>c.checked=false);candidates.filter(c=>c.dataset.operation===op).slice(0,50).forEach(c=>c.checked=true);}refresh();});
+    if(form)form.addEventListener('submit',e=>{const selected=chosen(),op=e.submitter?.value;if(!selected.length||selected.length>50||selected.some(c=>c.dataset.operation!==op)){e.preventDefault();return;}if(op==='delete'&&!window.confirm('De '+selected.length+' geselecteerde AD-accounts definitief verwijderen?'))e.preventDefault();});
+    search.addEventListener('input',filter);status.addEventListener('change',filter);refresh();})();
     </script>
     </section>
     @endif
