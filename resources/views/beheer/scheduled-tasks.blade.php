@@ -39,6 +39,7 @@
     .night-note{background:#f4f7fa;border-radius:8px;padding:12px;color:var(--night-muted);font-size:.8rem;line-height:1.5;margin:16px 0}
     .night-confirm{background:#fffaf0;border-color:#e4cda2}
     .night-save{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-top:1px solid var(--night-border);padding-top:16px;margin-top:20px}
+    .night-test-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:18px}.night-test-card{border:1px solid var(--night-border);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px;align-items:flex-start}.night-test-card p{font-size:.82rem;color:var(--night-muted)}.night-test-card form{margin-top:auto}.night-test-card .library-button{margin:0}.night-test-metrics{display:flex;flex-wrap:wrap;gap:12px;font-size:.85rem}.night-test-metrics strong{display:block;font-size:1.15rem}@media(max-width:1050px){.night-test-grid{grid-template-columns:1fr}}
     .night-save p{font-size:.82rem;color:var(--night-muted)}
     @media(max-width:1050px){.night-settings-grid{grid-template-columns:1fr}}
     @media(max-width:560px){.night-fields,.night-modes{grid-template-columns:1fr}.night-section{padding:14px}.night-save .library-button{width:100%}}
@@ -85,6 +86,23 @@
         </div>
         <div class="night-save"><p>Wijzigingen worden pas actief nadat je de instellingen opslaat.</p><button type="submit" class="library-button library-button-primary">Instellingen opslaan</button></div>
         </form>
+        <div class="night-test-grid">
+            <section class="night-test-card">
+                <h3>AD nu testen</h3>
+                <p>Vergelijk de actuele LVS-leerlingen met AD via de opgeslagen instellingen. Altijd alleen lezen, ook als de nachtelijke schrijfmodus actief is.</p>
+                @if(session('night_ad_test'))
+                    @php($testResult=session('night_ad_test'))
+                    <div class="night-test-metrics"><span><strong>{{ $testResult['students'] }}</strong>Leerlingen</span><span><strong>{{ $testResult['accounts'] }}</strong>AD-accounts</span><span><strong>{{ $testResult['issues'] }}</strong>Aandachtspunten</span></div>
+                    <p>{{ $testResult['time'] }} · Geen wijzigingen uitgevoerd.</p>
+                @endif
+                <form method="post" action="{{ route('beheer.scheduled-tasks.test') }}">@csrf<input type="hidden" name="test" value="ad"><button type="submit" class="library-button library-button-secondary">Testsynchronisatie nu uitvoeren</button></form>
+            </section>
+            <section class="night-test-card">
+                <h3>Mailverbinding testen</h3>
+                <p>Stuur een testbericht naar de opgeslagen ontvangers, zonder de automatische rapportage in te schakelen. Alleen beschikbaar in productie.</p>
+                <form method="post" action="{{ route('beheer.scheduled-tasks.test') }}">@csrf<input type="hidden" name="test" value="mail"><button type="submit" class="library-button library-button-secondary" @disabled(!app()->environment('production'))>Testmail versturen</button></form>
+            </section>
+        </div>
     </section>
     @endif
     <section class="library-form-card portal-night-jobs">

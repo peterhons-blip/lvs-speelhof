@@ -70,6 +70,48 @@ class ScheduledTasksController extends Controller
         return redirect()->route('beheer.scheduled-tasks.index')->with('success','Instellingen opgeslagen. Automatische uitvoering en rapportmail alleen in productie. Schrijfmodus uitsluitend na expliciete bevestiging.');
     }
 
+    public function testNightly(Request $request, LibraryAccess $access)
+    {
+        $access->requirePermission($request,'beheer.scheduled_tasks.view');
+        abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null && !session()->has('portal_preview') && \App\Services\SchoolContext::id()===1 && \App\Services\SchoolContext::canRunSchool(1) && !\App\Services\LocalSchoolDemo::enabled(),403);
+        $data=$request->validate(['test'=>'required|in:ad,mail']);
+        $redirect=fn()=>redirect()->route('beheer.scheduled-tasks.index');
+        if ($data['test']==='mail') {
+            if (!app()->environment('production')) return $redirect()->withErrors(['test'=>'Testmail kan uitsluitend op de productieserver worden verstuurd.']);
+            $settings=\App\Services\NightlyReport::settings(1);
+            $recipients=array_values(array_unique(array_filter(array_map('trim',explode(',',(string)$settings['recipients'])))));
+            if (!$recipients || count($recipients)>10 || array_filter($recipients,fn($r)=>!filter_var($r,FILTER_VALIDATE_EMAIL))) return $redirect()->withErrors(['test'=>'Sla eerst geldige ontvangers op bij de rapportinstellingen.']);
+            try {
+                \Illuminate\Support\Facades\Mail::raw("Dit is een testbericht van LVS – Geplande taken.\n\nDe mailverbinding is getest. Er zijn geen synchronisaties uitgevoerd en geen leerlinggegevens opgenomen.\n\nTijdstip: ".now('Europe/Brussels')->format('d/m/Y H:i'),function($message) use ($recipients) {
+                    $message->bcc($recipients)->subject('LVS – Testmail geplande taken');
+                });
+                \Illuminate\Support\Facades\Log::notice('Nightly test mail submitted',['school_id'=>1,'actor'=>$access->staffId($request),'recipients'=>count($recipients)]);
+                return $redirect()->with('success','Testmail aangeboden aan het ingestelde mailtransport voor '.count($recipients).' ontvanger(s). Controleer de inbox en ongewenste mail.');
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Nightly test mail failed',['school_id'=>1,'actor'=>$access->staffId($request),'type'=>get_class($e)]);
+                return $redirect()->withErrors(['test'=>'Testmail mislukt. Controleer het ingestelde mailtransport en de serverlogs.']);
+            }
+        }
+        // Never invoke the scheduled write command from this test endpoint.
+        abort_unless(Schema::hasTable('ad_sync_settings') && Schema::hasTable('ad_student_links') && Schema::hasTable('ad_identity_exclusions'),503);
+        $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',180);
+        if (!$lock->get()) return $redirect()->withErrors(['test'=>'Er loopt al een AD-actie.']);
+        try {
+            @set_time_limit(150);
+            $row=DB::table('ad_sync_settings')->where('school_id',1)->first();
+            if (!$row) return $redirect()->withErrors(['test'=>'Sla eerst de AD-verbindingsinstellingen op.']);
+            $cfg=array_replace(\App\Services\AdStudentPreview::defaults(),json_decode($row->configuration,true,512,JSON_THROW_ON_ERROR));
+            $report=\App\Services\AdStudentPreview::compare($cfg);
+            $issues=collect($report['rows'])->filter(fn($r)=>!empty($r['actions']))->count();
+            $summary=['time'=>now('Europe/Brussels')->format('d/m/Y H:i:s'),'students'=>count($report['rows']),'accounts'=>(int)$report['ad_count'],'issues'=>$issues];
+            \Illuminate\Support\Facades\Log::notice('Manual AD read-only check',['school_id'=>1,'actor'=>$access->staffId($request)]+$summary);
+            return $redirect()->with('night_ad_test',$summary)->with('success','AD-testsynchronisatie voltooid. Geen wijzigingen uitgevoerd.');
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Manual AD read-only check failed',['school_id'=>1,'actor'=>$access->staffId($request),'type'=>get_class($e)]);
+            return $redirect()->withErrors(['test'=>'AD-test mislukt. Controleer de verbinding, RSAT, leesrechten en AD-instellingen.']);
+        } finally {$lock->release();}
+    }
+
     public function log(Request $request, LibraryAccess $access, string $task): Response
     {
         $access->requirePermission($request, 'beheer.scheduled_tasks.view');
