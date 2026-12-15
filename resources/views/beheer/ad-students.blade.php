@@ -2,10 +2,37 @@
 @section('title','Active Directory')
 @section('content')
 <main class="library-page">
-    <div class="library-page-head"><div><p class="portal-eyebrow">PORTAALBEHEER / LEERLINGEN</p><h1>Active Directory</h1><p>Vergelijk actieve LVS-leerlingen met de lokale Windows-directory.</p></div></div>
+    <div class="library-page-head"><div><p class="portal-eyebrow">PORTAALBEHEER / LEERLINGEN</p><h1>Active Directory</h1><p>Beheer en synchroniseer leerlingenaccounts tussen LVS en Active Directory.</p></div></div>
     @if(session('success'))<div class="library-message">{{ session('success') }}</div>@endif
     @if($errors->any())<div class="library-errors"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
-    <div class="ad-note"><span class="ad-status">Testsynchronisatie en individuele acties</span><p>Testsynchronisatie wijzigt niets. Handmatig beheer kan na expliciete bevestiging één AD-account wijzigen.</p></div>
+    @php($adNightly=\App\Services\NightlyReport::settings(1))
+    @php($adScheduled=app()->environment('production') && $ready && $adNightly['ad_enabled'] && \App\Services\SchoolTaskPlan::mayExecute(1,'ad_sync'))
+    <style>
+    .ad-sync-summary{border:1px solid #dbe3eb;border-radius:12px;background:#fff;padding:18px 22px;margin:18px 0}
+    .ad-sync-summary-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+    .ad-sync-summary-title{display:flex;align-items:center;gap:9px;font-weight:700;font-size:1rem}
+    .ad-sync-dot{width:9px;height:9px;border-radius:50%;background:#8593a1;flex-shrink:0}
+    .ad-sync-dot.active{background:#187b50}
+    .ad-sync-summary-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:16px 0;padding:14px 0;border-top:1px solid #e5ebf0;border-bottom:1px solid #e5ebf0}
+    .ad-sync-summary-grid span{display:block;color:#596b7d;font-size:.8rem;margin-bottom:5px}
+    .ad-sync-summary-grid strong{font-size:1rem}
+    .ad-sync-summary p{margin:0;color:#596b7d;font-size:.85rem;line-height:1.5}
+    @media(max-width:600px){.ad-sync-summary-grid{grid-template-columns:1fr;gap:10px}.ad-sync-summary{padding:14px}}
+    </style>
+    <section class="ad-sync-summary" aria-label="Status automatische synchronisatie">
+        <div class="ad-sync-summary-head">
+            <div class="ad-sync-summary-title"><span class="ad-sync-dot {{ $adScheduled?'active':'' }}"></span>{{ $adScheduled?'Automatische synchronisatie ingepland':'Automatische synchronisatie niet actief' }}</div>
+            @if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
+            <a class="library-button library-button-secondary" href="{{ route('beheer.scheduled-tasks.index') }}">Geplande taken</a>
+            @endif
+        </div>
+        <div class="ad-sync-summary-grid">
+            <div><span>Uitvoeringsmodus</span><strong>{{ !$adScheduled?'Uitgeschakeld':($adNightly['ad_apply']?'Schrijfmodus':'Testmodus (alleen lezen)') }}</strong></div>
+            <div><span>Dagelijkse uitvoering</span><strong>{{ $adScheduled?$adNightly['ad_time'].' uur':'—' }}</strong></div>
+            <div><span>Maximum wijzigingen per nacht</span><strong>{{ $adScheduled && $adNightly['ad_apply']?(int)$adNightly['ad_limit']:'—' }}</strong></div>
+        </div>
+        <p>Handmatige testsynchronisaties wijzigen niets. Individuele acties en bulksynchronisaties vereisen expliciete bevestiging. Nachtelijke wijzigingen vereisen een geslaagde, volledige Smartschool-leerlingensynchronisatie.</p>
+    </section>
     @if(!$ready)<section class="library-form-card">Voer eerst de AD-instellingenmigratie uit.</section>@else
     <style>
     .ad-tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid #d5dfe8;margin:18px 0;padding:0}
