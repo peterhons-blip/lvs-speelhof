@@ -61,6 +61,7 @@
     .ad-batch-intro{flex:1 1 240px;min-width:0;align-self:center}.ad-batch-intro p{font-size:.85rem;color:#53657a;margin:5px 0 0}
     .ad-batch-controls{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}.ad-batch-limit{margin:0;min-width:145px}.ad-batch-limit label{display:block;margin-bottom:6px;font-size:.82rem;font-weight:600}.ad-batch-limit select,.ad-batch-controls .library-button{height:44px;min-height:44px;margin:0;box-sizing:border-box}.ad-batch-limit select{width:100%}
     @media(max-width:580px){.ad-batch-controls{width:100%}.ad-batch-limit{flex:1 1 100%}.ad-batch-controls .library-button{width:100%}}
+    .ad-result-status{display:inline-block;font-size:.85rem;font-weight:600;border-radius:6px;padding:4px 8px;background:#edf1f5;color:#53657a}.ad-result-success{background:#e8f5ee;color:#176344}.ad-result-failed,.ad-result-unconfirmed{background:#fdecef;color:#9e2538}
     .ad-token-list{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
     .ad-token-list code{font-size:.82rem;background:#f0f4f8;border:1px solid #dbe3eb;padding:4px 7px;border-radius:5px}
     .ad-field-help{font-size:.83rem;color:#53657a;margin:8px 0}
@@ -331,9 +332,18 @@
     </tbody></table></div><p>Bevestiging vijf minuten geldig. Stopt bij de eerste fout.</p><div class="ad-actions"><button class="library-button library-button-primary">Geselecteerde acties uitvoeren</button></div></form>
     @endif
     @else
-    <h3>Uitvoeringsresultaat</h3><div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Actie</th><th>Resultaat</th><th>Fase</th></tr></thead><tbody>
-    @foreach($batch as $item)<tr><td>{{ $item['plan']['name'] }}</td><td>{{ $item['operation']==='create'?'Aanmaken':'Klas corrigeren' }}</td><td>{{ ['success'=>'Geslaagd','failed'=>'Mislukt','unconfirmed'=>'Niet bevestigd','skipped'=>'Niet uitgevoerd'][$item['result']['status']]??$item['result']['status'] }}</td><td>{{ ($item['result']['stage']??'')==='verify'?'Gecontroleerd in AD':($item['result']['stage']??'—') }}</td></tr>@endforeach
-    </tbody></table></div><p>Voer opnieuw een testsynchronisatie uit. Bij fouten zijn deelwijzigingen mogelijk.</p>
+    <h3>Uitvoeringsresultaat</h3>
+    <div class="ad-breakdown" style="margin:12px 0"><strong>{{ collect($batch)->where('result.status','success')->count() }} geslaagd</strong> · {{ collect($batch)->whereIn('result.status',['failed','unconfirmed'])->count() }} mislukt of niet bevestigd · {{ collect($batch)->where('result.status','skipped')->count() }} niet uitgevoerd</div>
+    <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Actie</th><th>Resultaat</th><th>Fase en diagnose</th></tr></thead><tbody>
+    @foreach($batch as $item)
+    @php($status=$item['result']['status'])
+    <tr><td>{{ $item['plan']['name'] }}</td><td>{{ $item['operation']==='create'?'Aanmaken':'Klas corrigeren' }}</td>
+    <td><span class="ad-result-status ad-result-{{ $status }}">{{ ['success'=>'Geslaagd','failed'=>'Mislukt','unconfirmed'=>'Niet bevestigd','skipped'=>'Niet uitgevoerd'][$status]??$status }}</span></td>
+    <td>{{ ['verify'=>'Gecontroleerd in AD','move'=>'Account verplaatsen','create'=>'Account aanmaken','password'=>'Wachtwoord instellen','account options'=>'Accountopties instellen','group'=>'Klasgroep toevoegen','add group'=>'Klasgroep toevoegen','remove old group'=>'Oude klasgroep verwijderen','preflight'=>'Voorcontrole','process'=>'PowerShell-uitvoering','exception'=>'Technische fout'][$item['result']['stage']??'']??($item['result']['stage']??'—') }}
+    @if(in_array($status,['failed','unconfirmed'],true))
+    <details open class="ad-dn"><summary>Technische diagnose</summary><dl>@foreach(['error_type'=>'Fouttype','category'=>'Categorie','error_id'=>'PowerShell fout-ID','hresult'=>'HRESULT'] as $key=>$label)@if(isset($item['result'][$key]))<dt>{{ $label }}</dt><dd style="overflow-wrap:anywhere">{{ $item['result'][$key] }}</dd>@endif @endforeach</dl><p>Oorspronkelijke locatie: {{ $item['plan']['source']?:'—' }}</p><p>Doel: {{ $item['plan']['target'] }}</p></details>
+    @endif</td></tr>@endforeach
+    </tbody></table></div><p>Voer opnieuw een testsynchronisatie uit. Bij fouten zijn deelwijzigingen mogelijk. Controleer het mislukte account voordat je de actie opnieuw uitvoert.</p>
     @endif
     @endif
     @endif
