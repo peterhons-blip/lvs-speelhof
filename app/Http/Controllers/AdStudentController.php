@@ -18,6 +18,8 @@ final class AdStudentController extends Controller
         $saved=$row?json_decode($row->configuration,true,512,JSON_THROW_ON_ERROR):[];
         $config=array_replace(AdStudentPreview::defaults(),$saved);
         if (!array_key_exists('password_never_expires',$saved) && !empty($config['change_password'])) $config['password_never_expires']=false;
+        $config['service_password_set']=!empty($config['service_password']);
+        unset($config['service_password']);
         return [$config,(bool)$row?->initial_password];
     }
     public function index(Request $request,LibraryAccess $access)
@@ -31,6 +33,8 @@ final class AdStudentController extends Controller
     {
         $this->authorizeAd($request,$access);
         abort_unless(Schema::hasTable('ad_sync_settings'),503);
+        $servicePassword=$request->input('service_password');
+        $request->request->remove('service_password');
         $password=$request->input('initial_password');
         $request->request->remove('initial_password');
         if ($password!==null && $password!=='' && (!is_string($password) || !AdPasswordTemplate::valid($password))) return back()->withErrors(['initial_password'=>'Ongeldig sjabloon. Gebruik vaste tekst of een van de beschikbare variabelen (maximaal 128 tekens).']);
@@ -76,6 +80,21 @@ final class AdStudentController extends Controller
             if (!is_string($class) || !is_array($mapping) || !isset($mapping['ou'],$mapping['group']) || !is_string($mapping['ou']) || !is_string($mapping['group']) || !in_array(AdStudentPreview::classYear($mapping['group']),$config['years'],true) || preg_match('/(?: LK|^[1-7]de)$/iD',$mapping['group']) || !in_array(AdStudentPreview::campusYear($mapping['ou'],$config['student_ou']),$config['years'],true)) return back()->withErrors(['class_map'=>'Elke klaskoppeling vereist een OU binnen de leerlingen-OU en een groepsnaam.']);
         }
         $config['class_map']=$map;
+        $stored=json_decode((string)(DB::table('ad_sync_settings')->where('school_id',1)->value('configuration')??'{}'),true,512,JSON_THROW_ON_ERROR);
+        $config['auth_mode']=$previous['auth_mode'];
+        $config['service_username']=$previous['service_username'];
+        $config['service_password']=$stored['service_password']??null;
+        if ($request->input('ad_tab')==='connection') {
+            abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
+            $auth=$request->validate(['auth_mode'=>'required|in:windows,service','service_username'=>'nullable|string|max:254']);
+            $config['auth_mode']=$auth['auth_mode'];
+            $config['service_username']=trim($auth['service_username']??'');
+            if ($servicePassword!==null && $servicePassword!=='') {
+                if (!is_string($servicePassword)||strlen($servicePassword)>512) return back()->withErrors(['ad'=>'Ongeldig serviceaccountwachtwoord.'])->with('ad_tab','connection');
+                $config['service_password']=Crypt::encryptString($servicePassword);
+            }
+            if ($config['auth_mode']==='service' && (!$config['service_username'] || !$config['service_password'])) return back()->withErrors(['ad'=>'Vul het serviceaccount en wachtwoord in.'])->with('ad_tab','connection');
+        }
         $fields=['configuration'=>json_encode($config,JSON_THROW_ON_ERROR),'updated_at'=>now()];
         if (is_string($password) && $password!=='') $fields['initial_password']=Crypt::encryptString($password);
         DB::table('ad_sync_settings')->updateOrInsert(['school_id'=>1],$fields);
@@ -90,7 +109,7 @@ final class AdStudentController extends Controller
             $result=AdStudentPreview::readDirectory($config);
             if (($result['connected']??false)!==true) throw new \RuntimeException('Geen verbinding.');
         } catch (\Throwable $e) { return back()->withErrors(['ad'=>'Verbindingstest mislukt. Controleer opgeslagen server, domein, OU-paden, ADWS en leesrechten.'])->with('ad_tab','connection'); }
-        return back()->with('ad_connection',['server'=>$config['server'],'min_length'=>(int)$result['min_length'],'complexity'=>(bool)$result['complexity'],'time'=>now()->format('d/m/Y H:i:s')])->with('ad_tab','connection');
+        return back()->with('ad_connection',['server'=>$config['server'],'identity'=>$result['identity']??'Onbekend','min_length'=>(int)$result['min_length'],'complexity'=>(bool)$result['complexity'],'time'=>now()->format('d/m/Y H:i:s')])->with('ad_tab','connection');
     }
 
     public function manual(Request $request,LibraryAccess $access)
@@ -113,7 +132,7 @@ final class AdStudentController extends Controller
                 $manual=\App\Services\AdManualStudent::run($config,(int)$data['student_id'],$data['operation'],$apply,$apply?$pending['hash']:null,$external);
             } finally { $lock->release(); }
         } catch (\Throwable $e) {
-            $safeMessages=['Niet vrijgegeven.','Ongeldige actie.','Onbekende klas.','Leerling buiten bereik.','Ongeldige gebruikersnaam.','Meerdere of tegenstrijdige LVS-identiteiten.','Gebruikersnaam bestaat in LVS met andere gegevens. Selecteer de bestaande leerling.','SAM-naam te lang.','Doel buiten bereik.','Stel eerst een wachtwoordsjabloon in.','Geen bevestigde AD-respons.','Ongeldig wachtwoordsjabloon.','Gegenereerd wachtwoord heeft een ongeldige lengte.'];
+            $safeMessages=['Niet vrijgegeven.','Ongeldige actie.','Onbekende klas.','Leerling buiten bereik.','Ongeldige gebruikersnaam.','Meerdere of tegenstrijdige LVS-identiteiten.','Gebruikersnaam bestaat in LVS met andere gegevens. Selecteer de bestaande leerling.','SAM-naam te lang.','Doel buiten bereik.','Stel eerst een wachtwoordsjabloon in.','Geen bevestigde AD-respons.','Serviceaccount niet volledig ingesteld.','Stel eerst een afzonderlijk AD-serviceaccount in voor schrijfoperaties.','Ongeldig wachtwoordsjabloon.','Gegenereerd wachtwoord heeft een ongeldige lengte.'];
             $message=in_array($e->getMessage(),$safeMessages,true)?$e->getMessage():'Technische fout tijdens AD-actie. Controleer de Laravel-log op de foutcategorie.';
             \Illuminate\Support\Facades\Log::warning('AD manual action failed',['school_id'=>1,'operation'=>$data['operation'],'apply'=>$apply,'exception_type'=>get_class($e),'reason'=>in_array($e->getMessage(),$safeMessages,true)?$e->getMessage():'unexpected']);
             return back()->withErrors(['ad'=>$message.($apply?' Controleer AD op eventuele deelwijzigingen voordat je opnieuw test.':' Er is geen schrijfopdracht uitgevoerd.')])->with('ad_tab','manual');

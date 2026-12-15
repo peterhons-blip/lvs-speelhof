@@ -60,7 +60,7 @@ final class AdManualStudent
             'change_password'=>$config['change_password'],'never_expires'=>$config['password_never_expires'],'cannot_change'=>$config['cannot_change_password'],
             'enabled'=>$config['account_enabled'],'expiry'=>$config['account_expiry']];
         $encrypted=$operation==='create'?DB::table('ad_sync_settings')->where('school_id',1)->value('initial_password'):null;
-        $data['config_hash']=hash('sha256',json_encode([array_diff_key($data,array_flip(['apply','expected'])),hash('sha256',(string)$encrypted)],JSON_THROW_ON_ERROR));
+        $data['config_hash']=hash('sha256',json_encode([array_diff_key($data,array_flip(['apply','expected'])),hash('sha256',(string)$encrypted),$config['auth_mode']??'windows',$config['service_username']??''],JSON_THROW_ON_ERROR));
         if ($operation==='create') {
             if (!$encrypted) throw new \RuntimeException('Stel eerst een wachtwoordsjabloon in.');
             if ($apply) {
@@ -69,6 +69,8 @@ final class AdManualStudent
                 $data['password']=AdPasswordTemplate::render(Crypt::decryptString($encrypted),(array)$student,$yearStart.'-'.($yearStart+1),(int)$policy['min_length']);
             }
         }
+        if ($apply && ($config['auth_mode']??'windows')!=='service') throw new \RuntimeException('Stel eerst een afzonderlijk AD-serviceaccount in voor schrijfoperaties.');
+        $data+=AdStudentPreview::credentials($config);
         $process=new Process(['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe','-NoProfile','-NonInteractive','-File',base_path('scripts/ad/student-manual.ps1')]);
         $process->setInput(json_encode($data,JSON_THROW_ON_ERROR));
         $process->setTimeout(60);$process->run();

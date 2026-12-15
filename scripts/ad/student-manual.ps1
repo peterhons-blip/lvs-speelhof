@@ -6,10 +6,14 @@ $stage='preflight'
 try {
     Import-Module ActiveDirectory
     $c=[Console]::In.ReadToEnd() | ConvertFrom-Json
+    $auth=@{}
+    if ($c.credential_user) {
+        $auth.Credential=[System.Management.Automation.PSCredential]::new([string]$c.credential_user,(ConvertTo-SecureString $c.credential_password -AsPlainText -Force))
+    }
     $server=$c.server
-    if ((Get-ADRootDSE -Server $server).defaultNamingContext -ne $c.domain_dn) { throw 'domain' }
-    $root=(Get-ADOrganizationalUnit -Identity $c.student_ou -Server $server).DistinguishedName
-    $groupRoot=(Get-ADOrganizationalUnit -Identity $c.group_ou -Server $server).DistinguishedName
+    if ((Get-ADRootDSE -Server $server @auth).defaultNamingContext -ne $c.domain_dn) { throw 'domain' }
+    $root=(Get-ADOrganizationalUnit -Identity $c.student_ou -Server $server @auth).DistinguishedName
+    $groupRoot=(Get-ADOrganizationalUnit -Identity $c.group_ou -Server $server @auth).DistinguishedName
     function InScope([string]$dn) {
         foreach ($y in $c.years) {
             $branch='OU='+$y+'de,'+$root
@@ -17,25 +21,25 @@ try {
         }
         return $false
     }
-    $target=(Get-ADOrganizationalUnit -Identity $c.target -Server $server).DistinguishedName
+    $target=(Get-ADOrganizationalUnit -Identity $c.target -Server $server @auth).DistinguishedName
     if (!(InScope $target)) { throw 'target' }
     $groupName=[string]$c.group
-    $groups=@(Get-ADGroup -Filter {Name -eq $groupName} -SearchBase $groupRoot -Server $server)
+    $groups=@(Get-ADGroup -Filter {Name -eq $groupName} -SearchBase $groupRoot -Server $server @auth)
     if ($groups.Count -ne 1 -or $groups[0].GroupCategory -ne 'Security') { throw 'group' }
     $g=$groups[0]
     $sam=[string]$c.username; $upn=[string]$c.upn
-    $matches=@(Get-ADUser -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server -Properties memberOf,UserPrincipalName)
+    $matches=@(Get-ADUser -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth -Properties memberOf,UserPrincipalName)
     $old=@();$source='';$guid=''
     if ($c.operation -eq 'create') {
         if ($matches.Count -ne 0) { throw 'existing account' }
-        $collision=@(Get-ADObject -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server)
+        $collision=@(Get-ADObject -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth)
         if ($collision.Count -ne 0) { throw 'identity collision' }
     } elseif ($c.operation -eq 'move') {
         if ($matches.Count -ne 1 -or !(InScope $matches[0].DistinguishedName)) { throw 'source' }
         $u=$matches[0];$source=$u.DistinguishedName;$guid=[string]$u.ObjectGUID
         foreach ($dn in @($u.memberOf)) {
             if (!$dn -or $dn -eq $g.DistinguishedName -or !$dn.EndsWith(",$groupRoot",[StringComparison]::OrdinalIgnoreCase)) { continue }
-            $existing=Get-ADGroup -Identity $dn -Server $server
+            $existing=Get-ADGroup -Identity $dn -Server $server @auth
             if ($existing.GroupCategory -eq 'Security' -and $c.known_groups -contains $existing.Name) { $old+= $existing.DistinguishedName }
         }
     } else { throw 'operation' }
@@ -51,26 +55,26 @@ try {
         $stage='create'
         $params=@{Name=$c.name;GivenName=$c.first;Surname=$c.last;DisplayName=$c.name;SamAccountName=$sam;UserPrincipalName=$upn;Path=$target;Server=$server;Enabled=$false;PassThru=$true}
         foreach ($key in @('title','department','company','description')) { if ($c.$key) { $params[$key]=$c.$key } }
-        $u=New-ADUser @params
+        $u=New-ADUser @params @auth
         $stage='password'
-        Set-ADAccountPassword -Identity $u.ObjectGUID -Server $server -Reset -NewPassword (ConvertTo-SecureString $c.password -AsPlainText -Force)
+        Set-ADAccountPassword -Identity $u.ObjectGUID -Server $server @auth -Reset -NewPassword (ConvertTo-SecureString $c.password -AsPlainText -Force)
         $stage='account options'
-        Set-ADUser -Identity $u.ObjectGUID -Server $server -PasswordNeverExpires ([bool]$c.never_expires) -CannotChangePassword ([bool]$c.cannot_change) -ChangePasswordAtLogon ([bool]$c.change_password)
-        if ($c.expiry) { Set-ADAccountExpiration -Identity $u.ObjectGUID -Server $server -DateTime ([datetime]::ParseExact($c.expiry,'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)) }
+        Set-ADUser -Identity $u.ObjectGUID -Server $server @auth -PasswordNeverExpires ([bool]$c.never_expires) -CannotChangePassword ([bool]$c.cannot_change) -ChangePasswordAtLogon ([bool]$c.change_password)
+        if ($c.expiry) { Set-ADAccountExpiration -Identity $u.ObjectGUID -Server $server @auth -DateTime ([datetime]::ParseExact($c.expiry,'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)) }
         $stage='group'
-        Add-ADGroupMember -Identity $g.ObjectGUID -Members $u.ObjectGUID -Server $server
-        if ($c.enabled) { $stage='enable';Enable-ADAccount -Identity $u.ObjectGUID -Server $server }
+        Add-ADGroupMember -Identity $g.ObjectGUID -Members $u.ObjectGUID -Server $server @auth
+        if ($c.enabled) { $stage='enable';Enable-ADAccount -Identity $u.ObjectGUID -Server $server @auth }
     } else {
         $stage='move'
-        if (!$source.EndsWith(",$target",[StringComparison]::OrdinalIgnoreCase)) { Move-ADObject -Identity $u.ObjectGUID -TargetPath $target -Server $server }
+        if (!$source.EndsWith(",$target",[StringComparison]::OrdinalIgnoreCase)) { Move-ADObject -Identity $u.ObjectGUID -TargetPath $target -Server $server @auth }
         $stage='add group'
-        $u=Get-ADUser -Identity $u.ObjectGUID -Server $server -Properties memberOf
-        if ($u.memberOf -notcontains $g.DistinguishedName) { Add-ADGroupMember -Identity $g.ObjectGUID -Members $u.ObjectGUID -Server $server }
+        $u=Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties memberOf
+        if ($u.memberOf -notcontains $g.DistinguishedName) { Add-ADGroupMember -Identity $g.ObjectGUID -Members $u.ObjectGUID -Server $server @auth }
         $stage='remove old group'
-        foreach ($dn in $old) { Remove-ADGroupMember -Identity $dn -Members $u.ObjectGUID -Server $server -Confirm:$false }
+        foreach ($dn in $old) { Remove-ADGroupMember -Identity $dn -Members $u.ObjectGUID -Server $server @auth -Confirm:$false }
     }
     $stage='verify'
-    $final=Get-ADUser -Identity $u.ObjectGUID -Server $server -Properties memberOf
+    $final=Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties memberOf
     if (!$final.DistinguishedName.EndsWith(",$target",[StringComparison]::OrdinalIgnoreCase) -or $final.memberOf -notcontains $g.DistinguishedName) { throw 'verify' }
     if ($c.operation -eq 'create' -and $final.Enabled -ne [bool]$c.enabled) { throw 'verify enabled' }
     @{status='success';stage=$stage} | ConvertTo-Json -Compress

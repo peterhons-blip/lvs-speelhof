@@ -119,7 +119,7 @@
         @if(session('ad_connection'))
         <div class="ad-connection-result"><h3>Verbinding geslaagd</h3><p>{{ session('ad_connection.server') }} · {{ session('ad_connection.time') }}</p>
         <div class="ad-policy"><span>Minimumlengte: <strong>{{ session('ad_connection.min_length') }} tekens</strong></span><span>Complexiteit: <strong>{{ session('ad_connection.complexity')?'vereist':'niet vereist' }}</strong></span></div>
-        <p>Standaard domeinpolicy. Afwijkende gebruikerspolicies zijn mogelijk.</p></div>
+        <p>Authenticatie: {{ session('ad_connection.identity') }}. Standaard domeinpolicy; afwijkende gebruikerspolicies zijn mogelijk.</p></div>
         @endif
         <form method="post" action="{{ route('beheer.ad.save') }}">@csrf
             <input type="hidden" name="ad_tab" value="connection">
@@ -128,6 +128,13 @@
             <div class="library-field"><label for="ad-{{ $key }}">{{ $label }}</label><input id="ad-{{ $key }}" name="{{ $key }}" value="{{ $config[$key] }}" required></div>
             @endforeach
             </div>
+            <fieldset class="ad-scope"><legend>Authenticatie</legend>
+            <p>Gebruik een afzonderlijk serviceaccount met gedelegeerde rechten. Schrijfoperaties vereisen dit account.</p>
+            <div class="ad-form-grid">
+            <div class="library-field"><label for="ad-auth">Authenticatiemethode</label><select name="auth_mode" id="ad-auth"><option value="windows" @selected($config['auth_mode']==='windows')>Windows-identiteit (lezen)</option><option value="service" @selected($config['auth_mode']==='service')>AD-serviceaccount</option></select></div>
+            <div class="library-field"><label for="ad-service-user">Serviceaccount</label><input id="ad-service-user" name="service_username" value="{{ $config['service_username'] }}" placeholder="atheneum\svc-lvs-ad" autocomplete="off"></div>
+            <div class="library-field"><label for="ad-service-password">Serviceaccountwachtwoord</label><input id="ad-service-password" name="service_password" type="password" autocomplete="new-password" placeholder="{{ !empty($config['service_password_set'])?'Ingesteld — leeg laten om te behouden':'Nog niet ingesteld' }}"><p class="ad-field-help">Versleuteld opgeslagen. Nooit teruggetoond.</p></div>
+            </div></fieldset>
             <fieldset class="ad-scope"><legend>Leerjaren binnen deze school</legend>
             <p>Alleen geselecteerde leerjaren worden meegenomen in de vergelijking met AD.</p>
             <div class="ad-years">

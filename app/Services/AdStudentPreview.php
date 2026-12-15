@@ -8,7 +8,7 @@ final class AdStudentPreview
 {
     public static function defaults(): array
     {
-        return ['years'=>[3,4,5,6,7],'server'=>'SRV-AD.ad.atheneumsinttruiden.be','domain'=>'ad.atheneumsinttruiden.be',
+        return ['auth_mode'=>'windows','service_username'=>'','years'=>[3,4,5,6,7],'server'=>'SRV-AD.ad.atheneumsinttruiden.be','domain'=>'ad.atheneumsinttruiden.be',
             'student_ou'=>'OU=Leerlingen,DC=ad,DC=atheneumsinttruiden,DC=be',
             'group_ou'=>'OU=Groepen,DC=ad,DC=atheneumsinttruiden,DC=be',
             'upn_suffix'=>'atheneumsinttruiden.be','change_password'=>false,'password_never_expires'=>true,'cannot_change_password'=>false,'account_enabled'=>true,'account_expiry'=>null,'title'=>'Leerling','department'=>'Speelhof','company'=>'Atheneum Sint-Truiden','description'=>'','check_organization'=>false,'class_map'=>[]];
@@ -30,11 +30,20 @@ final class AdStudentPreview
         return preg_match('/^([1-7])[\pL\pN ._-]+$/uD',$name,$m)?(int)$m[1]:null;
     }
 
+    public static function credentials(array $config): array
+    {
+        if (($config['auth_mode']??'windows')!=='service') return [];
+        $secret=DB::table('ad_sync_settings')->where('school_id',1)->value('configuration');
+        $stored=json_decode((string)$secret,true,512,JSON_THROW_ON_ERROR);
+        if (empty($stored['service_password']) || empty($config['service_username'])) throw new \RuntimeException('Serviceaccount niet volledig ingesteld.');
+        return ['credential_user'=>$config['service_username'],'credential_password'=>\Illuminate\Support\Facades\Crypt::decryptString($stored['service_password'])];
+    }
+
     public static function readDirectory(array $config,bool $connectionOnly=true): array
     {
         if (SchoolContext::id()!==1 || !SchoolContext::canRunSchool(1) || LocalSchoolDemo::enabled() || PHP_OS_FAMILY!=='Windows') throw new \RuntimeException('AD-controle niet vrijgegeven op deze omgeving.');
         $process=new Process(['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe','-NoProfile','-NonInteractive','-File',base_path('scripts/ad/student-preview.ps1')]);
-        $process->setInput(json_encode(['connection_only'=>$connectionOnly,'server'=>$config['server'],'domain_dn'=>implode(',',array_map(fn($part)=>'DC='.$part,explode('.',$config['domain']))),'student_ou'=>$config['student_ou'],'group_ou'=>$config['group_ou']],JSON_THROW_ON_ERROR));
+        $process->setInput(json_encode(['connection_only'=>$connectionOnly,'server'=>$config['server'],'domain_dn'=>implode(',',array_map(fn($part)=>'DC='.$part,explode('.',$config['domain']))),'student_ou'=>$config['student_ou'],'group_ou'=>$config['group_ou']]+self::credentials($config),JSON_THROW_ON_ERROR));
         $process->setTimeout($connectionOnly?25:90);
         $process->run();
         if (!$process->isSuccessful()) throw new \RuntimeException('AD-opvraag mislukt. Controleer RSAT, DNS, verbinding en leesrechten van het Windows-serviceaccount.');
