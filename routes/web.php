@@ -237,13 +237,13 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
         Route::get('/',[\App\Http\Controllers\AdStudentController::class,'index'])->name('index');
         Route::post('/instellingen',[\App\Http\Controllers\AdStudentController::class,'save'])->name('save');
         Route::post('/verbindingstest',[\App\Http\Controllers\AdStudentController::class,'connection'])->middleware('throttle:5,1')->name('connection');
-        Route::post('/bulk',[\App\Http\Controllers\AdStudentController::class,'batch'])->middleware('throttle:3,1')->name('batch');
+        Route::post('/bulk',[\App\Http\Controllers\AdStudentController::class,'batch'])->middleware('throttle:15,1')->name('batch');
         Route::post('/identiteit-ongedaan',[\App\Http\Controllers\AdStudentController::class,'undoIdentity'])->middleware('throttle:5,1')->name('undoIdentity');
         Route::post('/koppelen',[\App\Http\Controllers\AdStudentController::class,'link'])->middleware('throttle:5,1')->name('link');
         Route::post('/handmatig',[\App\Http\Controllers\AdStudentController::class,'manual'])->middleware('throttle:5,1')->name('manual');
         // Reloading a previous POST URL must never repeat an AD action.
         Route::get('/{action}',function(string $action){ return redirect()->route('beheer.ad.index')->with('ad_tab',match($action){'bulk'=>'batch','handmatig'=>'manual','verbindingstest','instellingen'=>'connection',default=>'overview'}); })->whereIn('action',['preview','bulk','handmatig','koppelen','verbindingstest','instellingen']);
-        Route::post('/preview',[\App\Http\Controllers\AdStudentController::class,'preview'])->middleware('throttle:3,1')->name('preview');
+        Route::post('/preview',[\App\Http\Controllers\AdStudentController::class,'preview'])->middleware('throttle:15,1')->name('preview');
     });
 
     // Personeelssynchronisatie: uitsluitend ICT-beheer, preview als standaard.
@@ -262,6 +262,7 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
         ->name('beheer.staff-sync.directory');
 
     // Alle geregistreerde nachtelijke taken en hun loghistoriek, uitsluitend voor ICT-beheer.
+    Route::post('/beheer/geplande-taken/instellingen',[\App\Http\Controllers\ScheduledTasksController::class,'saveNightly'])->middleware(\App\Http\Middleware\RequirePortalPermission::class.':beheer.scheduled_tasks.view')->name('beheer.scheduled-tasks.save-nightly');
     Route::get('/beheer/geplande-taken', [\App\Http\Controllers\ScheduledTasksController::class, 'index'])
         ->middleware(\App\Http\Middleware\RequirePortalPermission::class.':beheer.scheduled_tasks.view')
         ->name('beheer.scheduled-tasks.index');

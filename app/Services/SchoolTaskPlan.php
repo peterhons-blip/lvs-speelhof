@@ -14,6 +14,8 @@ final class SchoolTaskPlan
         'class_staff_sync'=>['label'=>'Klas- en vakleerkrachtkoppelingen','time'=>'05:00'],
         'library_reminders'=>['label'=>'Bibliotheekherinneringen','time'=>'08:00'],
         'secretariat_reminders'=>['label'=>'Secretariaatsherinneringen','time'=>'08:15'],
+        'ad_sync'=>['label'=>'Active Directory (testsynchronisatie)','time'=>'06:00'],
+        'nightly_report'=>['label'=>'Dagelijks taakrapport','time'=>'08:30'],
         'ema_outbox'=>['label'=>'EMA Smartschool-wachtrij','time'=>null],
     ];
 
@@ -29,6 +31,11 @@ final class SchoolTaskPlan
             $result[$key]['time']=$school===1?$task['time']:($row?->run_at??$task['time']);
             $result[$key]['enabled']=$school===1 || (bool)($row?->enabled??false);
             $result[$key]['released']=SchoolContext::canRunSchool($school);
+        }
+        $night=NightlyReport::settings($school);
+        foreach (['ad_sync'=>['ad_enabled','ad_time'],'nightly_report'=>['mail_enabled','mail_time']] as $key=>[$enabled,$time]) {
+            $result[$key]['enabled']=$school===1 && app()->environment('production') && (bool)$night[$enabled];
+            $result[$key]['time']=$night[$time];
         }
         return $result;
     }

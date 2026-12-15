@@ -12,6 +12,8 @@ use Illuminate\View\View;
 class ScheduledTasksController extends Controller
 {
     private const LOG_FILES = [
+        'ad_sync'=>'ad_nightly_preview.log',
+        'nightly_report'=>'nightly_report.log',
         'becoming_18' => 'leerlingen_check.log',
         'secretariat_reminders' => 'secretariaat_herinneringen.log',
         'birthdays' => 'verjaardagen_check.log',
@@ -41,6 +43,10 @@ class ScheduledTasksController extends Controller
                 'description' => 'Controleert welke bibliotheekboeken binnenkort moeten worden ingeleverd of al vervallen zijn. Verstuurt alleen Smartschoolherinneringen wanneer die functie in de bibliotheekinstellingen is ingeschakeld.'],
         ];
 
+        $nightly=\App\Services\NightlyReport::settings(\App\Services\SchoolContext::id());
+        $canConfigure=$access->role($request)==='ict_coordinator' && !session()->has('portal_preview') && \App\Services\SchoolContext::id()===1 && !\App\Services\LocalSchoolDemo::enabled();
+        $scheduledTasks['ad_sync']=['title'=>'Active Directory','type'=>'Testsynchronisatie','time'=>$nightly['ad_enabled']?$nightly['ad_time']:'Uitgeschakeld','description'=>'Uitsluitend vergelijken; geen AD-wijzigingen.'];
+        $scheduledTasks['nightly_report']=['title'=>'Dagelijks taakrapport','type'=>'E-mail','time'=>$nightly['mail_enabled']?$nightly['mail_time']:'Uitgeschakeld','description'=>'Samenvatting van de geregistreerde taken en synchronisaties.'];
         $taskMonitoringEnabled = Schema::hasTable('scheduled_task_runs');
         $taskHistory = $taskMonitoringEnabled
             ? \App\Services\SchoolAudit::table('scheduled_task_runs')->orderByDesc('id')->limit(50)->get()
@@ -48,9 +54,21 @@ class ScheduledTasksController extends Controller
         $lastTaskRuns = $taskHistory->unique('task_key')->keyBy('task_key');
 
         return view('beheer.scheduled-tasks', compact(
-            'scheduledTasks', 'taskMonitoringEnabled', 'taskHistory', 'lastTaskRuns'
+            'scheduledTasks', 'taskMonitoringEnabled', 'taskHistory', 'lastTaskRuns','nightly','canConfigure'
         ));
     }
+    public function saveNightly(Request $request,LibraryAccess $access)
+    {
+        $access->requirePermission($request,'beheer.scheduled_tasks.view');
+        abort_unless($access->role($request)==='ict_coordinator' && !session()->has('portal_preview') && \App\Services\SchoolContext::id()===1 && !\App\Services\LocalSchoolDemo::enabled(),403);
+        abort_unless(Schema::hasTable('nightly_report_settings'),503);
+        $data=$request->validate(['ad_time'=>'required|date_format:H:i','mail_time'=>'required|date_format:H:i','recipients'=>'nullable|string|max:2000']);
+        $recipients=array_values(array_unique(array_filter(array_map('trim',preg_split('/[,;\r\n]+/',(string)($data['recipients']??''))))));
+        if (count($recipients)>10 || array_filter($recipients,fn($r)=>!filter_var($r,FILTER_VALIDATE_EMAIL)) || ($request->boolean('mail_enabled') && !$recipients)) return redirect()->route('beheer.scheduled-tasks.index')->withErrors(['recipients'=>'Geef maximaal tien geldige e-mailadressen op.']);
+        DB::table('nightly_report_settings')->updateOrInsert(['school_id'=>1],['ad_enabled'=>$request->boolean('ad_enabled'),'ad_time'=>$data['ad_time'],'mail_enabled'=>$request->boolean('mail_enabled'),'mail_time'=>$data['mail_time'],'recipients'=>implode(',',$recipients),'mail_each_sync'=>$request->boolean('mail_each_sync'),'updated_at'=>now()]);
+        return redirect()->route('beheer.scheduled-tasks.index')->with('success','Instellingen opgeslagen. Nachtelijke AD-controle is uitsluitend lezen; automatische uitvoering en rapportmail alleen in productie.');
+    }
+
     public function log(Request $request, LibraryAccess $access, string $task): Response
     {
         $access->requirePermission($request, 'beheer.scheduled_tasks.view');

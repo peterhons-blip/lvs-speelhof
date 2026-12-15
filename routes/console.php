@@ -6,6 +6,8 @@ use Illuminate\Support\Facades\Schedule;
 // Keep legacy school 1's output filenames for the existing log viewer.
 // Secondary schools receive distinct schedules and log files only after release.
 $legacyLogs=[
+    'ad_sync'=>'ad_nightly_preview.log',
+    'nightly_report'=>'nightly_report.log',
     'becoming_18'=>'leerlingen_check.log',
     'birthdays'=>'verjaardagen_check.log',
     'student_sync'=>'smartschool_sync_leerlingen.log',

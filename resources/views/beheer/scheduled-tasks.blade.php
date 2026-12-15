@@ -16,11 +16,29 @@
             <p>Alle geplande taken met hun type, uitvoering, status en geregistreerde resultaten.</p>
         </div>
     </div>
+    @if($canConfigure && \Illuminate\Support\Facades\Schema::hasTable('nightly_report_settings'))
+    <section class="library-form-card">
+    <h2>Automatisering en rapportmail</h2>
+    <p>Alleen productie voert de nieuwe taken uit. AD blijft in testmodus (geen schrijfoperaties).</p>
+    @if(session('success'))<p role="status">{{ session('success') }}</p>@endif
+    @if($errors->any())<p role="alert">{{ $errors->first() }}</p>@endif
+    <form method="post" action="{{ route('beheer.scheduled-tasks.save-nightly') }}">@csrf
+    <fieldset style="border:1px solid #dbe3eb;border-radius:10px;padding:16px;margin:16px 0"><legend>Active Directory</legend>
+    <label><input type="checkbox" name="ad_enabled" value="1" @checked($nightly['ad_enabled'])> Nachtelijke testsynchronisatie inschakelen</label>
+    <div class="library-field"><label for="night-ad-time">Tijdstip</label><input id="night-ad-time" type="time" name="ad_time" value="{{ $nightly['ad_time'] }}" required></div></fieldset>
+    <fieldset style="border:1px solid #dbe3eb;border-radius:10px;padding:16px;margin:16px 0"><legend>Rapportage via e-mail</legend>
+    <label><input type="checkbox" name="mail_enabled" value="1" @checked($nightly['mail_enabled'])> Dagelijks overzicht mailen</label>
+    <div class="library-field"><label for="night-mail-time">Tijdstip dagrapport</label><input id="night-mail-time" type="time" name="mail_time" value="{{ $nightly['mail_time'] }}" required></div>
+    <div class="library-field"><label for="night-recipients">Ontvangers (gescheiden door komma of nieuwe regel)</label><textarea id="night-recipients" name="recipients" rows="3">{{ $nightly['recipients'] }}</textarea></div>
+    <label><input type="checkbox" name="mail_each_sync" value="1" @checked($nightly['mail_each_sync'])> Ook na elke geplande Smartschool- of AD-synchronisatie een afzonderlijke mail</label>
+    <p>Alleen status en samengevatte aantallen; geen wachtwoorden, ruwe logs of leerlinglijsten.</p></fieldset>
+    <button class="library-button library-button-primary">Instellingen opslaan</button></form></section>
+    @endif
     <section class="library-form-card portal-night-jobs">
         <div class="portal-users-table-heading">
             <div>
                 <h2>Geplande taken</h2>
-                <p>Alle vijf Laravel-schedulertaken. Laatste uitvoering, status en logbestanden op één plaats.</p>
+                <p>Alle geregistreerde Laravel-schedulertaken. Laatste uitvoering, status en logbestanden op één plaats.</p>
             </div>
             <a class="library-button library-button-secondary" href="{{ route('beheer.scheduled-tasks.index') }}">Verversen</a>
         </div>
@@ -42,7 +60,7 @@
                                 <strong>{{ $task['title'] }}</strong>
                                 <div class="portal-night-description">{{ $task['type'] }} · {{ $task['description'] }}</div>
                             </td>
-                            <td class="portal-night-nowrap">{{ $task['time'] }} uur</td>
+                            <td class="portal-night-nowrap">{{ $task['time'] }}{{ $task['time']==='Uitgeschakeld'?'':' uur' }}</td>
                             <td class="portal-night-nowrap">{{ $last ? \Illuminate\Support\Carbon::parse($last->started_at)->timezone('Europe/Brussels')->format('d/m/Y H:i') : '—' }}</td>
                             <td><span class="portal-sync-status portal-sync-status-{{ $lastStatus }}">{{ $lastStatusText }}</span></td>
                             <td class="portal-sync-result">{{ $last?->summary ?: 'Nog geen gemonitorde uitvoering.' }}</td>

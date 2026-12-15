@@ -14,6 +14,8 @@ class RunScheduledTask extends Command
     protected $description = 'Execute a registered nightly task and persist its real status';
 
     private const TASKS = [
+        'ad_sync'=>['command'=>'ad:nightly-preview'],
+        'nightly_report'=>['command'=>'portal:nightly-report'],
         'secretariat_reminders' => ['command'=>'leerlingen:secretariaat-herinneringen'],
         'becoming_18' => ['command' => 'leerlingen:check-18'],
         'birthdays' => ['command' => 'verjaardagen:check'],
@@ -80,6 +82,7 @@ class RunScheduledTask extends Command
                 'summary' => $summary,
                 'finished_at' => now(), 'updated_at' => now(),
             ]);
+            $this->mailSync($schoolId,$key,$runId);
             return $code === 0 ? self::SUCCESS : self::FAILURE;
         } catch (\Throwable $e) {
             \App\Services\SchoolAudit::table('scheduled_task_runs')->where('id', $runId)->update([
@@ -87,9 +90,17 @@ class RunScheduledTask extends Command
                 'finished_at' => now(), 'updated_at' => now(),
             ]);
             Log::error('Nachtelijke taak mislukt', ['task' => $key, 'error' => $e->getMessage()]);
+            $this->mailSync($schoolId,$key,$runId);
             $this->error('Nachtelijke taak mislukt. Raadpleeg het Laravel-log.');
             return self::FAILURE;
         }
+    }
+
+    private function mailSync(int $school,string $key,int $runId): void
+    {
+        if (!in_array($key,\App\Services\NightlyReport::SYNCS,true)) return;
+        try {\App\Services\NightlyReport::send($school,$runId);}
+        catch (\Throwable $e) {Log::warning('Synchronisatierapport niet verzonden',['task'=>$key,'school_id'=>$school,'run_id'=>$runId]);}
     }
 
     private function hasWarning(string $key, string $output): bool
@@ -106,6 +117,9 @@ class RunScheduledTask extends Command
 
     private function summary(string $key, string $output): string
     {
+        if ($key==='ad_sync' && preg_match('/AD_PREVIEW leerlingen=(\d+) aandacht=(\d+) accounts=(\d+) wijzigingen=0/',$output,$m)) return "Testsynchronisatie: {$m[1]} leerlingen, {$m[2]} aandachtspunten, {$m[3]} AD-accounts in bereik. Geen AD-wijzigingen.";
+        if ($key==='ad_sync') return 'AD-testsynchronisatie niet bevestigd.';
+        if ($key==='nightly_report') return str_contains($output,'Dagrapport verzonden.')?'Dagrapport verzonden.':'Dagrapport niet bevestigd.';
         // Never expose unfiltered Smartschool log lines containing pupil names or usernames.
         if ($key === 'student_sync') {
             if (preg_match('/Klaar\.\s*Processed=(\d+),\s*created=(\d+),\s*updated=(\d+),\s*classes_created=(\d+),\s*deactivated=(\d+),(?:\s*reactivated=\d+,\s*pending_missing=\d+,)?\s*scancodes_updated=(\d+),\s*scancodes_missing=(\d+),\s*scancodes_conflicts=(\d+),(?:\s*stamnummers_received=\d+,\s*informatnummers_received=\d+,\s*identifier_conflicts=\d+,)?\s*failed_classes=(\d+),\s*empty_classes=(\d+)/', $output, $m)) {
