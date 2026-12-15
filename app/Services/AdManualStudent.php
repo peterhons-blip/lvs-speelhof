@@ -7,6 +7,12 @@ use Symfony\Component\Process\Process;
 
 final class AdManualStudent
 {
+    public static function classes(array $config)
+    {
+        return DB::table('klassen')->where('schoolid',1)->orderBy('klasnaam')->get(['id','klasnaam'])
+            ->filter(fn($c)=>in_array(AdStudentPreview::classYear($c->klasnaam),array_intersect([3,4,5,6,7],array_map('intval',$config['years'])),true));
+    }
+
     public static function students(array $config)
     {
         return DB::table('leerlingen as l')->join('klassen as k',function($join){
@@ -16,15 +22,22 @@ final class AdManualStudent
           ->filter(fn($s)=>in_array(AdStudentPreview::classYear($s->klasnaam),array_map('intval',$config['years']),true));
     }
 
-    public static function run(array $config,int $id,string $operation,bool $apply=false,?string $expected=null): array
+    public static function run(array $config,int $id,string $operation,bool $apply=false,?string $expected=null,?array $external=null): array
     {
         if (SchoolContext::id()!==1 || !SchoolContext::canRunSchool(1) || LocalSchoolDemo::enabled() || PHP_OS_FAMILY!=='Windows') throw new \RuntimeException('Niet vrijgegeven.');
         if (!in_array($operation,['create','move'],true)) throw new \RuntimeException('Ongeldige actie.');
-        $student=self::students($config)->firstWhere('id',$id);
+        if ($external!==null) {
+            if ($operation!=='create' || $id!==0) throw new \RuntimeException('Ongeldige actie.');
+            $class=DB::table('klassen')->where('schoolid',1)->where('id',(int)$external['class_id'])->value('klasnaam');
+            if (!$class) throw new \RuntimeException('Onbekende klas.');
+            $student=(object)['gebruikersnaam'=>$external['username'],'voornaam'=>$external['first'],'naam'=>$external['last'],'klasnaam'=>$class];
+        } else {
+            $student=self::students($config)->firstWhere('id',$id);
+        }
         if (!$student) throw new \RuntimeException('Leerling buiten bereik.');
         $username=mb_strtolower(trim($student->gebruikersnaam));
         if (!preg_match('/^[a-z0-9._-]{1,100}$/D',$username)) throw new \RuntimeException('Ongeldige gebruikersnaam.');
-        if (DB::table('leerlingen')->where('schoolid',1)->where('gebruikersnaam',$username)->count()!==1) throw new \RuntimeException('Dubbele identiteit.');
+        if (DB::table('leerlingen')->where('schoolid',1)->where('gebruikersnaam',$username)->count()!==($external===null?1:0)) throw new \RuntimeException('Dubbele identiteit of bestaande LVS-leerling.');
         if ($operation==='create' && strlen($username)>20) throw new \RuntimeException('SAM-naam te lang.');
         $class=$student->klasnaam;$year=AdStudentPreview::classYear($class);
         $map=$config['class_map'][$class]??[];

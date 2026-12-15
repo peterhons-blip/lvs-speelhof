@@ -229,6 +229,16 @@
     @foreach(\App\Services\AdManualStudent::students($config) as $student)<option value="{{ $student->id }}">{{ $student->naam }} {{ $student->voornaam }} · {{ $student->klasnaam }} · {{ $student->gebruikersnaam }}</option>@endforeach
     </select></div>
     <div class="ad-actions"><button class="library-button ad-secondary" name="operation" value="move">Verplaats naar LVS-klas testen</button><button class="library-button library-button-primary" name="operation" value="create">Toevoegen aan AD testen</button></div></form>
+    <details class="ad-advanced" style="margin-top:20px"><summary>Nieuw account handmatig invoeren (zonder LVS-leerling)</summary>
+    <p class="ad-field-help">Maakt alleen een AD-account aan, geen leerling in LVS. Dit account zal bij een volgende testsynchronisatie als onbekend worden weergegeven.</p>
+    <form method="post" action="{{ route('beheer.ad.manual') }}">@csrf
+    <input type="hidden" name="student_id" value="0"><input type="hidden" name="operation" value="create">
+    <div class="ad-form-grid">
+    <div class="library-field"><label for="ad-new-first">Voornaam</label><input id="ad-new-first" name="first" required maxlength="64"></div>
+    <div class="library-field"><label for="ad-new-last">Familienaam</label><input id="ad-new-last" name="last" required maxlength="64"></div>
+    <div class="library-field"><label for="ad-new-username">Gebruikersnaam</label><input id="ad-new-username" name="username" required maxlength="20" pattern="[a-zA-Z0-9._-]+" autocomplete="off"></div>
+    <div class="library-field"><label for="ad-new-class">Klas</label><select id="ad-new-class" name="class_id" required><option value="">Selecteer klas</option>@foreach(\App\Services\AdManualStudent::classes($config) as $class)<option value="{{ $class->id }}">{{ $class->klasnaam }}</option>@endforeach</select></div>
+    </div><div class="ad-actions"><button class="library-button library-button-primary">Handmatig account testen</button></div></form></details>
     @if(isset($manual))
         @if($manual['status']==='preview')
         <div class="ad-breakdown"><h3>Voorgestelde wijziging (nog niets uitgevoerd)</h3><dl>
@@ -236,7 +246,7 @@
         <div><dt>Oude rechtstreekse klasgroepen verwijderen</dt><dd>{{ implode('; ',$manual['remove'])?:'Geen' }}</dd></div></dl>
         <p>Bevestigen voert een echte wijziging uit. Persoonlijke groepen blijven behouden. Bevestiging is vijf minuten geldig.</p>
         <form method="post" action="{{ route('beheer.ad.manual') }}" onsubmit="return confirm('Echte wijziging in Active Directory uitvoeren voor deze leerling?')">@csrf
-        <input type="hidden" name="student_id" value="{{ $data['student_id'] }}"><input type="hidden" name="operation" value="{{ $data['operation'] }}"><input type="hidden" name="token" value="{{ $manual['token'] }}"><input type="hidden" name="confirm" value="1">
+        <input type="hidden" name="student_id" value="{{ $data['student_id'] }}"><input type="hidden" name="operation" value="{{ $data['operation'] }}">@if((int)$data['student_id']===0)@foreach(['first','last','username','class_id'] as $field)<input type="hidden" name="{{ $field }}" value="{{ $data[$field] }}">@endforeach @endif<input type="hidden" name="token" value="{{ $manual['token'] }}"><input type="hidden" name="confirm" value="1">
         <div class="ad-actions"><button class="library-button library-button-primary">Bevestigen en uitvoeren</button></div></form></div>
         @elseif($manual['status']==='success')<p role="status">AD-wijziging uitgevoerd en gecontroleerd.</p>
         @else<p role="alert">Actie niet voltooid (fase: {{ $manual['stage']??'onbekend' }}). Mogelijk zijn deelwijzigingen uitgevoerd. Controleer AD en voer eerst opnieuw een test uit.</p>@endif
