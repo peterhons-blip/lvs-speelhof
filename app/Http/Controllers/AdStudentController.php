@@ -358,9 +358,46 @@ final class AdStudentController extends Controller
                 \App\Services\AdDeparture::observe($cfg,$directory,now('Europe/Brussels')->format('Y-m-d'));
                 return $count;
             });
+            $request->session()->put('ad_departure_exceptions',\App\Services\AdDeparture::exceptions($cfg,$directory));
             return redirect()->route('beheer.ad.index')->with('success',"$count nieuwe gecontroleerde koppelingen. Geen AD-wijzigingen uitgevoerd.")->with('ad_tab','departures');
         } catch (\Throwable $e) {
             return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Registratie mislukt. Controleer AD-verbinding en instellingen.'])->with('ad_tab','departures');
+        } finally {$lock->release();}
+    }
+
+    public function departureResolve(Request $request,LibraryAccess $access)
+    {
+        $this->authorizeAd($request,$access);
+        abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
+        $data=$request->validate(['student_id'=>'required|integer|min:1','guid'=>'required|uuid']);
+        $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',1800);
+        if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.'])->with('ad_tab','departures');
+        try {
+            [$cfg]=$this->settings();
+            $directory=AdStudentPreview::readDirectory($cfg,false);
+            $candidate=collect(\App\Services\AdDeparture::exceptions($cfg,$directory))->first(fn($c)=>$c['id']===(int)$data['student_id'] && $c['guid']===strtolower($data['guid']));
+            if (!$candidate || !$candidate['allowed']) throw new \RuntimeException('identity');
+            $row=DB::transaction(function() use ($candidate,$cfg,$access,$request) {
+                $domain=strtolower($cfg['domain']);
+                $link=DB::table('ad_student_links')->where('school_id',1)->where('student_id',$candidate['id'])->first();
+                if (!$link) DB::table('ad_student_links')->insert(['school_id'=>1,'student_id'=>$candidate['id'],'domain'=>$domain,'object_guid'=>$candidate['guid'],'actor_id'=>$access->staffId($request),'created_at'=>now(),'updated_at'=>now()]);
+                elseif ($link->domain!==$domain || strtolower($link->object_guid)!==$candidate['guid']) throw new \RuntimeException('link');
+                $day=now('Europe/Brussels')->format('Y-m-d');
+                DB::table('ad_departure_tracking')->insertOrIgnore(['school_id'=>1,'student_id'=>$candidate['id'],'domain'=>$domain,'object_guid'=>$candidate['guid'],'username'=>$candidate['sam'],'first_seen'=>$day,'last_seen'=>$day,'observations'=>1,'status'=>$candidate['enabled']?'pending':'disabled','created_at'=>now(),'updated_at'=>now()]);
+                $row=DB::table('ad_departure_tracking')->where('school_id',1)->where('student_id',$candidate['id'])->first();
+                if (!$row || $row->object_guid!==$candidate['guid'] || !in_array($row->status,['pending','disabled'],true)) throw new \RuntimeException('tracking');
+                return $row;
+            });
+            $request->session()->forget('ad_departure_exceptions');
+            $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>1,'actor_id'=>$access->staffId($request),'student_id'=>$row->student_id,'operation'=>'archive','status'=>'started','created_at'=>now(),'updated_at'=>now()]);
+            DB::table('ad_departure_tracking')->where('id',$row->id)->update(['status'=>'unconfirmed','updated_at'=>now()]);
+            try {$result=\App\Services\AdDeparture::disable($cfg,$row,'archive');} catch (\Throwable $e) {$result=['status'=>'unconfirmed','stage'=>'exception'];}
+            DB::table('ad_batch_history')->where('id',$audit)->update(['status'=>$result['status'],'stage'=>substr((string)($result['stage']??''),0,100),'updated_at'=>now()]);
+            if ($result['status']!=='success') throw new \RuntimeException('archive');
+            DB::table('ad_departure_tracking')->where('id',$row->id)->update(['status'=>'archived','updated_at'=>now()]);
+            return redirect()->route('beheer.ad.index')->with('success','Identiteit gekoppeld en AD-account gearchiveerd.')->with('ad_tab','departures');
+        } catch (\Throwable $e) {
+            return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Koppeling of archivering geweigerd of niet bevestigd. Controleer de historiek en registreer de kandidaten opnieuw.'])->with('ad_tab','departures');
         } finally {$lock->release();}
     }
 

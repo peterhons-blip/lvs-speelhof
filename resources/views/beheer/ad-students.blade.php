@@ -471,6 +471,21 @@
     <div class="ad-metric ad-metric-attention"><span>Opvolging vereist</span><strong>{{ $departures->whereIn('status',['returned','review','unconfirmed'])->count() }}</strong></div>
     <div class="ad-metric"><span>Verwijderd</span><strong>{{ $departures->where('status','deleted')->count() }}</strong></div>
     </div>
+    @if(session()->has('ad_departure_exceptions'))
+    @php($exceptions=session('ad_departure_exceptions',[]))
+    <details class="ad-advanced" @if(count($exceptions)) open @endif>
+    <summary>Identiteit te bevestigen ({{ count($exceptions) }})</summary>
+    <p>Vergelijk beide identiteiten. Alleen een unieke inactieve LVS-leerling zonder conflicten kan handmatig gekoppeld en gearchiveerd worden. Onbekende accounts worden hier niet verwerkt.</p>
+    <div class="library-table-wrap"><table class="library-table"><thead><tr><th>LVS (inactief)</th><th>Active Directory</th><th>Reden</th><th>Actie</th></tr></thead><tbody>
+    @forelse($exceptions as $candidate)
+    <tr><td><strong>{{ $candidate['lvs_name'] }}</strong><br>{{ $candidate['sam'] }}</td><td><strong>{{ $candidate['ad_name'] }}</strong><br>{{ $candidate['upn'] }}<details class="ad-dn"><summary>OU-pad</summary>{{ $candidate['dn'] }}</details></td><td>{{ implode(' · ',$candidate['reasons']) }}</td><td>
+    @if($candidate['allowed'] && app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
+    <form method="post" action="{{ route('beheer.ad.departureResolve') }}">@csrf<input type="hidden" name="student_id" value="{{ $candidate['id'] }}"><input type="hidden" name="guid" value="{{ $candidate['guid'] }}"><button type="submit" class="library-button ad-secondary">Koppelen en archiveren</button></form>
+    @else<span class="ad-result-status ad-result-review">Conflict oplossen</span>@endif
+    </td></tr>
+    @empty<tr><td colspan="4">Geen uitzonderingen gevonden.</td></tr>@endforelse
+    </tbody></table></div></details>
+    @endif
     <div class="ad-departure-tools">
         <div class="library-field"><label for="ad-departure-search">Leerling zoeken</label><input id="ad-departure-search" type="search" placeholder="Naam of gebruikersnaam"></div>
         <div class="library-field"><label for="ad-departure-status">Status</label><select id="ad-departure-status"><option value="">Alle statussen</option>@foreach($departureLabels as $key=>$label)<option value="{{ $key }}">{{ $label }}</option>@endforeach</select></div>

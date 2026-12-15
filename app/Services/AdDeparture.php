@@ -39,6 +39,43 @@ final class AdDeparture
         return $count;
     }
 
+    /** Return candidates excluded by automatic registration, with hard blockers separate from name differences. */
+    public static function exceptions(array $cfg,array $directory): array
+    {
+        $domain=strtolower($cfg['domain']);
+        $years=array_values(array_intersect([3,4,5,6,7],array_map('intval',$cfg['years'])));
+        $students=DB::table('leerlingen')->get(['id','schoolid','active','gebruikersnaam','voornaam','naam']);
+        $byName=$students->groupBy(fn($s)=>mb_strtolower(trim((string)$s->gebruikersnaam)));
+        $users=collect($directory['users']);
+        $links=DB::table('ad_student_links')->get();
+        $exclusions=DB::table('ad_identity_exclusions')->where('domain',$domain)->pluck('object_guid')->map(fn($g)=>strtolower($g))->all();
+        $result=[];
+        foreach ($users as $u) {
+            if (!in_array(AdStudentPreview::campusYear($u['dn'],$cfg['student_ou']),$years,true)) continue;
+            $username=mb_strtolower(trim((string)$u['sam']));
+            $matches=$byName->get($username,collect());
+            $inactive=$matches->filter(fn($s)=>(int)$s->schoolid===1 && (int)$s->active===0);
+            if ($inactive->isEmpty()) continue;
+            $guid=strtolower($u['guid']);
+            $student=$inactive->first();
+            $link=$links->first(fn($l)=>(int)$l->school_id===1 && (int)$l->student_id===(int)$student->id);
+            if ($link && strcasecmp($link->domain,$domain)===0 && strcasecmp($link->object_guid,$guid)===0 && DB::table('ad_departure_tracking')->where('school_id',1)->where('student_id',$student->id)->exists()) continue;
+            $block=[];
+            if ($matches->count()!==1) $block[]='Meerdere LVS-records met dezelfde gebruikersnaam';
+            if (!preg_match('/^[a-z0-9._-]{1,20}$/D',$username)) $block[]='Ongeldige gebruikersnaam';
+            if ($users->filter(fn($a)=>strcasecmp($a['sam'],$username)===0 || strcasecmp((string)$a['upn'],$username.'@'.$cfg['upn_suffix'])===0)->count()!==1) $block[]='Conflicterende AD-identiteit';
+            if ($link && (strcasecmp($link->domain,$domain)!==0 || strcasecmp($link->object_guid,$guid)!==0)) $block[]='Leerling heeft een andere AD-koppeling';
+            if ($links->contains(fn($l)=>strcasecmp($l->domain,$domain)===0 && strcasecmp($l->object_guid,$guid)===0 && ((int)$l->school_id!==1 || (int)$l->student_id!==(int)$student->id))) $block[]='AD-account is al aan een andere leerling gekoppeld';
+            if (in_array($guid,$exclusions,true)) $block[]='Eerdere beslissing: naamgenoot';
+            if ($students->contains(fn($a)=>(int)$a->active===1 && (bool)AdIdentity::candidates([$u],(string)$a->voornaam,(string)$a->naam))) $block[]='Naam komt ook overeen met een actieve leerling';
+            $reasons=$block;
+            if (strcasecmp((string)$u['upn'],$username.'@'.$cfg['upn_suffix'])!==0) $reasons[]='UPN wijkt af';
+            if (AdIdentity::normalize((string)($u['first']??''))!==AdIdentity::normalize((string)$student->voornaam) || AdIdentity::normalize((string)($u['last']??''))!==AdIdentity::normalize((string)$student->naam)) $reasons[]='Voornaam of achternaam wijkt af';
+            $result[]=['id'=>(int)$student->id,'guid'=>$guid,'lvs_name'=>trim($student->voornaam.' '.$student->naam),'ad_name'=>trim(($u['first']??'').' '.($u['last']??''))?:$u['name'],'sam'=>$username,'upn'=>(string)$u['upn'],'dn'=>$u['dn'],'enabled'=>(bool)$u['enabled'],'reasons'=>$reasons?:['Nog niet geregistreerd'],'allowed'=>!$block];
+        }
+        return $result;
+    }
+
     public static function observe(array $cfg,array $directory,string $day): array
     {
         $table=DB::table('ad_departure_tracking')->where('school_id',1);
