@@ -48,6 +48,11 @@
     .ad-policy{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
     .ad-policy span{border:1px solid #dbe3eb;background:#fff;padding:6px 10px;border-radius:6px;font-size:.8rem}
     .ad-action-form{margin:0}
+    .ad-option-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .ad-option{display:flex;align-items:flex-start;gap:10px;border:1px solid #dbe3eb;border-radius:8px;padding:12px 14px;font-size:.88rem;line-height:1.45;cursor:pointer}
+    .ad-option:has(input:checked){background:#fff4f8;border-color:#d58aa6}
+    .ad-option input{accent-color:#c50046;flex-shrink:0;margin-top:3px}
+    @media(max-width:850px){.ad-option-grid{grid-template-columns:1fr}}
     .ad-token-list{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
     .ad-token-list code{font-size:.82rem;background:#f0f4f8;border:1px solid #dbe3eb;padding:4px 7px;border-radius:5px}
     .ad-field-help{font-size:.83rem;color:#53657a;margin:8px 0}
@@ -146,7 +151,29 @@
             <div class="library-field"><label for="ad-password">Initieel wachtwoord of wachtwoordsjabloon</label><input id="ad-password" name="initial_password" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="{{ $passwordSet?'Ingesteld — leeg laten om te behouden':'Nog niet ingesteld' }}" maxlength="128"><p class="library-help">De nieuwe invoer is zichtbaar. Een eerder opgeslagen sjabloon wordt niet teruggestuurd naar de browser. Beschikbare variabelen:</p><div class="ad-token-list">
             @foreach(\App\Services\AdPasswordTemplate::TOKENS as $token)<code>{{ $token }}</code> @endforeach
             </div><p class="ad-field-help">Je kunt ook uitsluitend &lt;gebruikersnaam&gt; gebruiken. Dit is voorspelbaar; een willekeurig tijdelijk wachtwoord is veiliger. De geldende AD-policy wordt bij toekomstige accountaanmaak gecontroleerd.</p></div>
-            <label><input type="checkbox" name="change_password" value="1" @checked($config['change_password'])> Wachtwoord wijzigen bij eerste aanmelding (toekomstige optie)</label>
+    <fieldset class="ad-scope"><legend>Accountopties</legend>
+    <p>Standaardwaarden voor toekomstige nieuwe accounts. Bestaande accounts worden niet gewijzigd.</p>
+    <div class="ad-option-grid">
+    @foreach(['change_password'=>'Wachtwoord wijzigen bij volgende aanmelding','cannot_change_password'=>'Gebruiker kan wachtwoord niet wijzigen','password_never_expires'=>'Wachtwoord verloopt nooit','account_enabled'=>'Nieuw account onmiddellijk actief'] as $key=>$label)
+    <label class="ad-option"><input type="checkbox" name="{{ $key }}" value="1" @checked($config[$key])><span>{{ $label }}</span></label>
+    @endforeach
+    </div>
+    <div class="library-field" style="margin-top:16px"><label for="ad-expiry">Account verloopt op</label><input id="ad-expiry" type="date" name="account_expiry" value="{{ $config['account_expiry'] }}"><p class="ad-field-help">Leeg laten als het account nooit mag verlopen.</p></div>
+    <p class="ad-field-help">Omkeerbare wachtwoordversleuteling blijft uitgeschakeld. Verplicht wijzigen bij eerste aanmelding kan niet samen met nooit verlopen of niet kunnen wijzigen.</p>
+    </fieldset>
+    <fieldset class="ad-scope"><legend>Organisatiegegevens</legend>
+    <p>Standaard AD-attributen voor deze school.</p>
+    <div class="ad-form-grid">
+    @foreach(['title'=>'Functie','department'=>'Afdeling','company'=>'Bedrijf','description'=>'Beschrijving'] as $key=>$label)
+    <div class="library-field"><label for="ad-org-{{ $key }}">{{ $label }}</label><input id="ad-org-{{ $key }}" name="{{ $key }}" value="{{ $config[$key] }}" maxlength="{{ $key==='description'?256:64 }}"></div>
+    @endforeach
+    </div>
+    <label class="ad-option"><input type="checkbox" name="check_organization" value="1" @checked($config['check_organization'])><span>Organisatiegegevens van bestaande accounts vergelijken tijdens de testsynchronisatie</span></label>
+    </fieldset>
+    <fieldset class="ad-scope"><legend>Groepslidmaatschappen</legend>
+    <div class="ad-breakdown"><dl><div><dt>Klasgroep</dt><dd>Automatisch volgens LVS-klas</dd></div><div><dt>Primaire groep</dt><dd>Domain Users</dd></div><div><dt>Overige bestaande groepen</dt><dd>Behouden</dd></div></dl></div>
+    <p class="ad-field-help">De testsynchronisatie houdt rekening met rechtstreekse en indirecte klaslidmaatschappen. Er worden geen groepen gewijzigd.</p>
+    </fieldset>
 
     <p>Gebruikersnaam: Smartschool-gebruikersnaam. Weergavenaam: Voornaam Familienaam. Mailattribuut: leeg. Bestaande wachtwoorden blijven ongewijzigd.</p>
     <div class="ad-actions"><button class="library-button library-button-primary">Accountinstellingen opslaan</button></div></form></section>
@@ -188,7 +215,7 @@
     @if($report!==null)
     <section id="ad-results" class="library-form-card"><h2>Resultaat testsynchronisatie</h2><p>Momentopname: {{ now()->format('d/m/Y H:i:s') }} · Geen AD-wijzigingen uitgevoerd.</p>
     <p>{{ count($report['rows']) }} actieve LVS-leerlingen · {{ $report['ad_count'] }} AD-accounts binnen schoolbereik · {{ $differences->count() }} met aandachtspunten · {{ $report['unmatched'] }} AD-accounts binnen schoolbereik zonder actieve LVS-match (geen actie). Andere leerjaren en overige OU's zijn uitgesloten.</p>
-    <div class="ad-form-grid"><div class="library-field"><label for="ad-search">Zoeken</label><input id="ad-search" type="search" placeholder="Naam, gebruikersnaam of klas"></div><div class="library-field"><label for="ad-filter">Type aandachtspunt</label><select id="ad-filter"><option value="">Alle aandachtspunten</option>@foreach(['Account niet gevonden'=>'Account ontbreekt','lange gebruikersnaam'=>'Lange gebruikersnaam','OU controleren'=>'Verkeerde OU','Klaslidmaatschap'=>'Klaslidmaatschap','Oude klasgroep'=>'Oude klasgroep','Klas-OU ontbreekt'=>'Ontbrekende OU','Klasgroep ontbreekt'=>'Ontbrekende groep','Handmatige controle'=>'Handmatige controle','uitgeschakeld'=>'Uitgeschakeld','buiten schoolbereik'=>'Buiten bereik'] as $value=>$label)<option value="{{ $value }}">{{ $label }}</option>@endforeach</select></div></div><p id="ad-visible-count" aria-live="polite"></p>
+    <div class="ad-form-grid"><div class="library-field"><label for="ad-search">Zoeken</label><input id="ad-search" type="search" placeholder="Naam, gebruikersnaam of klas"></div><div class="library-field"><label for="ad-filter">Type aandachtspunt</label><select id="ad-filter"><option value="">Alle aandachtspunten</option>@foreach(['Account niet gevonden'=>'Account ontbreekt','lange gebruikersnaam'=>'Lange gebruikersnaam','OU controleren'=>'Verkeerde OU','Klaslidmaatschap'=>'Klaslidmaatschap','Oude klasgroep'=>'Oude klasgroep','Klas-OU ontbreekt'=>'Ontbrekende OU','Klasgroep ontbreekt'=>'Ontbrekende groep','Handmatige controle'=>'Handmatige controle','uitgeschakeld'=>'Uitgeschakeld','buiten schoolbereik'=>'Buiten bereik','wijkt af'=>'Organisatiegegevens'] as $value=>$label)<option value="{{ $value }}">{{ $label }}</option>@endforeach</select></div></div><p id="ad-visible-count" aria-live="polite"></p>
     <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Gebruikersnaam</th><th>Klas</th><th>Doel-OU en groep</th><th>Controle</th></tr></thead><tbody>
     @foreach($differences as $row)<tr data-ad-result data-issues="{{ implode(' · ',$row['actions']) }}"><td>{{ $row['name'] }}</td><td>{{ $row['username'] }}</td><td>{{ $row['class'] }}</td><td><span class="ad-target">{{ $row['group'] ?: 'Niet bepaald' }}</span>@if($row['target'])<details class="ad-dn"><summary>OU-pad bekijken</summary>{{ $row['target'] }}</details>@endif</td><td>{{ implode(' · ',$row['actions']) }}</td></tr>@endforeach
     </tbody></table></div></section>

@@ -14,8 +14,8 @@ try {
         @{connected=$true;domain=[string]$root.defaultNamingContext;student_ou=$studentRoot.DistinguishedName;group_ou=$groupRoot.DistinguishedName;min_length=$policy.MinPasswordLength;complexity=[bool]$policy.ComplexityEnabled} | ConvertTo-Json -Compress
         exit 0
     }
-    $users = @(Get-ADUser -Filter * -SearchBase $studentRoot.DistinguishedName -SearchScope Subtree -Server $cfg.server -Properties memberOf,Enabled,UserPrincipalName | ForEach-Object {
-        @{sam=$_.SamAccountName;upn=$_.UserPrincipalName;dn=$_.DistinguishedName;enabled=[bool]$_.Enabled;groups=@($_.memberOf | Where-Object { $_ })}
+    $users = @(Get-ADUser -Filter * -SearchBase $studentRoot.DistinguishedName -SearchScope Subtree -Server $cfg.server -Properties memberOf,Enabled,UserPrincipalName,title,department,company,description | ForEach-Object {
+        @{sam=$_.SamAccountName;upn=$_.UserPrincipalName;title=$_.Title;department=$_.Department;company=$_.Company;description=$_.Description;dn=$_.DistinguishedName;enabled=[bool]$_.Enabled;groups=@($_.memberOf | Where-Object { $_ })}
     })
     $ous = @(Get-ADOrganizationalUnit -Filter * -SearchBase $studentRoot.DistinguishedName -SearchScope Subtree -Server $cfg.server | ForEach-Object {$_.DistinguishedName})
     $groups = @(Get-ADGroup -Filter * -SearchBase $groupRoot.DistinguishedName -SearchScope Subtree -Server $cfg.server -Properties memberOf | ForEach-Object {@{name=$_.Name;dn=$_.DistinguishedName;category=[string]$_.GroupCategory;parents=@($_.memberOf | Where-Object { $_ })}})

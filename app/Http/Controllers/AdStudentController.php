@@ -15,7 +15,10 @@ final class AdStudentController extends Controller
     private function settings(): array
     {
         $row=DB::table('ad_sync_settings')->where('school_id',1)->first();
-        return [array_replace(AdStudentPreview::defaults(),$row?json_decode($row->configuration,true,512,JSON_THROW_ON_ERROR):[]), (bool)$row?->initial_password];
+        $saved=$row?json_decode($row->configuration,true,512,JSON_THROW_ON_ERROR):[];
+        $config=array_replace(AdStudentPreview::defaults(),$saved);
+        if (!array_key_exists('password_never_expires',$saved) && !empty($config['change_password'])) $config['password_never_expires']=false;
+        return [$config,(bool)$row?->initial_password];
     }
     public function index(Request $request,LibraryAccess $access)
     {
@@ -44,7 +47,20 @@ final class AdStudentController extends Controller
         $config=collect($data)->except(['initial_password','class_map','change_password','mapping'])->all();
         $config['years']=array_map('intval',$data['years']);
         sort($config['years']);
-        $config['change_password']=$request->boolean('change_password');
+        // Preserve account defaults when saving another tab.
+        [$previous]=$this->settings();
+        foreach (['change_password','password_never_expires','cannot_change_password','account_enabled','account_expiry','title','department','company','description','check_organization'] as $key) $config[$key]=$previous[$key];
+        if ($request->input('ad_tab')==='accounts') {
+            $account=$request->validate([
+                'password_never_expires'=>'nullable|in:1','cannot_change_password'=>'nullable|in:1',
+                'account_enabled'=>'nullable|in:1','account_expiry'=>'nullable|date_format:Y-m-d',
+                'title'=>'nullable|string|max:64','department'=>'nullable|string|max:64','company'=>'nullable|string|max:64',
+                'description'=>'nullable|string|max:256','check_organization'=>'nullable|in:1',
+            ]);
+            foreach (['change_password','password_never_expires','cannot_change_password','account_enabled','check_organization'] as $key) $config[$key]=$request->boolean($key);
+            foreach (['account_expiry','title','department','company','description'] as $key) $config[$key]=$account[$key]??null;
+            if ($config['change_password'] && ($config['password_never_expires'] || $config['cannot_change_password'])) return back()->withErrors(['change_password'=>'Verplicht wijzigen bij eerste aanmelding kan niet samen met nooit verlopen of niet kunnen wijzigen.'])->with('ad_tab','accounts');
+        }
         $map=json_decode($data['class_map']??'{}',true);
         if (!is_array($map)) return back()->withErrors(['class_map'=>'Gebruik een geldig JSON-object.']);
         if (isset($data['mapping'])) {
