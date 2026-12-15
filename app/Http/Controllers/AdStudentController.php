@@ -112,7 +112,12 @@ final class AdStudentController extends Controller
                 if ($apply) \Illuminate\Support\Facades\Log::notice('AD manual action started',['school_id'=>1,'student_id'=>(int)$data['student_id'],'actor'=>$access->staffId($request),'operation'=>$data['operation']]);
                 $manual=\App\Services\AdManualStudent::run($config,(int)$data['student_id'],$data['operation'],$apply,$apply?$pending['hash']:null,$external);
             } finally { $lock->release(); }
-        } catch (\Throwable $e) { return back()->withErrors(['ad'=>'AD-actie niet bevestigd. Controleer configuratie, identiteit, wachtwoord en rechten; voer opnieuw een test uit.'])->with('ad_tab','manual'); }
+        } catch (\Throwable $e) {
+            $safeMessages=['Niet vrijgegeven.','Ongeldige actie.','Onbekende klas.','Leerling buiten bereik.','Ongeldige gebruikersnaam.','Dubbele identiteit of bestaande LVS-leerling.','SAM-naam te lang.','Doel buiten bereik.','Stel eerst een wachtwoordsjabloon in.','Geen bevestigde AD-respons.','Ongeldig wachtwoordsjabloon.','Gegenereerd wachtwoord heeft een ongeldige lengte.'];
+            $message=in_array($e->getMessage(),$safeMessages,true)?$e->getMessage():'Technische fout tijdens AD-actie. Controleer de Laravel-log op de foutcategorie.';
+            \Illuminate\Support\Facades\Log::warning('AD manual action failed',['school_id'=>1,'operation'=>$data['operation'],'apply'=>$apply,'exception_type'=>get_class($e),'reason'=>in_array($e->getMessage(),$safeMessages,true)?$e->getMessage():'unexpected']);
+            return back()->withErrors(['ad'=>$message.($apply?' Controleer AD op eventuele deelwijzigingen voordat je opnieuw test.':' Er is geen schrijfopdracht uitgevoerd.')])->with('ad_tab','manual');
+        }
         if ($manual['status']==='preview') {
             $manual['token']=bin2hex(random_bytes(24));
             $request->session()->put('ad_manual_pending',['id'=>(int)$data['student_id'],'operation'=>$data['operation'],'external'=>$external,'hash'=>$manual['hash'],'token'=>$manual['token'],'expires'=>time()+300]);
