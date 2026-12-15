@@ -57,6 +57,10 @@
     .ad-identity-choice{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:14px;border:1px solid #dbe3eb;border-radius:9px;background:#fff;min-width:0;overflow-wrap:anywhere}
     .ad-identity-choice h4,.ad-identity-choice p{margin:0}.ad-identity-choice p{font-size:.85rem;line-height:1.5}.ad-identity-choice button{margin-top:auto}
     @media(max-width:900px){.ad-identity-choices{grid-template-columns:1fr}}
+    .ad-batch-toolbar{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;border:1px solid #dbe3eb;border-radius:10px;background:#f7f9fb;padding:16px;margin:20px 0}
+    .ad-batch-intro{flex:1 1 240px;min-width:0;align-self:center}.ad-batch-intro p{font-size:.85rem;color:#53657a;margin:5px 0 0}
+    .ad-batch-controls{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}.ad-batch-limit{margin:0;min-width:145px}.ad-batch-limit label{display:block;margin-bottom:6px;font-size:.82rem;font-weight:600}.ad-batch-limit select,.ad-batch-controls .library-button{height:44px;min-height:44px;margin:0;box-sizing:border-box}.ad-batch-limit select{width:100%}
+    @media(max-width:580px){.ad-batch-controls{width:100%}.ad-batch-limit{flex:1 1 100%}.ad-batch-controls .library-button{width:100%}}
     .ad-token-list{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
     .ad-token-list code{font-size:.82rem;background:#f0f4f8;border:1px solid #dbe3eb;padding:4px 7px;border-radius:5px}
     .ad-field-help{font-size:.83rem;color:#53657a;margin:8px 0}
@@ -293,7 +297,11 @@
     @if(!\Illuminate\Support\Facades\Schema::hasTable('ad_batch_history'))
     <p>Voer eerst de migratie voor AD-bulkhistoriek uit.</p>
     @elseif(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
-    <form method="post" action="{{ route('beheer.ad.batch') }}">@csrf<div class="ad-actions"><label>Maximum <select name="limit">@foreach([5,10,25] as $limit)<option value="{{ $limit }}" @selected(($batchLimit??5)===$limit)>{{ $limit }} leerlingen</option>@endforeach</select></label><button class="library-button library-button-primary">Leerlingen voorbereiden</button></div></form>
+    <form method="post" action="{{ route('beheer.ad.batch') }}">@csrf
+    <div class="ad-batch-toolbar">
+        <div class="ad-batch-intro"><strong>Nieuwe synchronisatie voorbereiden</strong><p>Kies het maximum aantal leerlingen. Je bevestigt de wijzigingen pas na de controle.</p></div>
+        <div class="ad-batch-controls"><div class="library-field ad-batch-limit"><label for="ad-batch-limit">Aantal leerlingen</label><select id="ad-batch-limit" name="limit">@foreach([5,10,25] as $limit)<option value="{{ $limit }}" @selected(($batchLimit??5)===$limit)>{{ $limit }} leerlingen</option>@endforeach</select></div><button type="submit" class="library-button library-button-primary">Leerlingen voorbereiden</button></div>
+    </div></form>
     @if(isset($batch))
     @if(!$batchDone)
     <h3>Voorgestelde acties — nog niets uitgevoerd</h3>
