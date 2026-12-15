@@ -39,7 +39,7 @@
                     <select id="default-school-id" name="default_school_id" required>
                         <option value="0" @selected((int)old('default_school_id',$defaultSchool?->id??0)===0)>Algemene schoolkeuzepagina</option>
                         @foreach($loginChoices as $choice)
-                            <option value="{{ $choice->id }}" @selected((int)old('default_school_id',$defaultSchool?->id??0)===$choice->id)>{{ $choice->name }}</option>
+                            <option value="{{ $choice->id }}" @selected((int)old('default_school_id',$defaultSchool?->id??0)===$choice->id)>{{ $schools->firstWhere('id',$choice->id)?->schoolnaam ?? $choice->name }}</option>
                         @endforeach
                     </select>
                     <small>Alleen beschikbare schoolportalen kunnen als standaard worden ingesteld.</small>
@@ -48,7 +48,7 @@
             </form>
             <div class="platform-default-preview">
                 <span>Huidige startpagina</span>
-                <strong>{{ $defaultSchool?->name??'Algemene schoolkeuzepagina' }}</strong>
+                <strong>{{ $defaultSchool ? ($schools->firstWhere('id',$defaultSchool->id)?->schoolnaam ?? $defaultSchool->name) : 'Algemene schoolkeuzepagina' }}</strong>
                 <a class="portal-central-link" href="{{ $defaultSchool?route('central.school.login',$defaultSchool->slug):route('central.schools.index') }}">Bekijk aanmeldpagina →</a>
             </div>
         @else
