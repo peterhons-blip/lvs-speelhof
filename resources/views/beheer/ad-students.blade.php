@@ -75,7 +75,7 @@
     @media(max-width:580px){.ad-split,.ad-form-grid{grid-template-columns:1fr}.ad-tabs button{padding:9px 10px}.ad-actions{justify-content:flex-start}.ad-metric{padding:12px}}
     </style>
     <nav class="ad-tabs" role="tablist" aria-label="Active Directory beheer">
-    @foreach(['overview'=>'Overzicht','connection'=>'Verbinding','accounts'=>'Accountinstellingen','classes'=>'Klaskoppelingen','manual'=>'Handmatig beheer','batch'=>'Bulksynchronisatie','history'=>'Historiek'] as $tab=>$label)
+    @foreach(['overview'=>'Overzicht','connection'=>'Verbinding','accounts'=>'Accountinstellingen','classes'=>'Klaskoppelingen','manual'=>'Handmatig beheer','batch'=>'Bulksynchronisatie','identities'=>'Accountkoppelingen','history'=>'Historiek'] as $tab=>$label)
     <button type="button" id="ad-tab-{{ $tab }}" role="tab" aria-controls="ad-panel-{{ $tab }}" aria-selected="{{ $tab==='overview'?'true':'false' }}" data-ad-tab="{{ $tab }}">{{ $label }}</button>
     @endforeach
     </nav>
@@ -226,9 +226,9 @@
     <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Gebruikersnaam</th><th>Klas</th><th>Doel-OU en groep</th><th>Controle</th></tr></thead><tbody>
     @foreach($differences as $row)<tr data-ad-result data-issues="{{ implode(' · ',$row['actions']) }}"><td>{{ $row['name'] }}</td><td>{{ $row['username'] }}</td><td>{{ $row['class'] }}</td><td><span class="ad-target">{{ $row['group'] ?: 'Niet bepaald' }}</span>@if($row['target'])<details class="ad-dn"><summary>OU-pad bekijken</summary>{{ $row['target'] }}</details>@endif</td><td>{{ implode(' · ',$row['actions']) }}
     @foreach($row['candidates']??[] as $candidate)
-    <div class="ad-breakdown" style="margin-top:8px"><strong>{{ $candidate['name'] }} · {{ $candidate['sam'] }}</strong><p>{{ $candidate['upn'] }}</p><details class="ad-dn"><summary>Huidige OU</summary>{{ $candidate['dn'] }}</details>
+    <div class="ad-breakdown" style="margin-top:8px"><strong>{{ $candidate['name'] }} · {{ $candidate['sam'] }}</strong><p>{{ $candidate['upn'] }}<br>AD-klas: <strong>{{ preg_match('/,OU=([^,]+),OU=[1-7]de,/i',$candidate['dn'],$adClass)?$adClass[1]:'Onbekend' }}</strong> · LVS-klas: <strong>{{ $row['class'] }}</strong></p><details class="ad-dn"><summary>Huidige OU</summary>{{ $candidate['dn'] }}</details>
     @if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && in_array(\App\Services\AdStudentPreview::campusYear($candidate['dn'],$config['student_ou']),[1,2,3,4,5,6,7],true))
-    <form method="post" action="{{ route('beheer.ad.link') }}" onsubmit="return confirm('Bevestig dat dit dezelfde leerling is. Alleen de LVS-koppeling wordt opgeslagen.')">@csrf<input type="hidden" name="student_id" value="{{ $row['id'] }}"><input type="hidden" name="guid" value="{{ $candidate['guid'] }}"><button class="library-button ad-secondary">Bestaand account koppelen</button></form>
+    <form method="post" action="{{ route('beheer.ad.link') }}" onsubmit="return event.submitter?.value==='exclude' || confirm('Bevestig dat dit dezelfde leerling is. Alleen de LVS-koppeling wordt opgeslagen.')">@csrf<input type="hidden" name="student_id" value="{{ $row['id'] }}"><input type="hidden" name="guid" value="{{ $candidate['guid'] }}"><div class="ad-actions"><button class="library-button ad-secondary" name="decision" value="exclude" onclick="return confirm('Dit is een andere leerling met dezelfde naam?')">Andere leerling (naamgenoot)</button><button class="library-button library-button-primary" name="decision" value="link">Bestaand account koppelen</button></div></form>
     @endif</div>
     @endforeach
     </td></tr>@endforeach
@@ -282,9 +282,9 @@
     <details class="ad-advanced" style="margin:8px 0"><summary>{{ $category }} ({{ count($rows) }})</summary>
     <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Klas</th><th>Aandachtspunt</th></tr></thead><tbody>
     @foreach($rows as $row)<tr><td>{{ $row['name'] }}<br>{{ $row['username'] }}</td><td>{{ $row['class'] }}</td><td>{{ implode(' · ',$row['actions']) }}
-    @foreach($row['candidates']??[] as $candidate)<div class="ad-breakdown"><strong>{{ $candidate['name'] }} · {{ $candidate['sam'] }}</strong><p>{{ $candidate['upn'] }}</p><details class="ad-dn"><summary>Huidige OU</summary>{{ $candidate['dn'] }}</details>
+    @foreach($row['candidates']??[] as $candidate)<div class="ad-breakdown"><strong>{{ $candidate['name'] }} · {{ $candidate['sam'] }}</strong><p>{{ $candidate['upn'] }}<br>AD-klas: <strong>{{ preg_match('/,OU=([^,]+),OU=[1-7]de,/i',$candidate['dn'],$adClass)?$adClass[1]:'Onbekend' }}</strong> · LVS-klas: <strong>{{ $row['class'] }}</strong></p><details class="ad-dn"><summary>Huidige OU</summary>{{ $candidate['dn'] }}</details>
     @if(in_array(\App\Services\AdStudentPreview::campusYear($candidate['dn'],$config['student_ou']),[1,2,3,4,5,6,7],true))
-    <form method="post" action="{{ route('beheer.ad.link') }}" onsubmit="return confirm('Bevestig dat dit dezelfde leerling is. Alleen de LVS-koppeling wordt opgeslagen.')">@csrf<input type="hidden" name="student_id" value="{{ $row['id'] }}"><input type="hidden" name="guid" value="{{ $candidate['guid'] }}"><button class="library-button ad-secondary">Bestaand account koppelen</button></form>
+    <form method="post" action="{{ route('beheer.ad.link') }}" onsubmit="return event.submitter?.value==='exclude' || confirm('Bevestig dat dit dezelfde leerling is. Alleen de LVS-koppeling wordt opgeslagen.')">@csrf<input type="hidden" name="student_id" value="{{ $row['id'] }}"><input type="hidden" name="guid" value="{{ $candidate['guid'] }}"><div class="ad-actions"><button class="library-button ad-secondary" name="decision" value="exclude" onclick="return confirm('Dit is een andere leerling met dezelfde naam?')">Andere leerling (naamgenoot)</button><button class="library-button library-button-primary" name="decision" value="link">Bestaand account koppelen</button></div></form>
     @endif</div>@endforeach
     </td></tr>@endforeach
     </tbody></table></div></details>@endforeach</div>
@@ -306,6 +306,18 @@
     @endif
     @endif
     @endif
+    </section></div>
+    <div id="ad-panel-identities" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-identities">
+    <section class="library-form-card"><h2>Accountkoppelingen en naamgenoten</h2><p>Opgeslagen beslissingen. Ongedaan maken wijzigt alleen LVS, niet Active Directory. Reeds uitgevoerde AD-verplaatsingen worden niet teruggedraaid.</p>
+    @if(\Illuminate\Support\Facades\Schema::hasTable('ad_identity_exclusions') && app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
+    @foreach(['link'=>'ad_student_links','exclusion'=>'ad_identity_exclusions'] as $kind=>$table)
+    <h3>{{ $kind==='link'?'Gekoppelde accounts':'Bevestigde naamgenoten' }}</h3>
+    <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>AD ObjectGUID</th><th>Datum</th><th>Actie</th></tr></thead><tbody>
+    @forelse(\Illuminate\Support\Facades\DB::table($table.' as a')->leftJoin('leerlingen as l',function($join){$join->on('l.id','=','a.student_id')->where('l.schoolid',1);})->where('a.school_id',1)->where('a.domain',strtolower($config['domain']))->orderByDesc('a.id')->get(['a.*','l.voornaam','l.naam','l.gebruikersnaam']) as $entry)
+    <tr><td>{{ trim($entry->voornaam.' '.$entry->naam) ?: 'Leerling #'.$entry->student_id }}<br>{{ $entry->gebruikersnaam }}</td><td style="overflow-wrap:anywhere">{{ $entry->object_guid }}</td><td>{{ $entry->created_at }}</td><td><form method="post" action="{{ route('beheer.ad.undoIdentity') }}" onsubmit="return confirm('Deze opgeslagen beslissing ongedaan maken?')">@csrf<input type="hidden" name="student_id" value="{{ $entry->student_id }}"><input type="hidden" name="guid" value="{{ $entry->object_guid }}"><input type="hidden" name="kind" value="{{ $kind }}"><button class="library-button ad-secondary">Ongedaan maken</button></form></td></tr>
+    @empty<tr><td colspan="4">Nog geen beslissingen.</td></tr>@endforelse
+    </tbody></table></div>
+    @endforeach @endif
     </section></div>
     <div id="ad-panel-history" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-history">
     <section class="library-form-card"><h2>Historiek</h2><p>Laatste 100 bulkacties. Individuele acties staan voorlopig in de Laravel-log.</p>@if(\Illuminate\Support\Facades\Schema::hasTable('ad_batch_history'))<div class="library-table-wrap"><table class="library-table"><thead><tr><th>Datum</th><th>Leerling-ID</th><th>Uitvoerder-ID</th><th>Actie</th><th>Status</th><th>Fase</th></tr></thead><tbody>@forelse(\Illuminate\Support\Facades\DB::table('ad_batch_history')->where('school_id',1)->orderByDesc('id')->limit(100)->get() as $entry)<tr><td>{{ $entry->created_at }}</td><td>{{ $entry->student_id }}</td><td>{{ $entry->actor_id }}</td><td>{{ $entry->operation }}</td><td>{{ $entry->status }}</td><td>{{ $entry->stage }}</td></tr>@empty<tr><td colspan="6">Nog geen bulkacties.</td></tr>@endforelse</tbody></table></div>@endif</section>

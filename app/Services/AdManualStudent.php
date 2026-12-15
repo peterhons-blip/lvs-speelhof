@@ -62,6 +62,8 @@ final class AdManualStudent
         $link=$external===null?DB::table('ad_student_links')->where('school_id',1)->where('student_id',$id)->first():null;
         if ($link && ($operation==='create' || strcasecmp($link->domain,$config['domain'])!==0)) throw new \RuntimeException('Bestaande AD-koppeling: handmatige controle nodig.');
         $data['linked_guid']=$link?->object_guid;
+        $data['ignored_guids']=$external===null?DB::table('ad_identity_exclusions')->where('school_id',1)->where('student_id',$id)->where('domain',strtolower($config['domain']))->orderBy('object_guid')->pluck('object_guid')->all():[];
+        $data['reserved_guids']=DB::table('ad_student_links')->where('domain',strtolower($config['domain']))->where(function($q) use ($id){$q->where('school_id','<>',1)->orWhere('student_id','<>',$id);})->orderBy('object_guid')->pluck('object_guid')->all();
         $encrypted=$operation==='create'?DB::table('ad_sync_settings')->where('school_id',1)->value('initial_password'):null;
         $data['config_hash']=hash('sha256',json_encode([array_diff_key($data,array_flip(['apply','expected'])),hash('sha256',(string)$encrypted),$config['auth_mode']??'windows',$config['service_username']??''],JSON_THROW_ON_ERROR));
         if ($operation==='create') {

@@ -79,6 +79,7 @@ final class AdStudentPreview
         $knownClasses=$students->pluck('klasnaam')->filter(fn($c)=>in_array(self::classYear((string)$c),$years,true))->unique()->sort()->values()->all();
         $localCounts=$students->groupBy(fn($s)=>mb_strtolower(trim((string)$s->gebruikersnaam)))->map->count();
         $links=DB::table('ad_student_links')->where('school_id',1)->get()->keyBy('student_id');
+        $exclusions=DB::table('ad_identity_exclusions')->where('school_id',1)->where('domain',strtolower($config['domain']))->get()->groupBy('student_id');
         $byGuid=$allUsers->keyBy(fn($u)=>strtolower($u['guid']));
         $result=[];
         foreach ($students as $student) {
@@ -112,7 +113,8 @@ final class AdStudentPreview
                     $matches=collect([$linked]);
                 }
                 if (!$link && $matches->isEmpty()) {
-                    $candidates=AdIdentity::candidates($allUsers->all(),(string)$student->voornaam,(string)$student->naam);
+                    $ignored=$exclusions->get($student->id,collect())->pluck('object_guid')->map(fn($g)=>strtolower($g))->all();
+                    $candidates=array_values(array_filter(AdIdentity::candidates($allUsers->all(),(string)$student->voornaam,(string)$student->naam),fn($u)=>!in_array(strtolower($u['guid']),$ignored,true)));
                     if ($candidates) {
                         $actions[]='Mogelijk bestaand AD-account op naam: identiteit bevestigen';
                         $result[]=['id'=>$student->id,'name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions,'candidates'=>array_map(fn($u)=>array_intersect_key($u,array_flip(['guid','name','sam','upn','dn'])),$candidates)];

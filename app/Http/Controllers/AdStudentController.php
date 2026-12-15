@@ -236,12 +236,29 @@ final class AdStudentController extends Controller
         return response()->view('beheer.ad-students',compact('ready','config','passwordSet','report','batch','batchToken','batchDone','batchDiagnostics','eligibleCount','attempts','nextOffset','offset','batchCategories'))->header('Cache-Control','no-store');
     }
 
+    public function undoIdentity(Request $request,LibraryAccess $access)
+    {
+        $this->authorizeAd($request,$access);
+        abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
+        $data=$request->validate(['student_id'=>'required|integer|min:1','guid'=>'required|uuid','kind'=>'required|in:link,exclusion']);
+        [$config]=$this->settings();
+        $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',180);
+        if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.']);
+        try {
+            $table=$data['kind']==='link'?'ad_student_links':'ad_identity_exclusions';
+            DB::table($table)->where('school_id',1)->where('student_id',$data['student_id'])->where('domain',strtolower($config['domain']))->where('object_guid',strtolower($data['guid']))->delete();
+            $request->session()->forget(['ad_batch_pending','ad_manual_pending']);
+            \Illuminate\Support\Facades\Log::notice('AD identity decision undone',['school_id'=>1,'student_id'=>$data['student_id'],'actor'=>$access->staffId($request),'kind'=>$data['kind']]);
+        } finally { $lock->release(); }
+        return redirect()->route('beheer.ad.index')->with('ad_tab','identities')->with('success','Beslissing ongedaan gemaakt. Er is niets gewijzigd in AD. Start een nieuwe testsynchronisatie.');
+    }
+
     public function link(Request $request,LibraryAccess $access)
     {
         $this->authorizeAd($request,$access);
         abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
         abort_unless(Schema::hasTable('ad_student_links'),503);
-        $data=$request->validate(['student_id'=>'required|integer|min:1','guid'=>'required|uuid']);
+        $data=$request->validate(['student_id'=>'required|integer|min:1','guid'=>'required|uuid','decision'=>'nullable|in:link,exclude']);
         [$config]=$this->settings();
         $student=\App\Services\AdManualStudent::students($config)->firstWhere('id',(int)$data['student_id']);
         abort_unless($student,404);
@@ -252,6 +269,13 @@ final class AdStudentController extends Controller
             $candidates=\App\Services\AdIdentity::candidates($ad['users'],(string)$student->voornaam,(string)$student->naam);
             $candidate=collect($candidates)->first(fn($u)=>strcasecmp($u['guid'],$data['guid'])===0);
             if (!$candidate || !in_array(AdStudentPreview::campusYear($candidate['dn'],$config['student_ou']),[1,2,3,4,5,6,7],true)) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Kandidaat niet meer beschikbaar of buiten leerlingenstructuur.']);
+            if (($data['decision']??'link')==='exclude') {
+                if (DB::table('ad_student_links')->where('school_id',1)->where('student_id',$student->id)->exists()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Maak eerst de bestaande koppeling ongedaan.']);
+                DB::table('ad_identity_exclusions')->updateOrInsert(['school_id'=>1,'student_id'=>$student->id,'domain'=>strtolower($config['domain']),'object_guid'=>strtolower($candidate['guid'])],['actor_id'=>$access->staffId($request),'created_at'=>now(),'updated_at'=>now()]);
+                $request->session()->forget(['ad_batch_pending','ad_manual_pending']);
+                return redirect()->route('beheer.ad.index')->with('success','Naamgenoot geregistreerd. Start een nieuwe testsynchronisatie. Er is niets gewijzigd in AD.');
+            }
+            if (DB::table('ad_identity_exclusions')->where('school_id',1)->where('student_id',$student->id)->where('domain',strtolower($config['domain']))->where('object_guid',strtolower($candidate['guid']))->exists()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Maak eerst de eerdere beslissing over deze naamgenoot ongedaan.']);
             $username=mb_strtolower(trim($student->gebruikersnaam));
             if (collect($ad['users'])->contains(fn($u)=>strcasecmp($u['guid'],$candidate['guid'])!==0 && (strcasecmp($u['sam'],$username)===0 || strcasecmp((string)$u['upn'],$username.'@'.$config['upn_suffix'])===0))) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Conflicterend AD-account gevonden.']);
             DB::table('ad_student_links')->insert(['school_id'=>1,'student_id'=>$student->id,'domain'=>strtolower($config['domain']),'object_guid'=>strtolower($candidate['guid']),'actor_id'=>$access->staffId($request),'created_at'=>now(),'updated_at'=>now()]);

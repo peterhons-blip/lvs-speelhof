@@ -39,11 +39,13 @@ try {
         if ($matches.Count -ne 0) { throw 'existing account' }
         $first=[string]$c.first;$last=[string]$c.last;$full=[string]$c.name;$reverse=$last+' '+$first
         $nameMatches=@(Get-ADUser -Filter {(GivenName -eq $first -and Surname -eq $last) -or Name -eq $full -or DisplayName -eq $full -or Name -eq $reverse -or DisplayName -eq $reverse} -SearchBase $c.domain_dn -Server $server @auth)
+        $nameMatches=@($nameMatches | Where-Object { $c.ignored_guids -notcontains ([string]$_.ObjectGUID) })
         if ($nameMatches.Count -gt 0) { throw 'possible existing identity' }
         $collision=@(Get-ADObject -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth)
         if ($collision.Count -ne 0) { throw 'identity collision' }
     } elseif ($c.operation -eq 'move') {
         if ($matches.Count -ne 1 -or !(InScope $matches[0].DistinguishedName)) { throw 'source' }
+        if ($c.reserved_guids -contains ([string]$matches[0].ObjectGUID)) { throw 'identity already linked to another student' }
         $u=$matches[0];$source=$u.DistinguishedName;$guid=[string]$u.ObjectGUID
         foreach ($dn in @($u.memberOf)) {
             if (!$dn -or $dn -eq $g.DistinguishedName -or !$dn.EndsWith(",$groupRoot",[StringComparison]::OrdinalIgnoreCase)) { continue }
