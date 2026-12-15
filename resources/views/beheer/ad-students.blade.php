@@ -493,7 +493,7 @@
     <tr data-unknown-row data-status="{{ $u['status'] }}"><td>@if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')<input type="checkbox" form="ad-unknown-form" name="ids[]" value="{{ $u['guid'] }}" data-unknown-check data-allowed="{{ $u['allowed']?'1':'0' }}" data-status="{{ $u['status'] }}" aria-label="Selecteer {{ $u['sam'] }}">@endif</td>
     <td><strong>{{ $u['name'] }}</strong><span class="ad-departure-sub">{{ $u['sam'] }} · {{ $u['upn'] }}</span></td>
     <td>{{ $u['enabled']?'Actief':'Uitgeschakeld' }} · {{ $u['year']?'Leerjaar '.$u['year']:'Archief' }}<details class="ad-dn"><summary>OU-pad</summary>{{ $u['dn'] }}</details></td>
-    <td>Aangemaakt: {{ $u['created']??'Onbekend' }}<span class="ad-departure-sub">Laatste aanmelding: {{ $u['last_logon']??'Onbekend' }}</span></td>
+    <td>Aangemaakt: {{ is_string($u['created']??null) && $u['created']!==''?$u['created']:'Onbekend' }}<span class="ad-departure-sub">Laatste aanmelding: {{ is_string($u['last_logon']??null) && $u['last_logon']!==''?$u['last_logon']:'Onbekend' }}</span></td>
     <td><span class="ad-result-status">{{ ['new'=>'Te beoordelen','keep'=>'Behouden','ignore'=>'Genegeerd','archived'=>'Gearchiveerd','unconfirmed'=>'Niet bevestigd'][$u['status']]??$u['status'] }}</span>@if($u['reasons'])<p class="ad-field-help">{{ implode(' · ',$u['reasons']) }}</p>@endif @if($u['matches'])<p class="ad-field-help">{{ implode(' · ',$u['matches']) }}</p>@endif</td></tr>
     @empty<tr><td colspan="5">Geen onbekende accounts gevonden.</td></tr>@endforelse
     </tbody></table></div>

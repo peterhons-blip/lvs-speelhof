@@ -6,6 +6,12 @@ use Symfony\Component\Process\Process;
 
 final class AdUnknownAccounts
 {
+    private static function dateText(mixed $value): ?string
+    {
+        if (is_array($value) && count($value)===1) $value=reset($value);
+        return is_string($value) && preg_match('/^\d{4}-\d{2}-\d{2}$/D',$value)?$value:null;
+    }
+
     public static function inventory(array $cfg,array $directory): array
     {
         $domain=strtolower($cfg['domain']);
@@ -32,7 +38,7 @@ final class AdUnknownAccounts
             if ($decision && $decision->username!==$sam) $reasons[]='Gebruikersnaam gewijzigd sinds beslissing';
             if ($decision && $decision->status==='unconfirmed') $reasons[]='Eerdere actie niet bevestigd';
             if ($decision && $decision->status==='archived' && (!$archived || $u['enabled'])) $reasons[]='Archiefstatus gewijzigd';
-            $result[]=['guid'=>$guid,'sam'=>$sam,'name'=>(string)$u['name'],'upn'=>$upn,'dn'=>$u['dn'],'year'=>$year,'enabled'=>(bool)$u['enabled'],'created'=>$u['created']??null,'last_logon'=>$u['last_logon']??null,'matches'=>$candidates->map(fn($a)=>trim($a->voornaam.' '.$a->naam).' ('.($a->active?'actief':'inactief').')')->values()->all(),'reasons'=>$reasons,'allowed'=>!$reasons,'status'=>$decision?->status??'new'];
+            $result[]=['guid'=>$guid,'sam'=>$sam,'name'=>(string)$u['name'],'upn'=>$upn,'dn'=>$u['dn'],'year'=>$year,'enabled'=>(bool)$u['enabled'],'created'=>self::dateText($u['created']??null),'last_logon'=>self::dateText($u['last_logon']??null),'matches'=>$candidates->map(fn($a)=>trim($a->voornaam.' '.$a->naam).' ('.($a->active?'actief':'inactief').')')->values()->all(),'reasons'=>$reasons,'allowed'=>!$reasons,'status'=>$decision?->status??'new'];
         }
         return collect($result)->sortBy('name',SORT_NATURAL|SORT_FLAG_CASE)->values()->all();
     }
