@@ -59,6 +59,9 @@ final class AdManualStudent
             'title'=>$config['title'],'department'=>$config['department'],'company'=>$config['company'],'description'=>$config['description'],
             'change_password'=>$config['change_password'],'never_expires'=>$config['password_never_expires'],'cannot_change'=>$config['cannot_change_password'],
             'enabled'=>$config['account_enabled'],'expiry'=>$config['account_expiry']];
+        $link=$external===null?DB::table('ad_student_links')->where('school_id',1)->where('student_id',$id)->first():null;
+        if ($link && ($operation==='create' || strcasecmp($link->domain,$config['domain'])!==0)) throw new \RuntimeException('Bestaande AD-koppeling: handmatige controle nodig.');
+        $data['linked_guid']=$link?->object_guid;
         $encrypted=$operation==='create'?DB::table('ad_sync_settings')->where('school_id',1)->value('initial_password'):null;
         $data['config_hash']=hash('sha256',json_encode([array_diff_key($data,array_flip(['apply','expected'])),hash('sha256',(string)$encrypted),$config['auth_mode']??'windows',$config['service_username']??''],JSON_THROW_ON_ERROR));
         if ($operation==='create') {

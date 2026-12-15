@@ -149,7 +149,7 @@ final class AdStudentController extends Controller
     {
         $this->authorizeAd($request,$access);
         abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
-        abort_unless(Schema::hasTable('ad_batch_history') && Schema::hasTable('ad_sync_settings'),503);
+        abort_unless(Schema::hasTable('ad_batch_history') && Schema::hasTable('ad_sync_settings') && Schema::hasTable('ad_student_links'),503);
         [$config,$passwordSet]=$this->settings();$ready=true;$report=null;
         if ($config['auth_mode']!=='service') return back()->withErrors(['ad'=>'Stel eerst het AD-serviceaccount in.'])->with('ad_tab','batch');
         $input=$request->validate(['confirm'=>'nullable|in:1','token'=>'nullable|string|max:64','selected'=>'nullable|array|max:5','selected.*'=>'integer|distinct']);
@@ -208,6 +208,31 @@ final class AdStudentController extends Controller
             return back()->withErrors(['ad'=>'Bulktest of uitvoering onderbroken. Controleer de historiek en AD voordat je opnieuw start.'])->with('ad_tab','batch');
         } finally { $lock->release(); }
         return response()->view('beheer.ad-students',compact('ready','config','passwordSet','report','batch','batchToken','batchDone'))->header('Cache-Control','no-store');
+    }
+
+    public function link(Request $request,LibraryAccess $access)
+    {
+        $this->authorizeAd($request,$access);
+        abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
+        abort_unless(Schema::hasTable('ad_student_links'),503);
+        $data=$request->validate(['student_id'=>'required|integer|min:1','guid'=>'required|uuid']);
+        [$config]=$this->settings();
+        $student=\App\Services\AdManualStudent::students($config)->firstWhere('id',(int)$data['student_id']);
+        abort_unless($student,404);
+        $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',180);
+        if (!$lock->get()) return back()->withErrors(['ad'=>'Er loopt al een AD-actie.']);
+        try {
+            $ad=AdStudentPreview::readDirectory($config,false);
+            $candidates=\App\Services\AdIdentity::candidates($ad['users'],(string)$student->voornaam,(string)$student->naam);
+            $candidate=collect($candidates)->first(fn($u)=>strcasecmp($u['guid'],$data['guid'])===0);
+            if (!$candidate || !in_array(AdStudentPreview::campusYear($candidate['dn'],$config['student_ou']),[1,2,3,4,5,6,7],true)) return back()->withErrors(['ad'=>'Kandidaat niet meer beschikbaar of buiten leerlingenstructuur.']);
+            $username=mb_strtolower(trim($student->gebruikersnaam));
+            if (collect($ad['users'])->contains(fn($u)=>strcasecmp($u['guid'],$candidate['guid'])!==0 && (strcasecmp($u['sam'],$username)===0 || strcasecmp((string)$u['upn'],$username.'@'.$config['upn_suffix'])===0))) return back()->withErrors(['ad'=>'Conflicterend AD-account gevonden.']);
+            DB::table('ad_student_links')->insert(['school_id'=>1,'student_id'=>$student->id,'domain'=>strtolower($config['domain']),'object_guid'=>strtolower($candidate['guid']),'actor_id'=>$access->staffId($request),'created_at'=>now(),'updated_at'=>now()]);
+            $request->session()->forget(['ad_batch_pending','ad_manual_pending']);
+        } catch (\Throwable $e) { return back()->withErrors(['ad'=>'Koppeling niet opgeslagen. Mogelijk is leerling of AD-account al gekoppeld.']); }
+        finally { $lock->release(); }
+        return redirect()->route('beheer.ad.index')->with('success','AD-identiteit gekoppeld. Voer opnieuw een testsynchronisatie uit. Er is niets gewijzigd in AD.');
     }
 
     public function preview(Request $request,LibraryAccess $access)

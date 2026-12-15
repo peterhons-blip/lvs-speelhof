@@ -78,11 +78,13 @@ final class AdStudentPreview
         $groups=$classGroups->groupBy(fn($g)=>mb_strtolower($g['name']));
         $knownClasses=$students->pluck('klasnaam')->filter(fn($c)=>in_array(self::classYear((string)$c),$years,true))->unique()->sort()->values()->all();
         $localCounts=$students->groupBy(fn($s)=>mb_strtolower(trim((string)$s->gebruikersnaam)))->map->count();
+        $links=DB::table('ad_student_links')->where('school_id',1)->get()->keyBy('student_id');
+        $byGuid=$allUsers->keyBy(fn($u)=>strtolower($u['guid']));
         $result=[];
         foreach ($students as $student) {
             $username=mb_strtolower(trim((string)$student->gebruikersnaam));$class=(string)$student->klasnaam;
             $name=trim($student->voornaam.' '.$student->naam);
-            $actions=[];$target='';$groupName='';$current='';
+            $actions=[];$target='';$groupName='';$current='';$candidates=[];
             $year=self::classYear($class);
             if ($year!==null && !in_array($year,$years,true)) continue;
             if (!preg_match('/^[a-z0-9._-]{1,100}$/D',$username) || $localCounts[$username]!==1 || $year===null) {
@@ -94,11 +96,29 @@ final class AdStudentPreview
                 $matches=$users->get($username,collect())->concat($upns->get($username.'@'.mb_strtolower($config['upn_suffix']),collect()))->unique('dn')->values();$groupMatches=$groups->get(mb_strtolower($groupName),collect());
                 if (!in_array(self::campusYear($target,$config['student_ou']),$years,true)) {
                     $actions[]='Doel-OU buiten schoolbereik: geen actie';
-                    $result[]=['name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions];
+                    $result[]=['id'=>$student->id,'candidates'=>[],'name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions];
                     continue;
                 }
                 if (!$ous->has(mb_strtolower($target))) $actions[]='Klas-OU ontbreekt';
                 if ($groupMatches->count()!==1) $actions[]='Klasgroep ontbreekt of is dubbel';
+                $link=$links->get($student->id);
+                if ($link) {
+                    $linked=strcasecmp($link->domain,$config['domain'])===0?$byGuid->get(strtolower($link->object_guid)):null;
+                    if (!$linked || $matches->contains(fn($u)=>strcasecmp($u['guid'],$link->object_guid)!==0)) {
+                        $actions[]='Opgeslagen AD-koppeling ontbreekt of conflicteert: handmatige controle';
+                        $result[]=['id'=>$student->id,'name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions,'candidates'=>[]];
+                        continue;
+                    }
+                    $matches=collect([$linked]);
+                }
+                if (!$link && $matches->isEmpty()) {
+                    $candidates=AdIdentity::candidates($allUsers->all(),(string)$student->voornaam,(string)$student->naam);
+                    if ($candidates) {
+                        $actions[]='Mogelijk bestaand AD-account op naam: identiteit bevestigen';
+                        $result[]=['id'=>$student->id,'name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions,'candidates'=>array_map(fn($u)=>array_intersect_key($u,array_flip(['guid','name','sam','upn','dn'])),$candidates)];
+                        continue;
+                    }
+                }
                 if ($matches->count()>1) $actions[]='Dubbele AD-identiteit';
                 elseif ($matches->isEmpty()) $actions[]=strlen($username)>20?'Geen accountmatch: lange gebruikersnaam handmatig controleren':'Account niet gevonden in AD-domein';
                 else {
@@ -108,7 +128,7 @@ final class AdStudentPreview
                         $actions[]=in_array($sourceYear,[1,2],true) && in_array($year,[3,4,5,6,7],true)
                             ?'Campusovergang Tichelrij naar Speelhof: bestaande account verplaatsen (afzonderlijk goedkeuren)'
                             :'AD-account buiten schoolbereik: handmatige controle, geen actie';
-                        $result[]=['name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions];
+                        $result[]=['id'=>$student->id,'candidates'=>[],'name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions];
                         continue;
                     }
                     if (!str_ends_with(mb_strtolower($current),','.mb_strtolower($target))) $actions[]='OU controleren / verplaatsen';
@@ -140,10 +160,11 @@ final class AdStudentPreview
                     }
                 }
             }
-            $result[]=['name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions];
+            $result[]=['id'=>$student->id,'candidates'=>[],'name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions];
         }
         $inactive=DB::table('leerlingen')->where('schoolid',1)->where('active',0)->pluck('gebruikersnaam')->map(fn($u)=>mb_strtolower(trim((string)$u)))->flip();
-        $unmatchedUsers=$campusUsers->filter(fn($u)=>!$localCounts->has(mb_strtolower($u['sam'])) && !(!empty($u['upn']) && str_ends_with(mb_strtolower($u['upn']),'@'.mb_strtolower($config['upn_suffix'])) && $localCounts->has(mb_strtolower(explode('@',$u['upn'])[0]))));
+        $linkedGuids=$links->filter(fn($l)=>strcasecmp($l->domain,$config['domain'])===0 && $students->contains('id',$l->student_id))->pluck('object_guid')->map(fn($g)=>strtolower($g))->all();
+        $unmatchedUsers=$campusUsers->filter(fn($u)=>!in_array(strtolower($u['guid']),$linkedGuids,true) && !$localCounts->has(mb_strtolower($u['sam'])) && !(!empty($u['upn']) && str_ends_with(mb_strtolower($u['upn']),'@'.mb_strtolower($config['upn_suffix'])) && $localCounts->has(mb_strtolower(explode('@',$u['upn'])[0]))));
         $former=$unmatchedUsers->filter(fn($u)=>$inactive->has(mb_strtolower($u['sam'])))->count();
         return ['rows'=>$result,'ad_count'=>$campusUsers->count(),'total_ad'=>$studentUsers->count(),'domain_accounts'=>$allUsers->count(),
             'tichelrij'=>$tichelrij->count(),'other_ou'=>$otherOu,'unmatched'=>$unmatchedUsers->count(),

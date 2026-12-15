@@ -29,9 +29,17 @@ try {
     $g=$groups[0]
     $sam=[string]$c.username; $upn=[string]$c.upn
     $matches=@(Get-ADUser -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth -Properties memberOf,UserPrincipalName)
+    if ($c.linked_guid) {
+        $linked=Get-ADUser -Identity ([guid]$c.linked_guid) -Server $server @auth -Properties memberOf,UserPrincipalName
+        if (@($matches | Where-Object {$_.ObjectGUID -ne $linked.ObjectGUID}).Count -gt 0) { throw 'identity conflict' }
+        $matches=@($linked)
+    }
     $old=@();$source='';$guid=''
     if ($c.operation -eq 'create') {
         if ($matches.Count -ne 0) { throw 'existing account' }
+        $first=[string]$c.first;$last=[string]$c.last;$full=[string]$c.name;$reverse=$last+' '+$first
+        $nameMatches=@(Get-ADUser -Filter {(GivenName -eq $first -and Surname -eq $last) -or Name -eq $full -or DisplayName -eq $full -or Name -eq $reverse -or DisplayName -eq $reverse} -SearchBase $c.domain_dn -Server $server @auth)
+        if ($nameMatches.Count -gt 0) { throw 'possible existing identity' }
         $collision=@(Get-ADObject -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth)
         if ($collision.Count -ne 0) { throw 'identity collision' }
     } elseif ($c.operation -eq 'move') {
