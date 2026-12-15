@@ -69,7 +69,7 @@
                     <label class="night-option"><input type="checkbox" name="{{ $key }}" value="1" @checked($nightly[$key])><span><strong>{{ $option[0] }}</strong><small>{{ $option[1] }}</small></span></label>
                     @endforeach
                 </div>
-                <div class="night-note">Schrijfmodus vereist een volledige, geslaagde Smartschool-leerlingensync van dezelfde dag én rapportmail na iedere synchronisatie. Stopt bij schrijffouten. Geen campusovergangen, blokkeringen of verwijderingen.</div>
+                <div class="night-note">Schrijfmodus vereist een volledige, geslaagde Smartschool-leerlingensync van dezelfde dag. Rapportmail is optioneel. Stopt bij schrijffouten. Geen campusovergangen, blokkeringen of verwijderingen.</div>
                 <label class="night-option night-confirm"><input type="checkbox" name="ad_write_confirm" value="1"><span><strong>Schrijfmodus bevestigen</strong><small>Ik geef toestemming voor de geselecteerde echte AD-wijzigingen.</small></span></label>
             </section>
             <section class="night-section" aria-labelledby="night-mail-heading">
