@@ -294,20 +294,21 @@
     @endif
     </section></div>
     <div id="ad-panel-batch" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-batch">
-    <section class="library-form-card"><h2>Bulksynchronisatie — eerste testfase</h2>
-    <p>Campusovergangen verlopen uitsluitend individueel via Handmatig beheer. Kies maximaal 5, 10, 25 of 50 geschikte leerlingen per uitvoering. Alleen ontbrekende accounts aanmaken en klas-OU of klasgroep corrigeren. Geen blokkeringen, verwijderingen of wachtwoordwijzigingen bij bestaande accounts.</p>
+    <section class="library-form-card"><h2>Bulksynchronisatie</h2>
+    <p>Campusovergangen verlopen uitsluitend individueel via Handmatig beheer. Kies maximaal 100 geschikte leerlingen per uitvoering. Alleen ontbrekende accounts aanmaken en klas-OU of klasgroep corrigeren. Geen blokkeringen, verwijderingen of wachtwoordwijzigingen bij bestaande accounts.</p>
     @if(!\Illuminate\Support\Facades\Schema::hasTable('ad_batch_history'))
     <p>Voer eerst de migratie voor AD-bulkhistoriek uit.</p>
     @elseif(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
     <form method="post" action="{{ route('beheer.ad.batch') }}">@csrf
     <div class="ad-batch-toolbar">
         <div class="ad-batch-intro"><strong>Nieuwe synchronisatie voorbereiden</strong><p>Kies het maximum aantal leerlingen. Bij grotere aantallen kan de controle enkele minuten duren. Je bevestigt de wijzigingen pas daarna.</p></div>
-        <div class="ad-batch-controls"><div class="library-field ad-batch-limit"><label for="ad-batch-limit">Aantal leerlingen</label><select id="ad-batch-limit" name="limit">@foreach([5,10,25,50] as $limit)<option value="{{ $limit }}" @selected((int)($batchLimit??session('ad_batch_limit',5))===$limit)>{{ $limit }} leerlingen</option>@endforeach</select></div><button type="submit" class="library-button library-button-primary">Leerlingen voorbereiden</button></div>
+        <div class="ad-batch-controls"><div class="library-field ad-batch-limit"><label for="ad-batch-limit">Aantal leerlingen</label><select id="ad-batch-limit" name="limit">@foreach([5,10,25,50,100] as $limit)<option value="{{ $limit }}" @selected((int)($batchLimit??session('ad_batch_limit',5))===$limit)>{{ $limit }} leerlingen</option>@endforeach</select></div><button type="submit" class="library-button library-button-primary">Leerlingen voorbereiden</button></div>
     </div></form>
+    <div id="ad-live-progress" hidden role="status" aria-live="polite" class="ad-breakdown" style="margin:12px 0"><strong id="ad-progress-text">AD-controle starten…</strong><progress id="ad-progress-bar" style="display:block;width:100%;margin-top:8px"></progress><p>Laat dit venster open tot het resultaat verschijnt.</p></div>
     @if(isset($batch))
     @if(!$batchDone)
     <h3>Voorgestelde acties — nog niets uitgevoerd</h3>
-    <div class="ad-breakdown" style="margin:16px 0"><h3>Alle aandachtspunten per categorie</h3><p>Ook leerlingen die niet in de eerste vijf kunnen worden verwerkt staan hieronder.</p>
+    <div class="ad-breakdown" style="margin:16px 0"><h3>Alle aandachtspunten per categorie</h3><p>Ook leerlingen buiten de gekozen batch staan hieronder.</p>
     @foreach($batchCategories as $category=>$rows)
     <details class="ad-advanced" style="margin:8px 0"><summary>{{ $category }} ({{ count($rows) }})</summary>
     <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Klas</th><th>Aandachtspunt</th></tr></thead><tbody>
@@ -405,6 +406,33 @@
         if(historySearch && historyStatus && historyOperation && historySource){
             const filterHistory=()=>{let count=0;document.querySelectorAll('[data-ad-history]').forEach(row=>{const show=row.textContent.toLowerCase().includes(historySearch.value.trim().toLowerCase()) && (!historyStatus.value || row.dataset.status===historyStatus.value) && (!historyOperation.value || row.dataset.operation===historyOperation.value) && (!historySource.value || row.dataset.source===historySource.value);row.hidden=!show;row.style.display=show?'':'none';if(show)count++;});document.getElementById('ad-history-count').textContent=count+' resultaten';};
             historySearch.addEventListener('input',filterHistory);[historyStatus,historyOperation,historySource].forEach(el=>el.addEventListener('change',filterHistory));
+        }
+        const progressBox=document.getElementById('ad-live-progress');
+        if(progressBox && typeof crypto!=='undefined' && crypto.randomUUID){
+            document.querySelectorAll('#ad-panel-batch form').forEach(form=>{
+                if(form.getAttribute('action')!==@json(route('beheer.ad.batch'))) return;
+                form.addEventListener('submit',async e=>{
+                    if(e.defaultPrevented) return;
+                    e.preventDefault();
+                    if(form.dataset.running) return;
+                    form.dataset.running='1';
+                    const id=crypto.randomUUID(), data=new FormData(form);
+                    data.set('progress_id',id);
+                    progressBox.hidden=false;
+                    const bar=document.getElementById('ad-progress-bar'),label=document.getElementById('ad-progress-text');
+                    const poll=async()=>{try{const res=await fetch(@json(route('beheer.ad.batchProgress'))+'?id='+encodeURIComponent(id),{cache:'no-store',headers:{Accept:'application/json'}});if(!res.ok)return;const p=await res.json();label.textContent=({waiting:'Verbinding maken',inventory:'AD inventariseren',prepare:'Leerlingen voorbereiden',recheck:'Bevestigde plannen opnieuw controleren',apply:'AD-wijzigingen uitvoeren',finished:'Resultaat laden'})[p.phase]||'Bezig';if(p.total>0){bar.max=p.total;bar.value=p.done;label.textContent+=' · '+p.done+' / '+p.total;}else bar.removeAttribute('value');}catch{}};
+                    const timer=setInterval(poll,2000);
+                    form.querySelectorAll('button[type=submit],button:not([type])').forEach(b=>b.disabled=true);
+                    try{
+                        const response=await fetch(form.action,{method:'POST',body:data});
+                        if(!response.ok) throw new Error('request');
+                        const html=await response.text();
+                        history.replaceState(null,'',@json(route('beheer.ad.index'))+'#ad-batch');
+                        document.open();document.write(html);document.close();
+                    }catch{label.textContent='Verbinding onderbroken. Controleer de historiek vóór je opnieuw start.';bar.removeAttribute('value');}
+                    finally{clearInterval(timer);}
+                });
+            });
         }
         const initial=@json(isset($structure)?'classes':(isset($batch)?'batch':(isset($manual)?'manual':session('ad_tab',request('ad_tab')==='classes'?'classes':''))));
         activate(initial || (location.hash.startsWith('#ad-')?location.hash.slice(4):'overview'));

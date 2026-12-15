@@ -54,6 +54,7 @@ try {
             if (!$matches[0].Enabled) { throw 'disabled transfer account' }
         } elseif (!(InScope $sourceDn)) { throw 'source' }
         if ($c.reserved_guids -contains ([string]$matches[0].ObjectGUID)) { throw 'identity already linked to another student' }
+        if (!$matches[0].Enabled) { throw 'disabled account' }
         $u=$matches[0];$source=$u.DistinguishedName;$guid=[string]$u.ObjectGUID
         if ($c.operation -in @('move','transfer')) { foreach ($dn in @($u.memberOf)) {
             if (!$dn -or $dn -eq $g.DistinguishedName -or !$dn.EndsWith(",$groupRoot",[StringComparison]::OrdinalIgnoreCase)) { continue }
@@ -96,7 +97,7 @@ try {
         $stage='move'
         if (!$source.EndsWith(",$target",[StringComparison]::OrdinalIgnoreCase)) { Move-ADObject -Identity $u.ObjectGUID -TargetPath $target -Server $server @auth }
         $stage='add group'
-        $u=Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties memberOf
+        $u=Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties memberOf,pwdLastSet,PasswordNeverExpires
         if ($u.memberOf -notcontains $g.DistinguishedName) { Add-ADGroupMember -Identity $g.ObjectGUID -Members $u.ObjectGUID -Server $server @auth }
         $stage='remove old group'
         foreach ($dn in $old) { Remove-ADGroupMember -Identity $dn -Members $u.ObjectGUID -Server $server @auth -Confirm:$false }
@@ -120,7 +121,7 @@ try {
     $stage='verify'
     $final=Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties memberOf,pwdLastSet,PasswordNeverExpires
     if ($c.operation -ne 'password_options' -and (!$final.DistinguishedName.EndsWith(",$target",[StringComparison]::OrdinalIgnoreCase) -or $final.memberOf -notcontains $g.DistinguishedName)) { throw 'verify' }
-    if ($c.operation -eq 'password_options' -or ($c.operation -eq 'move' -and $c.check_password_options)) {
+    if ($c.operation -eq 'password_options' -or ($c.operation -in @('move','transfer') -and $c.check_password_options)) {
         if (!(InScope $final.DistinguishedName) -or [bool]$final.PasswordNeverExpires -ne [bool]$c.never_expires -or (([string]$final.pwdLastSet -eq '0') -ne [bool]$c.change_password)) { throw 'verify password options' }
     }
     if ($c.operation -in @('move','transfer')) {

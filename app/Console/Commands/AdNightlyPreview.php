@@ -33,7 +33,7 @@ final class AdNightlyPreview extends Command {
             $day=now('Europe/Brussels')->startOfDay()->setTimezone(config('app.timezone'));
             $last=SchoolAudit::table('scheduled_task_runs')->where('task_key','student_sync')->where('started_at','>=',$day)->orderByDesc('id')->first();
             if (!$last || $last->status!=='completed' || !$last->finished_at) throw new \RuntimeException('student sync prerequisite');
-            if (!preg_match('/Verwerkt: ([1-9]\d*);.*mislukte klassen: 0; lege klassen: 0\./u',(string)$last->summary)) throw new \RuntimeException('student sync incomplete');
+            if (!preg_match('/Verwerkt: ([1-9]\d*);[^\r\n]*conflicten: 0; mislukte klassen: 0; lege klassen: 0\./u',(string)$last->summary)) throw new \RuntimeException('student sync incomplete');
             $limit=max(1,min(100,(int)$settings['ad_limit']));
             // Persist a daily write reservation so repeated manual scheduler calls cannot exceed the limit.
             $today=now('Europe/Brussels')->format('Y-m-d');
@@ -42,7 +42,7 @@ final class AdNightlyPreview extends Command {
             $cfg['check_password_options']=!empty($cfg['check_password_options']) && !empty($settings['ad_password_options']);
             if ($settings['ad_structure']) {
                 $plan=AdClassStructure::run($cfg);
-                if ($plan['status']!=='preview' || count($plan['plan'])>min(10,$limit)) throw new \RuntimeException('structure limit');
+                if ($plan['status']!=='preview' || !empty($plan['blocked']) || count($plan['plan'])>min(10,$limit)) throw new \RuntimeException('structure limit');
                 if ($plan['plan']) {
                     $result=AdClassStructure::run($cfg,true,$plan['hash']);
                     $structures=count($result['done']??[]);
@@ -54,6 +54,8 @@ final class AdNightlyPreview extends Command {
                 if (!$candidate['actions']) continue;
                 $operation=AdNightlyCandidates::operation($candidate['actions'],$settings);
                 if (!$operation || $created+$moved+$passwords+$structures >= $limit || microtime(true)>=$deadline) {$skipped++;continue;}
+                $fresh=NightlyReport::settings($school);
+                if (!$fresh['ad_enabled'] || !$fresh['ad_apply'] || AdNightlyCandidates::operation($candidate['actions'],$fresh)!==$operation || (int)$fresh['ad_limit']!==$limit) throw new \RuntimeException('settings changed');
                 $plan=AdManualStudent::run($cfg,(int)$candidate['id'],$operation);
                 if ($plan['status']!=='preview') {$skipped++;continue;}
                 $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>1,'actor_id'=>0,'student_id'=>$candidate['id'],'operation'=>$operation,'status'=>'started','created_at'=>now(),'updated_at'=>now()]);
