@@ -60,17 +60,26 @@
         </div>
     </section>
     <section class="platform-section" id="koppelingen">
-        <div class="platform-section-head"><span class="platform-section-number">03</span><div><h2>Smartschool-koppeling</h2><p>Overzicht van de bestaande technische koppelingen. Geheime sleutels worden niet getoond.</p></div></div>
+        <div class="platform-section-head"><span class="platform-section-number">03</span><div><h2>Smartschool-koppeling</h2><p>OAuth wordt gebruikt voor aanmelden. De Smartschool-webservices (SOAP) verzorgen de gegevensuitwisseling en bestaande berichtenfuncties.</p></div></div>
         <dl class="platform-readonly-grid">
             <div><dt>Smartschoolplatform</dt><dd>{{ $released->host }}</dd></div>
-            <div><dt>OAuth-aanmelding</dt><dd>{{ $oauthReady?'Geconfigureerd':'Niet bevestigd' }}</dd></div>
-            <div><dt>Webservices (SOAP)</dt><dd>{{ $soapReady?'Geconfigureerd':'Niet bevestigd' }}</dd></div>
-            <div><dt>Centrale callback</dt><dd>{{ config('services.smartschool.redirect_uri') }}</dd></div>
+            <div><dt>OAuth-aanmelding</dt><dd>{{ $oauthReady?'Centraal geconfigureerd':'Niet bevestigd' }}</dd></div>
+            <div><dt>OAuth-scope</dt><dd><code>userinfo</code> · basisidentiteit</dd></div>
+            <div><dt>Webservices (SOAP)</dt><dd>{{ $soapReady?'Geconfigureerd via .env':'Niet bevestigd' }}</dd></div>
+            <div><dt>WSDL</dt><dd><code>{{ config('services.smartschool.wsdl') }}</code></dd></div>
+            <div><dt>Centrale callback</dt><dd><code>{{ config('services.smartschool.redirect_uri') }}</code></dd></div>
         </dl>
-        <div class="platform-info">De bestaande Smartschool-credentials en synchronisatieconfiguratie van deze productieschool blijven ongewijzigd. Aanpassingen aan technische koppelingen worden afzonderlijk gecontroleerd.</div>
+        <div class="platform-info">
+            <p><strong>OAuth · alleen aanmelden</strong></p>
+            <p>De Client ID en Client Secret staan centraal in de serverconfiguratie. Ze worden gedeeld door de campussen en hoef je niet op deze pagina in te vullen. De gebruiker wordt naar het Smartschoolplatform van de gekozen campus gestuurd. Atheneum Portaal gebruikt de scope <code>userinfo</code> en controleert de teruggestuurde <code>state</code>.</p>
+            <p><strong>SOAP · synchronisatie en webservices</strong></p>
+            <p>De SOAP WSDL en accesscode van Speelhof staan in de bestaande serverconfiguratie. De tweede campus krijgt een eigen SOAP-profiel en accesscode in haar Smartschoolomgeving. Deel of wijzig de bestaande Speelhof-code niet.</p>
+            <p>De bestaande productiecredentials en synchronisatieconfiguratie van Speelhof blijven ongewijzigd.</p>
+        </div>
     </section>
     <section class="platform-section" id="schoolwerking">
         <div class="platform-section-head"><span class="platform-section-number">04</span><div><h2>Schoolwerking</h2><p>Beheer de actieve school via de bestaande beheerpagina's. De ingestelde rechten en taken blijven behouden.</p></div></div>
+        <div class="platform-info"><p><strong>Synchronisatiebronnen</strong></p><p>De personeelsgroepen hieronder zijn de bronnen voor de personeelssynchronisatie. Leerlingen en klassen worden via de bestaande Smartschool-leerlingensynchronisatie opgehaald. De tests, veiligheidsdrempels en nachtelijke schrijfmodus beheer je via de gekoppelde beheerpagina's.</p></div>
         <div class="platform-choice-grid platform-management-links">
             <a class="platform-choice" href="{{ route('beheer.smartschool-sync.index') }}"><span><strong>Leerlingensynchronisatie</strong><small>Leerlingen en klassen opvolgen.</small></span><span aria-hidden="true">→</span></a>
             <a class="platform-choice" href="{{ route('beheer.staff-sync.index') }}"><span><strong>Personeelssynchronisatie</strong><small>Personeelsaccounts opvolgen.</small></span><span aria-hidden="true">→</span></a>

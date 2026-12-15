@@ -36,7 +36,13 @@
                 @endif
                 <div class="platform-field"><label for="smartschool_host">Smartschool-host</label><input id="smartschool_host" name="smartschool_host" class="platform-mono" maxlength="253" value="{{ old('smartschool_host') }}" placeholder="school.smartschool.be" required><small>Gebruik de exacte hostnaam zonder https://.</small></div>
             </div>
-            <div class="platform-info"><p><strong>Veilige voorbereiding.</strong> Er worden geen gebruikers, leerlinggegevens, bibliotheekgegevens, rechten of Smartschool-geheimen gekopieerd. Toegang en automatische taken blijven geblokkeerd.</p><p>Na registratie kunnen de modules, synchronisaties en koppelingen afzonderlijk worden ingesteld.</p></div>
+            <div class="platform-info">
+                <p><strong>Hoe werken de Smartschool-koppelingen?</strong></p>
+                <p><strong>OAuth</strong> wordt centraal op het portaal ingesteld en wordt alleen gebruikt om gebruikers aan te melden. Je hoeft hier geen Client ID of Client Secret in te vullen. Smartschool moet wel elk Smartschoolplatform afzonderlijk voor de bestaande OAuth-client toelaten.</p>
+                <p><strong>SOAP Webservices</strong> worden per campus ingesteld. Na registratie maak je in de Smartschoolomgeving van deze school een eigen Webservices-profiel aan via <strong>Beheer → Webservices</strong>. De bijbehorende accesscode vul je daarna in bij de schoolinstellingen.</p>
+                <p><strong>Veilige voorbereiding.</strong> Er worden geen gebruikers, leerlinggegevens, bibliotheekgegevens, rechten of Smartschool-geheimen gekopieerd. Toegang en automatische taken blijven geblokkeerd.</p>
+                <p>Na registratie stel je de SOAP-koppeling, personeelsgroepen, officiële leerlingklassen, veiligheidsdrempels en modules afzonderlijk in.</p>
+            </div>
             <div class="platform-actions"><a class="library-button library-button-secondary" href="{{ route('platform.schools.index') }}">Annuleren</a><button type="submit" class="library-button library-button-primary">School registreren</button></div>
         </section>
     </form>

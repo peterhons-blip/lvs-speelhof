@@ -102,8 +102,14 @@
             <div class="platform-subsection">
                 <h3>Aanmelden via Smartschool (OAuth)</h3>
                 @if($central)
-                    <p>Alle scholen gebruiken de centraal ingestelde OAuth-client. Smartschool moet dit platform toelaten voor de client.</p>
-                    <div class="platform-info"><p><strong>Centrale OAuth-callback</strong></p><code>{{ $centralOrigin.'/auth/smartschool/callback' }}</code><p>{{ $demo?'In deze lokale testomgeving wordt geen OAuth-verzoek verstuurd.':'Client-ID en secret worden centraal op de server beheerd. De callback moet exact geregistreerd zijn bij Smartschool.' }}</p></div>
+                    <p><strong>OAuth wordt uitsluitend gebruikt om gebruikers aan te melden.</strong> Na de aanmelding haalt Atheneum Portaal via de scope <code>userinfo</code> de basisidentiteit op en controleert het of de gebruiker bij deze campus hoort.</p>
+                    <div class="platform-readonly-grid">
+                        <div><dt>Client ID en Client Secret</dt><dd>Centraal op de server ingesteld</dd></div>
+                        <div><dt>Gebruikte scope</dt><dd><code>userinfo</code></dd></div>
+                        <div><dt>State-controle</dt><dd>Door Atheneum Portaal afgehandeld</dd></div>
+                        <div><dt>Platformtoelating</dt><dd>Per Smartschoolplatform door Smartschool te bevestigen</dd></div>
+                    </div>
+                    <div class="platform-info"><p><strong>Gedeelde OAuth-configuratie</strong></p><p>Je hoeft hier geen Client ID of Client Secret in te vullen. Alle campussen gebruiken dezelfde centrale OAuth-client. Smartschool moet ook de host hierboven voor deze client toelaten.</p><p><strong>Vaste callback-URL</strong><br><code>{{ $centralOrigin.'/auth/smartschool/callback' }}</code></p><p>De callback is voor alle campussen dezelfde. De aanmelding wordt gestart bij het Smartschoolplatform dat bij deze school is ingesteld.</p></div>
                 @else
                 <p>Gebruik de applicatiegegevens van deze school.</p>
                 <div class="platform-grid">
@@ -115,31 +121,38 @@
             </div>
             <div class="platform-subsection">
                 <h3>Webservices (SOAP)</h3>
-                <p>Wordt gebruikt door de synchronisaties en Smartschool-berichten.</p>
+                <p><strong>SOAP verzorgt de gegevensuitwisseling met deze campus.</strong> We gebruiken dit voor het ophalen van leerlingen, personeelsleden, groepen en klassen en voor de bestaande Smartschool-webservicefuncties.</p>
+                <div class="platform-info">
+                    <p><strong>Waar vind je de SOAP-accesscode?</strong></p>
+                    <p>Maak in de Smartschoolomgeving van deze campus een eigen profiel aan via <strong>Beheer → Webservices</strong>. Stel daar de nodige webservicemethodes in en kopieer de gegenereerde accesscode naar dit veld. Gebruik niet de accesscode van een andere campus.</p>
+                    <p>De SOAP-accesscode is iets anders dan de OAuth Client ID en Client Secret. De accesscode wordt per campus ingesteld en versleuteld opgeslagen.</p>
+                </div>
                 <div class="platform-grid">
-                    <div class="platform-field"><label for="soap_accesscode">SOAP accesscode</label><input id="soap_accesscode" type="password" name="soap_accesscode" maxlength="2000" autocomplete="new-password"><small>{{ !empty($settings->has_soap_secret)?'Ingesteld; leeg laten om te behouden.':'Niet ingesteld.' }}</small></div>
-                    <div class="platform-field"><label for="soap_path">WSDL-pad</label><input id="soap_path" name="soap_path" class="platform-mono" value="{{ old('soap_path',$settings->soap_path??'/Webservices/V3?wsdl') }}" maxlength="200"><small>Relatief webservicespad, bijvoorbeeld /Webservices/V3?wsdl.</small></div>
-                    <div class="platform-field"><label for="smartschool_sender">Standaardverzender</label><input id="smartschool_sender" name="smartschool_sender" maxlength="120" value="{{ old('smartschool_sender',$settings->smartschool_sender??'') }}"><small>Smartschool-gebruikersnaam van het verzendaccount.</small></div>
+                    <div class="platform-field"><label for="soap_accesscode">SOAP-accesscode van deze campus</label><input id="soap_accesscode" type="password" name="soap_accesscode" maxlength="2000" autocomplete="new-password"><small>{{ !empty($settings->has_soap_secret)?'Accesscode is opgeslagen. Laat leeg om de bestaande code te behouden.':'Nog geen accesscode opgeslagen.' }} De code wordt niet opnieuw getoond.</small></div>
+                    <div class="platform-field"><label for="soap_path">WSDL-pad</label><input id="soap_path" name="soap_path" class="platform-mono" value="{{ old('soap_path',$settings->soap_path??'/Webservices/V3?wsdl') }}" maxlength="200"><small>Meestal <code>/Webservices/V3?wsdl</code>. De volledige URL wordt samengesteld uit de Smartschool-host hierboven en dit pad.</small></div>
+                    <div class="platform-field"><label for="smartschool_sender">Standaardverzender (optioneel)</label><input id="smartschool_sender" name="smartschool_sender" maxlength="120" value="{{ old('smartschool_sender',$settings->smartschool_sender??'') }}"><small>Smartschool-gebruikersnaam die als afzender wordt gebruikt wanneer deze campus later SOAP-berichten mag versturen.</small></div>
                 </div>
             </div>
-            <div class="platform-info"><p><strong>Beveiliging</strong> · Geheimen worden nooit opnieuw getoond. {{ $central?'De centrale OAuth-gegevens staan op de server; wijziging van het Smartschool-platform verwijdert de oude schoolspecifieke geheimen.':'Bij wijziging van de Smartschool-host worden oude geheimen verwijderd; bij wijziging van de client-ID wordt ook het oude client secret verwijderd, tenzij je een nieuw geheim opgeeft.' }}</p><p>Externe berichten blijven geblokkeerd voor deze school. Een ingevulde koppeling is nog geen geteste koppeling.</p></div>
+            <div class="platform-info"><p><strong>Beveiliging en teststatus</strong></p><p>Geheime waarden worden versleuteld opgeslagen en nooit opnieuw getoond. Wijzig de Smartschool-host alleen wanneer je zeker bent dat dit het juiste platform is.</p><p>Een ingevulde OAuth- of SOAP-configuratie betekent nog niet dat de koppeling getest of door Smartschool vrijgegeven is. Externe berichten voor deze tweede school blijven voorlopig geblokkeerd.</p></div>
         </section>
 
         @if($syncReady)
         <section id="synchronisaties" class="platform-section">
-            <div class="platform-section-head"><span class="platform-section-number" aria-hidden="true">03</span><div><h2>Synchronisaties</h2><p>Stel de bron van personeel en leerlingen in. Minimumaantallen beschermen tegen onverwacht onvolledige antwoorden.</p></div></div>
+            <div class="platform-section-head"><span class="platform-section-number" aria-hidden="true">03</span><div><h2>Synchronisatiebronnen</h2><p>Kies welke Smartschool-personeelsgroepen en officiële leerlingklassen bij deze campus horen. De synchronisatie gebruikt deze selectie als afbakening.</p></div></div>
             <div class="platform-info">
+                <p><strong>Stap 1 · Haal de actuele structuur op</strong></p>
+                <p>Bewaar eerst de Smartschool-host via <strong>Schoolinstellingen bewaren</strong>. Vul daarna de SOAP-accesscode in (of gebruik de reeds opgeslagen code) en haal de groepen en officiële klassen op. Dit is een alleen-lezen controle: er worden geen leerlingen of personeelsleden geïmporteerd.</p>
                 <div class="platform-row-actions"><button type="button" class="library-button library-button-secondary" id="ss-discover">Groepen en klassen ophalen uit Smartschool</button><span id="ss-discover-status" role="status" aria-live="polite"></span></div>
-                <p>Gebruik de opgeslagen Smartschool-host en de ingevulde of eerder bewaarde SOAP-accesscode. Dit leest alleen gegevens uit; er wordt niets geïmporteerd.</p>
                 <div id="ss-directory" hidden>
                     <div class="platform-grid">
-                        <div class="platform-field"><label for="ss-teachers">Leerkrachtengroep kiezen</label><select id="ss-teachers"></select></div>
-                        <div class="platform-field"><label for="ss-admin">Administratiegroep kiezen</label><select id="ss-admin"></select></div>
+                        <div class="platform-field"><label for="ss-teachers">Leerkrachtengroep kiezen</label><select id="ss-teachers"></select><small>Kies de Smartschool-groep waarin de leerkrachten van deze campus zitten. De keuze wordt als groepscode opgeslagen.</small></div>
+                        <div class="platform-field"><label for="ss-admin">Administratiegroep kiezen</label><select id="ss-admin"></select><small>Kies de afzonderlijke groep voor administratie en ondersteunend personeel. Kies niet dezelfde groep als bij leerkrachten.</small></div>
                     </div>
-                    <h3>Officiële klassen</h3>
+                    <h3>Officiële leerlingklassen</h3>
+                    <p class="platform-muted">Vink alleen de officiële klassen aan die bij deze campus horen. Voor Tichelrij selecteer je dus de klassen van het 1ste en 2de jaar. Alleen deze klascodes worden gebruikt bij de leerlingenimport.</p>
                     <div class="platform-row-actions"><label><input id="ss-all-classes" type="checkbox"> Alle officiële klassen selecteren</label><span id="ss-class-count"></span></div>
                     <div id="ss-class-list" class="platform-choice-grid" style="max-height:360px;overflow:auto;margin-top:12px"></div>
-                    <p class="platform-muted">De gekozen groepen en klascodes worden hieronder ingevuld. Controleer de selectie en bewaar vervolgens de schoolinstellingen.</p>
+                    <p class="platform-muted">De gekozen personeelsgroepen en klascodes worden in de velden hieronder ingevuld. Controleer de selectie en klik daarna op <strong>Schoolinstellingen bewaren</strong>.</p>
                 </div>
             </div>
             <script>
@@ -149,17 +162,21 @@
             all.addEventListener('change',()=>{fields().forEach(c=>c.checked=all.checked);refresh();});
             btn.addEventListener('click',async()=>{btn.disabled=true;status.textContent='Smartschool wordt gecontroleerd...';panel.hidden=true;
                 try{const response=await fetch(@json(route('platform.schools.discover',$record->id)),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':document.querySelector('input[name="_token"]').value},body:JSON.stringify({host:document.getElementById('smartschool_host').value.trim(),path:document.getElementById('soap_path').value.trim(),accesscode:document.getElementById('soap_accesscode').value||null})});const data=await response.json();if(!response.ok)throw Error(data.message||'Opvraag mislukt.');
-                    const populate=(id,target)=>{const select=document.getElementById(id);select.replaceChildren(new Option('Kies een groep',''));data.groups.forEach(g=>select.add(new Option(g.name+' ('+g.code+')',g.code)));const matched=data.groups.find(g=>g.code===target.value||g.name===target.value);select.value=matched?.code||'';select.onchange=()=>{if(select.value)target.value=select.value;};};populate('ss-teachers',teacher);populate('ss-admin',admin);
+                    const populate=(id,target)=>{const select=document.getElementById(id);select.replaceChildren(new Option('Kies een groep',''));data.groups.forEach(g=>select.add(new Option(g.name+' ('+g.code+')',g.code)));const matched=data.groups.find(g=>g.code===target.value||g.name===target.value);select.value=matched?.code||'';if(matched)target.value=matched.code;select.onchange=()=>{if(select.value)target.value=select.value;};};populate('ss-teachers',teacher);populate('ss-admin',admin);
                     const current=new Set(codes.value.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean));list.replaceChildren();data.classes.forEach(c=>{const label=document.createElement('label');label.className='platform-choice';const check=document.createElement('input');check.type='checkbox';check.value=c.code;check.checked=current.has(c.code);check.addEventListener('change',refresh);const text=document.createElement('span'),strong=document.createElement('strong'),small=document.createElement('small');strong.textContent=c.name;small.textContent=c.code;text.append(strong,small);label.append(check,text);list.append(label);});panel.hidden=false;const absent=[...current].filter(code=>!data.classes.some(c=>c.code===code));if(absent.length){document.getElementById('ss-class-count').textContent='Bestaande codes niet allemaal teruggevonden; controleer selectie.';}else refresh();status.textContent=data.groups.length+' groepen en '+data.classes.length+' officiële klassen gevonden.';
                 }catch(e){status.textContent=e.message||'Verbinding mislukt.';}finally{btn.disabled=false;}
             });});
             </script>
-            <div class="platform-grid">
-                <div class="platform-field"><label for="teacher_group">Groep leerkrachten</label><input id="teacher_group" name="teacher_group" maxlength="200" value="{{ old('teacher_group',$sync->teacher_group??'') }}"></div>
-                <div class="platform-field"><label for="administration_group">Groep administratie</label><input id="administration_group" name="administration_group" maxlength="200" value="{{ old('administration_group',$sync->administration_group??'') }}"></div>
+            <div class="platform-subsection">
+                <h3>Geselecteerde personeelsgroepen</h3>
+                <p>Je kunt de groepscodes ook handmatig aanpassen. Gebruik de exacte codes uit Smartschool; de namen zijn alleen ter herkenning.</p>
+                <div class="platform-grid">
+                    <div class="platform-field"><label for="teacher_group">Groep leerkrachten (Smartschool-code)</label><input id="teacher_group" name="teacher_group" maxlength="200" value="{{ old('teacher_group',$sync->teacher_group??'') }}"></div>
+                    <div class="platform-field"><label for="administration_group">Groep administratie (Smartschool-code)</label><input id="administration_group" name="administration_group" maxlength="200" value="{{ old('administration_group',$sync->administration_group??'') }}"></div>
+                </div>
             </div>
             <div class="platform-subsection">
-                <h3>Veiligheidsdrempels</h3><p>Bij minder accounts dan deze drempels wordt de synchronisatie afgebroken. Gebruik realistische aantallen voor de school.</p>
+                <h3>Veiligheidsdrempels</h3><p>Dit zijn minimumaantallen voor de personeelsimport. Als Smartschool minder unieke personeelsaccounts teruggeeft dan ingesteld, wordt de synchronisatie afgebroken vóór er gegevens worden gewijzigd. Stel realistische ondergrenzen in, geen exacte personeelsaantallen.</p>
                 <div class="platform-grid is-three">
                     @foreach(['min_teachers'=>'Minimum leerkrachten','min_administration'=>'Minimum administratie','min_total'=>'Minimum unieke accounts'] as $key=>$label)
                     <div class="platform-field"><label for="{{ $key }}">{{ $label }}</label><input id="{{ $key }}" type="number" min="1" max="{{ $key==='min_total'?200000:100000 }}" name="{{ $key }}" value="{{ old($key,$sync->$key??'') }}"></div>
@@ -167,12 +184,16 @@
                 </div>
             </div>
             <div class="platform-subsection">
-                <h3>Leerlingen en technische accounts</h3><p>Gebruik de exacte groepsnamen en klascodes uit Smartschool.</p>
+                <h3>Leerlingen en technische accounts</h3><p>De geselecteerde officiële klascodes bepalen welke klassen de leerlingensynchronisatie verwerkt. Niet-geselecteerde klassen van andere campussen worden buiten deze school gehouden.</p>
                 <div class="platform-grid">
-                    <div class="platform-field"><label for="student_class_codes">Officiële klascodes</label><textarea id="student_class_codes" name="student_class_codes" rows="6" maxlength="30000">{{ old('student_class_codes',$sync->student_class_codes??'') }}</textarea><small>Eén code per regel. Alle opgegeven codes moeten betrouwbaar aanwezig zijn.</small></div>
-                    <div class="platform-field"><label for="service_accounts">Technische accounts uitsluiten</label><textarea id="service_accounts" name="service_accounts" rows="6" maxlength="3000">{{ old('service_accounts',$sync->service_accounts??"ict\nlvs\nbib\nbeleid") }}</textarea><small>Eén gebruikersnaam per regel. Deze accounts worden niet als personeel geïmporteerd.</small></div>
-                    <div class="platform-field is-wide"><label for="student_email_domain">E-maildomein leerlingen (optioneel)</label><input id="student_email_domain" name="student_email_domain" maxlength="253" value="{{ old('student_email_domain',$sync->student_email_domain??'') }}" placeholder="school.be"><small>Leeg: alleen een geldig, door Smartschool geleverd e-mailadres gebruiken.</small></div>
+                    <div class="platform-field"><label for="student_class_codes">Geselecteerde officiële klascodes</label><textarea id="student_class_codes" name="student_class_codes" rows="6" maxlength="30000">{{ old('student_class_codes',$sync->student_class_codes??'') }}</textarea><small>Eén Smartschool-code per regel. Elke ingestelde code moet bij de volgende controle exact en eenduidig in Smartschool teruggevonden worden. Anders stopt de synchronisatie veilig.</small></div>
+                    <div class="platform-field"><label for="service_accounts">Technische accounts uitsluiten</label><textarea id="service_accounts" name="service_accounts" rows="6" maxlength="3000">{{ old('service_accounts',$sync->service_accounts??"ict\nlvs\nbib\nbeleid") }}</textarea><small>Eén Smartschool-gebruikersnaam per regel. Deze technische accounts worden overgeslagen en niet als personeelslid aangemaakt of bijgewerkt.</small></div>
+                    <div class="platform-field is-wide"><label for="student_email_domain">E-maildomein leerlingen (optioneel)</label><input id="student_email_domain" name="student_email_domain" maxlength="253" value="{{ old('student_email_domain',$sync->student_email_domain??'') }}" placeholder="school.be"><small>Vul dit alleen in als leerlingmailadressen tot één vast domein moeten behoren. Leeg laten gebruikt het geldige e-mailadres dat Smartschool aanlevert.</small></div>
                 </div>
+            </div>
+            <div class="platform-info">
+                <p><strong>Stap 2 · Bewaar en test vóór vrijgave</strong></p>
+                <p>Bewaar de geselecteerde groepen, klascodes en veiligheidsdrempels. Voer daarna eerst een testsynchronisatie uit en controleer de aantallen. De geplande taken voeren niets uit zolang de school niet technisch is vrijgegeven.</p>
             </div>
         </section>
         @endif
@@ -202,7 +223,8 @@
 
     @if($tasksReady)
     <section id="taken" class="platform-section">
-        <div class="platform-section-head"><span class="platform-section-number" aria-hidden="true">05</span><div><h2>Geplande taken</h2><p>Stel per taak het gewenste tijdstip in (Europe/Brussels). Uitvoering blijft technisch geblokkeerd.</p></div></div>
+        <div class="platform-section-head"><span class="platform-section-number" aria-hidden="true">05</span><div><h2>Geplande taken</h2><p>Stel per taak het gewenste tijdstip voor deze school in (Europe/Brussels).</p></div></div>
+        <div class="platform-info"><p>De planning is schoolspecifiek. Een tijdstip instellen of een taak aanvinken geeft nog geen toestemming om uit te voeren: de automatische uitvoering blijft geblokkeerd tot de school afzonderlijk is getest en vrijgegeven.</p></div>
         <form method="post" action="{{ route('platform.schools.tasks.update',$record->id) }}">
             @csrf
             <div class="platform-task-grid">
