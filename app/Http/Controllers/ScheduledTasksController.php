@@ -45,7 +45,7 @@ class ScheduledTasksController extends Controller
 
         $nightly=\App\Services\NightlyReport::settings(\App\Services\SchoolContext::id());
         $canConfigure=$access->role($request)==='ict_coordinator' && !session()->has('portal_preview') && \App\Services\SchoolContext::id()===1 && !\App\Services\LocalSchoolDemo::enabled();
-        $scheduledTasks['ad_sync']=['title'=>'Active Directory','type'=>'Testsynchronisatie','time'=>$nightly['ad_enabled']?$nightly['ad_time']:'Uitgeschakeld','description'=>'Uitsluitend vergelijken; geen AD-wijzigingen.'];
+        $scheduledTasks['ad_sync']=['title'=>'Active Directory','type'=>$nightly['ad_apply']?'Synchronisatie':'Testsynchronisatie','time'=>$nightly['ad_enabled']?$nightly['ad_time']:'Uitgeschakeld','description'=>$nightly['ad_apply']?'Begrensde wijzigingen volgens instellingen.':'Uitsluitend vergelijken; geen AD-wijzigingen.'];
         $scheduledTasks['nightly_report']=['title'=>'Dagelijks taakrapport','type'=>'E-mail','time'=>$nightly['mail_enabled']?$nightly['mail_time']:'Uitgeschakeld','description'=>'Samenvatting van de geregistreerde taken en synchronisaties.'];
         $taskMonitoringEnabled = Schema::hasTable('scheduled_task_runs');
         $taskHistory = $taskMonitoringEnabled
@@ -61,12 +61,13 @@ class ScheduledTasksController extends Controller
     {
         $access->requirePermission($request,'beheer.scheduled_tasks.view');
         abort_unless($access->role($request)==='ict_coordinator' && !session()->has('portal_preview') && \App\Services\SchoolContext::id()===1 && !\App\Services\LocalSchoolDemo::enabled(),403);
-        abort_unless(Schema::hasTable('nightly_report_settings'),503);
-        $data=$request->validate(['ad_time'=>'required|date_format:H:i','mail_time'=>'required|date_format:H:i','recipients'=>'nullable|string|max:2000']);
+        abort_unless(Schema::hasTable('nightly_report_settings') && Schema::hasColumn('nightly_report_settings','ad_apply'),503);
+        $data=$request->validate(['ad_time'=>'required|date_format:H:i','mail_time'=>'required|date_format:H:i','recipients'=>'nullable|string|max:2000','ad_limit'=>'required|integer|min:1|max:100']);
         $recipients=array_values(array_unique(array_filter(array_map('trim',preg_split('/[,;\r\n]+/',(string)($data['recipients']??''))))));
         if (count($recipients)>10 || array_filter($recipients,fn($r)=>!filter_var($r,FILTER_VALIDATE_EMAIL)) || ($request->boolean('mail_enabled') && !$recipients)) return redirect()->route('beheer.scheduled-tasks.index')->withErrors(['recipients'=>'Geef maximaal tien geldige e-mailadressen op.']);
-        DB::table('nightly_report_settings')->updateOrInsert(['school_id'=>1],['ad_enabled'=>$request->boolean('ad_enabled'),'ad_time'=>$data['ad_time'],'mail_enabled'=>$request->boolean('mail_enabled'),'mail_time'=>$data['mail_time'],'recipients'=>implode(',',$recipients),'mail_each_sync'=>$request->boolean('mail_each_sync'),'updated_at'=>now()]);
-        return redirect()->route('beheer.scheduled-tasks.index')->with('success','Instellingen opgeslagen. Nachtelijke AD-controle is uitsluitend lezen; automatische uitvoering en rapportmail alleen in productie.');
+        if ($request->boolean('ad_apply') && (!$request->boolean('ad_enabled') || !$request->boolean('ad_write_confirm') || !$request->boolean('mail_enabled') || !$request->boolean('mail_each_sync'))) return redirect()->route('beheer.scheduled-tasks.index')->withErrors(['ad'=>'Schrijfmodus vereist actieve planning, expliciete bevestiging en rapportmail na iedere sync.']);
+        DB::table('nightly_report_settings')->updateOrInsert(['school_id'=>1],['ad_enabled'=>$request->boolean('ad_enabled'),'ad_apply'=>$request->boolean('ad_apply'),'ad_limit'=>$data['ad_limit'],'ad_create'=>$request->boolean('ad_create'),'ad_move'=>$request->boolean('ad_move'),'ad_password_options'=>$request->boolean('ad_password_options'),'ad_structure'=>$request->boolean('ad_structure'),'ad_time'=>$data['ad_time'],'mail_enabled'=>$request->boolean('mail_enabled'),'mail_time'=>$data['mail_time'],'recipients'=>implode(',',$recipients),'mail_each_sync'=>$request->boolean('mail_each_sync'),'updated_at'=>now()]);
+        return redirect()->route('beheer.scheduled-tasks.index')->with('success','Instellingen opgeslagen. Automatische uitvoering en rapportmail alleen in productie. Schrijfmodus uitsluitend na expliciete bevestiging.');
     }
 
     public function log(Request $request, LibraryAccess $access, string $task): Response

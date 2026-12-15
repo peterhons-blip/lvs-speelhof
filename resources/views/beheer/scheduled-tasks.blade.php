@@ -19,13 +19,24 @@
     @if($canConfigure && \Illuminate\Support\Facades\Schema::hasTable('nightly_report_settings'))
     <section class="library-form-card">
     <h2>Automatisering en rapportmail</h2>
-    <p>Alleen productie voert de nieuwe taken uit. AD blijft in testmodus (geen schrijfoperaties).</p>
+    <p>Alleen productie voert de nieuwe taken uit. Standaard testmodus; echte wijzigingen alleen na expliciete activering.</p>
     @if(session('success'))<p role="status">{{ session('success') }}</p>@endif
     @if($errors->any())<p role="alert">{{ $errors->first() }}</p>@endif
     <form method="post" action="{{ route('beheer.scheduled-tasks.save-nightly') }}">@csrf
     <fieldset style="border:1px solid #dbe3eb;border-radius:10px;padding:16px;margin:16px 0"><legend>Active Directory</legend>
-    <label><input type="checkbox" name="ad_enabled" value="1" @checked($nightly['ad_enabled'])> Nachtelijke testsynchronisatie inschakelen</label>
-    <div class="library-field"><label for="night-ad-time">Tijdstip</label><input id="night-ad-time" type="time" name="ad_time" value="{{ $nightly['ad_time'] }}" required></div></fieldset>
+    <label><input type="checkbox" name="ad_enabled" value="1" @checked($nightly['ad_enabled'])> Nachtelijke AD-synchronisatie inschakelen</label>
+    <div class="library-field"><label for="night-ad-time">Tijdstip</label><input id="night-ad-time" type="time" name="ad_time" value="{{ $nightly['ad_time'] }}" required></div>
+    <div style="border-top:1px solid #dbe3eb;padding-top:12px;margin-top:12px">
+    <h3>Uitvoeringsmodus</h3>
+    <label style="display:block"><input type="radio" name="ad_apply" value="0" @checked(!$nightly['ad_apply'])> Testmodus (alleen lezen)</label>
+    <label style="display:block"><input type="radio" name="ad_apply" value="1" @checked($nightly['ad_apply'])> Echte synchronisatie</label>
+    <div class="library-field"><label for="night-ad-limit">Maximum aantal acties per nacht (1–100)</label><input id="night-ad-limit" type="number" min="1" max="100" name="ad_limit" value="{{ $nightly['ad_limit'] }}" required></div>
+    @foreach(['ad_create'=>'Nieuwe leerlingenaccounts aanmaken','ad_move'=>'Klas-OU en klasgroepen corrigeren','ad_password_options'=>'Wachtwoordopties corrigeren indien ingeschakeld bij Accountinstellingen','ad_structure'=>'Ontbrekende standaard klasstructuren aanmaken (maximaal 10 onderdelen)'] as $key=>$label)
+    <label style="display:block;margin:8px 0"><input type="checkbox" name="{{ $key }}" value="1" @checked($nightly[$key])> {{ $label }}</label>
+    @endforeach
+    <p>Schrijfmodus vereist een geslaagde, volledige Smartschool-leerlingensync van dezelfde dag. Stopt bij schrijffouten. Campusovergangen, blokkeringen en verwijderingen blijven uitgesloten.</p>
+    <label style="display:block"><input type="checkbox" name="ad_write_confirm" value="1"> Ik bevestig dat de geselecteerde nachtelijke acties echte AD-wijzigingen mogen uitvoeren.</label>
+    </div></fieldset>
     <fieldset style="border:1px solid #dbe3eb;border-radius:10px;padding:16px;margin:16px 0"><legend>Rapportage via e-mail</legend>
     <label><input type="checkbox" name="mail_enabled" value="1" @checked($nightly['mail_enabled'])> Dagelijks overzicht mailen</label>
     <div class="library-field"><label for="night-mail-time">Tijdstip dagrapport</label><input id="night-mail-time" type="time" name="mail_time" value="{{ $nightly['mail_time'] }}" required></div>

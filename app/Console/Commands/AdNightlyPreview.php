@@ -4,26 +4,75 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Cache;
-use App\Services\{SchoolContext,SchoolTaskPlan,AdStudentPreview};
+use App\Services\{SchoolContext,SchoolTaskPlan,AdStudentPreview,AdManualStudent,AdClassStructure,AdNightlyCandidates,NightlyReport,SchoolAudit};
 final class AdNightlyPreview extends Command {
     protected $signature='ad:nightly-preview {--schoolid=1}';
-    protected $description='Read-only nightly AD comparison; no account changes';
+    protected $description='Nightly AD comparison and explicitly enabled bounded reconciliation';
     public function handle(): int {
         $school=(int)$this->option('schoolid');
         if ($school!==1 || !app()->environment('production') || !SchoolTaskPlan::mayExecute($school,'ad_sync') || !Schema::hasTable('ad_student_links') || !Schema::hasTable('ad_identity_exclusions')) return self::FAILURE;
         app(SchoolContext::class)->bind($school);
+        $settings=NightlyReport::settings($school);
         $lock=Cache::lock('ad-manual-school-1',1800);
         if (!$lock->get()) {$this->error('AD-controle mislukt: andere actie actief.');return self::FAILURE;}
+        $created=0;$moved=0;$passwords=0;$structures=0;$failed=0;$skipped=0;
+        $deadline=microtime(true)+1200;
         try {
             $row=DB::table('ad_sync_settings')->where('school_id',$school)->first();
             if (!$row) return self::FAILURE;
             $cfg=array_replace(AdStudentPreview::defaults(),json_decode($row->configuration,true,512,JSON_THROW_ON_ERROR));
             $report=AdStudentPreview::compare($cfg);
             $issues=collect($report['rows'])->filter(fn($r)=>!empty($r['actions']))->count();
-            $this->line('AD_PREVIEW leerlingen='.count($report['rows']).' aandacht='.$issues.' accounts='.(int)$report['ad_count'].' wijzigingen=0');
-            if ($issues) $this->warn('WAARSCHUWING: AD-aandachtspunten aanwezig.');
-            return self::SUCCESS;
-        } catch (\Throwable $e) {$this->error('AD-controle mislukt.');return self::FAILURE;}
+            if (!$settings['ad_apply']) {
+                $this->line('AD_PREVIEW leerlingen='.count($report['rows']).' aandacht='.$issues.' accounts='.(int)$report['ad_count'].' wijzigingen=0');
+                if ($issues) $this->warn('WAARSCHUWING: AD-aandachtspunten aanwezig.');
+                return self::SUCCESS;
+            }
+            if (($cfg['auth_mode']??'')!=='service' || !Schema::hasTable('scheduled_task_runs') || !Schema::hasTable('ad_batch_history') || !Schema::hasTable('nightly_report_settings') || !Schema::hasColumn('nightly_report_settings','ad_apply')) throw new \RuntimeException('write gate');
+            // Refuse to write without a successful current-day Smartschool student import.
+            $day=now('Europe/Brussels')->startOfDay()->setTimezone(config('app.timezone'));
+            $last=SchoolAudit::table('scheduled_task_runs')->where('task_key','student_sync')->where('started_at','>=',$day)->orderByDesc('id')->first();
+            if (!$last || $last->status!=='completed' || !$last->finished_at) throw new \RuntimeException('student sync prerequisite');
+            if (!preg_match('/Verwerkt: ([1-9]\d*);.*mislukte klassen: 0; lege klassen: 0\./u',(string)$last->summary)) throw new \RuntimeException('student sync incomplete');
+            $limit=max(1,min(100,(int)$settings['ad_limit']));
+            // Persist a daily write reservation so repeated manual scheduler calls cannot exceed the limit.
+            $today=now('Europe/Brussels')->format('Y-m-d');
+            $reservation='ad-nightly-write:'.$school.':'.$today;
+            if (!Cache::add($reservation,true,now()->addDays(2))) throw new \RuntimeException('already attempted today');
+            $cfg['check_password_options']=!empty($cfg['check_password_options']) && !empty($settings['ad_password_options']);
+            if ($settings['ad_structure']) {
+                $plan=AdClassStructure::run($cfg);
+                if ($plan['status']!=='preview' || count($plan['plan'])>min(10,$limit)) throw new \RuntimeException('structure limit');
+                if ($plan['plan']) {
+                    $result=AdClassStructure::run($cfg,true,$plan['hash']);
+                    $structures=count($result['done']??[]);
+                    if ($result['status']!=='success') throw new \RuntimeException('structure failed');
+                }
+                $report=AdStudentPreview::compare($cfg);
+            }
+            foreach ($report['rows'] as $candidate) {
+                if (!$candidate['actions']) continue;
+                $operation=AdNightlyCandidates::operation($candidate['actions'],$settings);
+                if (!$operation || $created+$moved+$passwords+$structures >= $limit || microtime(true)>=$deadline) {$skipped++;continue;}
+                $plan=AdManualStudent::run($cfg,(int)$candidate['id'],$operation);
+                if ($plan['status']!=='preview') {$skipped++;continue;}
+                $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>1,'actor_id'=>0,'student_id'=>$candidate['id'],'operation'=>$operation,'status'=>'started','created_at'=>now(),'updated_at'=>now()]);
+                try {$result=AdManualStudent::run($cfg,(int)$candidate['id'],$operation,true,$plan['hash']);}
+                catch (\Throwable $e) {$result=['status'=>'unconfirmed','stage'=>'exception'];}
+                DB::table('ad_batch_history')->where('id',$audit)->update(['status'=>$result['status'],'stage'=>substr((string)($result['stage']??''),0,100),'updated_at'=>now()]);
+                if ($result['status']!=='success') {$failed++;break;}
+                if ($operation==='create') $created++;
+                elseif ($operation==='move') $moved++;
+                else $passwords++;
+            }
+            $this->line("AD_APPLY aangemaakt=$created klas=$moved opties=$passwords structuur=$structures mislukt=$failed overgeslagen=$skipped");
+            if ($failed || $skipped) $this->warn('WAARSCHUWING: AD-acties vereisen opvolging.');
+            return $failed?self::FAILURE:self::SUCCESS;
+        } catch (\Throwable $e) {
+            $this->line("AD_APPLY aangemaakt=$created klas=$moved opties=$passwords structuur=$structures mislukt=".($failed+1)." overgeslagen=$skipped");
+            $this->error('AD-controle mislukt of veiligheidsstop; controleer instellingen, Smartschool-historiek en AD.');
+            return self::FAILURE;
+        }
         finally {$lock->release();}
     }
 }

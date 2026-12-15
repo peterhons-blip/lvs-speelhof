@@ -14,7 +14,7 @@ final class SchoolTaskPlan
         'class_staff_sync'=>['label'=>'Klas- en vakleerkrachtkoppelingen','time'=>'05:00'],
         'library_reminders'=>['label'=>'Bibliotheekherinneringen','time'=>'08:00'],
         'secretariat_reminders'=>['label'=>'Secretariaatsherinneringen','time'=>'08:15'],
-        'ad_sync'=>['label'=>'Active Directory (testsynchronisatie)','time'=>'06:00'],
+        'ad_sync'=>['label'=>'Active Directory','time'=>'06:00'],
         'nightly_report'=>['label'=>'Dagelijks taakrapport','time'=>'08:30'],
         'ema_outbox'=>['label'=>'EMA Smartschool-wachtrij','time'=>null],
     ];
