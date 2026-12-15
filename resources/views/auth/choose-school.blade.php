@@ -40,8 +40,8 @@
                 </div>
                 <div class="portal-directory-school">
                     <h3>{{ $school->name }}</h3>
-                    @if($school->brand['campus'] || $school->brand['city'])
-                        <p>{{ implode(' · ',array_filter([$school->brand['campus'],$school->brand['city']])) }}</p>
+                    @if($school->brand['city'])
+                        <p>{{ $school->brand['city'] }}</p>
                     @endif
                 </div>
                 @if($school->account)

@@ -10,7 +10,7 @@
     <main class="portal-login" aria-labelledby="login-title">
         <section class="portal-login-panel">
             @if($loginBrand['logo_url'])
-                <img class="portal-login-logo" src="{{ $loginBrand['logo_url'] }}" alt="{{ $loginBrand['school_name'] }}">
+                <img class="portal-login-logo" src="{{ $loginBrand['logo_url'] }}" alt="{{ $loginBrand['display_name'] }}">
             @endif
             <div class="portal-accent-line" aria-hidden="true"></div>
             <p class="portal-eyebrow">{{ mb_strtoupper($loginBrand['campus']?:$loginBrand['school_name']) }}</p>
@@ -41,11 +41,11 @@
                         </button>
                     @endif
                 </form>
-                <p class="portal-login-help">Meld je aan met je Smartschool-account van {{ $loginBrand['school_name'] }}.</p>
+                <p class="portal-login-help">Meld je aan met je Smartschool-account van {{ $loginBrand['display_name'] }}.</p>
                 <a class="portal-central-link portal-other-school-link" href="{{ route('central.schools.index') }}">Andere school kiezen</a>
             @endif
         </section>
         @include('partials.login-art')
     </main>
-    <footer class="portal-public-footer">{{ $loginBrand['school_name'] }}@if($loginBrand['campus']) · {{ $loginBrand['campus'] }}@endif</footer>
+    <footer class="portal-public-footer">{{ $loginBrand['display_name'] }}</footer>
 @endsection

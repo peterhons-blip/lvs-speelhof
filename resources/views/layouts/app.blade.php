@@ -10,7 +10,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@yield('title', $schoolBrand['name']) · {{ $schoolBrand['school_name'] }}</title>
+    <title>@yield('title', $schoolBrand['name']) · {{ $schoolBrand['display_name'] }}</title>
     @if($schoolBrand['favicon_url'])<link rel="icon" type="{{ $schoolBrand['favicon_type'] }}" href="{{ $schoolBrand['favicon_url'] }}">@endif
     @if($schoolBrand['mark_url'])<link rel="apple-touch-icon" href="{{ $schoolBrand['mark_url'] }}">@endif
     <link rel="stylesheet" href="{{ asset('css/lvs.css') }}">
@@ -23,7 +23,7 @@
     <div class="app portal-app">
         <header class="portal-topbar">
             <a class="portal-brand" href="{{ route('home') }}" aria-label="{{ $schoolBrand['name'] }}, naar dashboard">
-                @if($schoolBrand['logo_url'])<img src="{{ $schoolBrand['logo_url'] }}" alt="{{ $schoolBrand['school_name'] }}" class="portal-brand-logo">@endif
+                @if($schoolBrand['logo_url'])<img src="{{ $schoolBrand['logo_url'] }}" alt="{{ $schoolBrand['display_name'] }}" class="portal-brand-logo">@endif
                 <span class="portal-brand-divider" aria-hidden="true"></span>
                 <span class="portal-brand-platform">
                     @if($schoolBrand['mark_url'])<img class="portal-brand-mark" src="{{ $schoolBrand['mark_url'] }}" alt="" aria-hidden="true">@endif
@@ -330,7 +330,7 @@
                     <span class="portal-nav-link is-disabled" aria-disabled="true"><span class="portal-nav-icon" aria-hidden="true">◇</span> Nascholingen <span class="portal-nav-lock" aria-hidden="true">⌁</span></span>
                     @endunless
                 </nav>
-                <div class="portal-sidebar-foot">{{ $schoolBrand['school_name'] }}<br><span>{{ $schoolBrand['campus'] }}</span></div>
+                <div class="portal-sidebar-foot">{{ $schoolBrand['display_name'] }}</div>
             </aside>
             <div class="portal-mobile-backdrop" hidden></div>
             <div class="portal-content">

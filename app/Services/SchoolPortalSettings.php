@@ -25,6 +25,15 @@ final class SchoolPortalSettings
 
     private ?object $loaded=null;
 
+    /** Presentation only: keep administrative name and campus editable separately. */
+    public static function displayName(?string $name,?string $campus): string
+    {
+        $name=trim((string)$name);
+        $campus=trim((string)$campus);
+        if ($campus==='' || mb_stripos($name,$campus)!==false) return $name;
+        return $name===''?$campus:$name.' – '.$campus;
+    }
+
     public static function validSmartschoolHost(string $host): bool
     {
         return strlen($host)<=253 && preg_match('/\A[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.smartschool\.be\z/D',$host)===1;
@@ -55,7 +64,7 @@ final class SchoolPortalSettings
     {
         if (CentralSchoolSession::enabled() && !session('ss_user')) {
             $name=config('portal_tenancy.central_name','Schoolportaal');
-            return ['name'=>$name,'school_name'=>$name,'campus'=>'','city'=>'','logo'=>null,
+            return ['name'=>$name,'school_name'=>$name,'display_name'=>$name,'campus'=>'','city'=>'','logo'=>null,
                 'logo_url'=>null,'mark_url'=>null,'favicon_url'=>null,'favicon_type'=>'image/png'];
         }
         if (SchoolContext::id()===1) return $this->primaryBranding();
@@ -86,6 +95,7 @@ final class SchoolPortalSettings
             'name'=>$stored?->portal_name??config('portal_tenancy.name'),
             'school_name'=>$stored?->school_name??config('portal_tenancy.school_name'),
             'campus'=>$stored?$stored->campus:config('portal_tenancy.campus'),
+            'display_name'=>self::displayName($stored?->school_name??config('portal_tenancy.school_name'),$stored?->campus??config('portal_tenancy.campus')),
             'city'=>$stored?->city??config('portal_tenancy.city'),
             'logo'=>$customLogo?null:config('portal_tenancy.logo'),
             'logo_url'=>$logo,'mark_url'=>asset('images/atheneum-portaal-icon.png'),
@@ -96,7 +106,7 @@ final class SchoolPortalSettings
     private function secondaryBranding(object $row,int $schoolId,?string $slug=null): array
     {
         $logo=SchoolBrand::hasLogo($schoolId)?($slug===null?route('school.brand.logo'):route('central.school.logo',$slug)):null;
-        return ['name'=>$row->portal_name,'school_name'=>$row->school_name,'campus'=>$row->campus,
+        return ['name'=>$row->portal_name,'school_name'=>$row->school_name,'campus'=>$row->campus,'display_name'=>self::displayName($row->school_name,$row->campus),
             'city'=>$row->city,'logo'=>null,'logo_url'=>$logo,'mark_url'=>null,'favicon_url'=>$logo,'favicon_type'=>'image/png'];
     }
 

@@ -4,12 +4,12 @@
 <link rel="stylesheet" href="{{ asset('css/platform.css') }}?v=1">
 @endpush
 @section('breadcrumbs')
-@include('partials.breadcrumbs',['items'=>[['label'=>'Platformbeheer','url'=>route('platform.schools.index')],['label'=>$settings->school_name??$record->schoolnaam]]])
+@include('partials.breadcrumbs',['items'=>[['label'=>'Platformbeheer','url'=>route('platform.schools.index')],['label'=>\App\Services\SchoolPortalSettings::displayName($settings->school_name??$record->schoolnaam,$settings->campus??null)]]])
 @endsection
 @section('content')
 @php
     $demo = \App\Services\LocalSchoolDemo::enabled();
-    $schoolName = $settings->school_name??$record->schoolnaam;
+    $schoolName = \App\Services\SchoolPortalSettings::displayName($settings->school_name??$record->schoolnaam,$settings->campus??null);
     $selectedModules = (array)old('modules',old('platform_form')==='settings'?[]:$selected);
     $activeModules = count(array_intersect($selected,array_keys($modules)));
     $activeTasks = collect($tasks)->where('enabled',true)->count();

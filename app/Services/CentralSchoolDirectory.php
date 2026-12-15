@@ -16,7 +16,7 @@ class CentralSchoolDirectory
         $ids=$demo?[1,2]:SchoolContext::releasedSchools();
         if (!$ids || !Schema::hasTable('scholen')) return collect();
         $settings=Schema::hasTable('school_portal_settings')
-            ? DB::table('school_portal_settings')->whereIn('school_id',$ids)->get(array_merge(['school_id','school_name','smartschool_host'],Schema::hasColumn('school_portal_settings','portal_slug')?['portal_slug']:[]))->keyBy('school_id')
+            ? DB::table('school_portal_settings')->whereIn('school_id',$ids)->get(array_merge(['school_id','school_name','campus','smartschool_host'],Schema::hasColumn('school_portal_settings','portal_slug')?['portal_slug']:[]))->keyBy('school_id')
             : collect();
         return DB::table('scholen')->whereIn('id',$ids)->orderBy('schoolnaam')->get(['id','schoolnaam'])
             ->map(function($row)use($settings,$demo){
@@ -28,7 +28,7 @@ class CentralSchoolDirectory
                     ? ($demo?'lvs-demo-a.smartschool.be':CentralSchoolSession::platformHost(config('services.smartschool.url')))
                     : CentralSchoolSession::platformHost($config?->smartschool_host);
                 if (!$host || ($demo && $id===2 && $host!=='lvs-demo-b.smartschool.be')) return null;
-                return (object)['id'=>$id,'name'=>$id===1?($config?->school_name??(string)config('portal_tenancy.school_name')):$config->school_name,
+                return (object)['id'=>$id,'name'=>SchoolPortalSettings::displayName($id===1?($config?->school_name??(string)config('portal_tenancy.school_name')):$config->school_name,$id===1?($config?->campus??config('portal_tenancy.campus')):$config->campus),
                     'host'=>$host,'slug'=>SchoolPortalSlug::forSchool($id,$config?->portal_slug)];
             })->filter()->keyBy('id');
     

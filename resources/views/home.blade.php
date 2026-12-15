@@ -16,7 +16,7 @@
     @if(!session('ss_user'))
         <main class="portal-login" aria-labelledby="login-title">
             <section class="portal-login-panel">
-                @if($schoolBrand['logo_url'])<img class="portal-login-logo" src="{{ $schoolBrand['logo_url'] }}" alt="{{ $schoolBrand['school_name'] }}">@endif
+                @if($schoolBrand['logo_url'])<img class="portal-login-logo" src="{{ $schoolBrand['logo_url'] }}" alt="{{ $schoolBrand['display_name'] }}">@endif
                 <div class="portal-accent-line" aria-hidden="true"></div>
                 <p class="portal-eyebrow">{{ mb_strtoupper($schoolBrand['campus']?:$schoolBrand['school_name']) }}</p>
                 <h1 id="login-title">{{ $schoolBrand['name'] }}</h1>
@@ -33,12 +33,12 @@
                         Aanmelden via Smartschool
                         <span aria-hidden="true">→</span>
                     </a>
-                    <p class="portal-login-help">Meld je aan met je Smartschool-account van {{ $schoolBrand['school_name'] }}.</p>
+                    <p class="portal-login-help">Meld je aan met je Smartschool-account van {{ $schoolBrand['display_name'] }}.</p>
                 @endif
             </section>
             @include('partials.login-art')
         </main>
-        <footer class="portal-public-footer">{{ $schoolBrand['school_name'] }}@if($schoolBrand['campus']) · {{ $schoolBrand['campus'] }}@endif</footer>
+        <footer class="portal-public-footer">{{ $schoolBrand['display_name'] }}</footer>
     @else
         <main class="portal-dashboard" aria-labelledby="dashboard-title">
             <div class="portal-dashboard-intro">

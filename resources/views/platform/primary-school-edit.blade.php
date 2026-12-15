@@ -1,5 +1,5 @@
 @extends('layouts.app')
-@section('title','Platformbeheer · '.$brand['school_name'])
+@section('title','Platformbeheer · '.$brand['display_name'])
 @push('styles')
 <link rel="stylesheet" href="{{ asset('css/platform.css') }}?v=3">
 @endpush
@@ -11,8 +11,8 @@
     <div class="library-page-head">
         <div class="platform-heading">
             <p class="portal-eyebrow">PLATFORMBEHEER</p>
-            <h1>{{ $brand['school_name'] }}</h1>
-            <p>{{ $brand['campus'] }} · Schoolinstellingen</p>
+            <h1>{{ $brand['display_name'] }}</h1>
+            <p>Schoolinstellingen</p>
             <div class="platform-status-line"><span class="platform-status">Beschikbaar</span><span class="platform-muted">School-ID {{ $record->id }} · Instellingsnummer {{ $record->instellingsnummer }}</span></div>
         </div>
         <a class="library-button library-button-secondary" href="{{ route('platform.schools.index') }}">← Alle scholen</a>

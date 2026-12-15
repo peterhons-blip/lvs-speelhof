@@ -39,7 +39,7 @@
                     <select id="default-school-id" name="default_school_id" required>
                         <option value="0" @selected((int)old('default_school_id',$defaultSchool?->id??0)===0)>Algemene schoolkeuzepagina</option>
                         @foreach($loginChoices as $choice)
-                            <option value="{{ $choice->id }}" @selected((int)old('default_school_id',$defaultSchool?->id??0)===$choice->id)>{{ $schools->firstWhere('id',$choice->id)?->schoolnaam ?? $choice->name }}</option>
+                            <option value="{{ $choice->id }}" @selected((int)old('default_school_id',$defaultSchool?->id??0)===$choice->id)>{{ $choice->name }}</option>
                         @endforeach
                     </select>
                     <small>Alleen beschikbare schoolportalen kunnen als standaard worden ingesteld.</small>
@@ -48,7 +48,7 @@
             </form>
             <div class="platform-default-preview">
                 <span>Huidige startpagina</span>
-                <strong>{{ $defaultSchool ? ($schools->firstWhere('id',$defaultSchool->id)?->schoolnaam ?? $defaultSchool->name) : 'Algemene schoolkeuzepagina' }}</strong>
+                <strong>{{ $defaultSchool?->name ?? 'Algemene schoolkeuzepagina' }}</strong>
                 <a class="portal-central-link" href="{{ $defaultSchool?route('central.school.login',$defaultSchool->slug):route('central.schools.index') }}">Bekijk aanmeldpagina →</a>
             </div>
         @else
@@ -66,8 +66,8 @@
             <article class="platform-school-row">
                 <div class="platform-school-name">
                     <span class="platform-school-icon" aria-hidden="true">▦</span>
-                    <div><strong>{{ $configured->get($school->id)?->school_name??$school->schoolnaam }}</strong>
-                    @if($configured->get($school->id)?->campus)<div class="platform-muted">{{ $configured->get($school->id)->campus }}</div>@endif
+                    <div><strong>{{ \App\Services\SchoolPortalSettings::displayName($configured->get($school->id)?->school_name??$school->schoolnaam,$configured->get($school->id)?->campus??((int)$school->id===1?config('portal_tenancy.campus'):null)) }}</strong>
+                    
                     <span class="platform-muted">School-ID {{ $school->id }} · {{ $school->instellingsnummer }}</span></div>
                 </div>
                 <div class="platform-school-host">
