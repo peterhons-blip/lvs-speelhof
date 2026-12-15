@@ -249,7 +249,7 @@
         <input type="hidden" name="student_id" value="{{ $data['student_id'] }}"><input type="hidden" name="operation" value="{{ $data['operation'] }}">@if((int)$data['student_id']===0)@foreach(['first','last','username','class_id'] as $field)<input type="hidden" name="{{ $field }}" value="{{ $data[$field] }}">@endforeach @endif<input type="hidden" name="token" value="{{ $manual['token'] }}"><input type="hidden" name="confirm" value="1">
         <div class="ad-actions"><button class="library-button library-button-primary">Bevestigen en uitvoeren</button></div></form></div>
         @elseif($manual['status']==='success')<p role="status">AD-wijziging uitgevoerd en gecontroleerd.</p>
-        @else<p role="alert">Actie niet voltooid (fase: {{ $manual['stage']??'onbekend' }}). Mogelijk zijn deelwijzigingen uitgevoerd. Controleer AD en voer eerst opnieuw een test uit.</p>@endif
+        @else<p role="alert">Actie niet voltooid (fase: {{ $manual['stage']??'onbekend' }}). Mogelijk zijn deelwijzigingen uitgevoerd. Controleer AD en voer eerst opnieuw een test uit.</p>@if(isset($manual['error_type']))<div class="ad-breakdown"><h3>Technische diagnose</h3><dl>@foreach(['error_type'=>'Fouttype','category'=>'Categorie','error_id'=>'PowerShell fout-ID','hresult'=>'HRESULT'] as $key=>$label)<div><dt>{{ $label }}</dt><dd style="overflow-wrap:anywhere">{{ $manual[$key]??'—' }}</dd></div>@endforeach</dl></div>@endif @endif
     @endif
     @endif
     </section></div>

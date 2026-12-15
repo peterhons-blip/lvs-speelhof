@@ -75,6 +75,11 @@ try {
     if ($c.operation -eq 'create' -and $final.Enabled -ne [bool]$c.enabled) { throw 'verify enabled' }
     @{status='success';stage=$stage} | ConvertTo-Json -Compress
 } catch {
-    @{status='failed';stage=$stage} | ConvertTo-Json -Compress
+    # Return diagnostic identifiers, not exception messages or command arguments.
+    $kind=$_.Exception.GetType().Name
+    $category=[string]$_.CategoryInfo.Category
+    $code=[string]$_.FullyQualifiedErrorId
+    $native=$_.Exception.HResult
+    @{status='failed';stage=$stage;error_type=$kind;category=$category;error_id=$code;hresult=$native} | ConvertTo-Json -Compress
     exit 1
 }
