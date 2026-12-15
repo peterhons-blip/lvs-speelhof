@@ -5,7 +5,7 @@
     <div class="library-page-head"><div><p class="portal-eyebrow">PORTAALBEHEER / LEERLINGEN</p><h1>Active Directory</h1><p>Vergelijk actieve LVS-leerlingen met de lokale Windows-directory.</p></div></div>
     @if(session('success'))<div class="library-message">{{ session('success') }}</div>@endif
     @if($errors->any())<div class="library-errors"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
-    <div class="ad-note"><span class="ad-status">Testsynchronisatie · alleen lezen</span><p>Alleen lezen. Geen wijzigingen aan AD-accounts, groepen of wachtwoorden.</p></div>
+    <div class="ad-note"><span class="ad-status">Testsynchronisatie en individuele acties</span><p>Testsynchronisatie wijzigt niets. Handmatig beheer kan na expliciete bevestiging één AD-account wijzigen.</p></div>
     @if(!$ready)<section class="library-form-card">Voer eerst de AD-instellingenmigratie uit.</section>@else
     <style>
     .ad-tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid #d5dfe8;margin:18px 0;padding:0}
@@ -75,7 +75,7 @@
     @media(max-width:580px){.ad-split,.ad-form-grid{grid-template-columns:1fr}.ad-tabs button{padding:9px 10px}.ad-actions{justify-content:flex-start}.ad-metric{padding:12px}}
     </style>
     <nav class="ad-tabs" role="tablist" aria-label="Active Directory beheer">
-    @foreach(['overview'=>'Overzicht','connection'=>'Verbinding','accounts'=>'Accountinstellingen','classes'=>'Klaskoppelingen','history'=>'Historiek'] as $tab=>$label)
+    @foreach(['overview'=>'Overzicht','connection'=>'Verbinding','accounts'=>'Accountinstellingen','classes'=>'Klaskoppelingen','manual'=>'Handmatig beheer','history'=>'Historiek'] as $tab=>$label)
     <button type="button" id="ad-tab-{{ $tab }}" role="tab" aria-controls="ad-panel-{{ $tab }}" aria-selected="{{ $tab==='overview'?'true':'false' }}" data-ad-tab="{{ $tab }}">{{ $label }}</button>
     @endforeach
     </nav>
@@ -85,7 +85,7 @@
     <form method="post" action="{{ route('beheer.ad.preview') }}">@csrf<button class="library-button library-button-primary">Testsynchronisatie starten</button></form></div>
     <div class="ad-split" style="margin-top:16px">
     <div class="ad-breakdown"><h3>1. Verbinding controleren</h3><p>Test de opgeslagen server, het domein, de OU's en de standaard wachtwoordpolicy. Zonder leerlingenvergelijking.</p><form method="post" action="{{ route('beheer.ad.connection') }}">@csrf<button class="library-button ad-secondary">Verbinding testen</button></form></div>
-    <div class="ad-breakdown"><h3>2. Testsynchronisatie</h3><p>Bekijk de afwijkingen per leerling. Er wordt niets aangemaakt, verplaatst of verwijderd.</p><p><strong>3. Echte synchronisatie:</strong> nog niet vrijgegeven.</p></div>
+    <div class="ad-breakdown"><h3>2. Testsynchronisatie</h3><p>Bekijk de afwijkingen per leerling. Er wordt niets aangemaakt, verplaatst of verwijderd.</p><p><strong>3. Echte synchronisatie:</strong> alleen individuele acties via Handmatig beheer.</p></div>
     </div>
     @if($report===null)
     <p style="margin-top:20px">Start een testsynchronisatie om de verschillen tussen LVS en AD te berekenen. Er worden geen wijzigingen uitgevoerd.</p>
@@ -220,6 +220,29 @@
     @foreach($differences as $row)<tr data-ad-result data-issues="{{ implode(' · ',$row['actions']) }}"><td>{{ $row['name'] }}</td><td>{{ $row['username'] }}</td><td>{{ $row['class'] }}</td><td><span class="ad-target">{{ $row['group'] ?: 'Niet bepaald' }}</span>@if($row['target'])<details class="ad-dn"><summary>OU-pad bekijken</summary>{{ $row['target'] }}</details>@endif</td><td>{{ implode(' · ',$row['actions']) }}</td></tr>@endforeach
     </tbody></table></div></section>
     @endif
+    <div id="ad-panel-manual" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-manual">
+    <section class="library-form-card"><h2>Handmatig beheer</h2>
+    <p>Test één bestaande LVS-leerling. Verplaatsen gebruikt altijd de actuele LVS-klas; er wordt geen klas in LVS gewijzigd. Alleen een ICT-coördinator kan deze acties bevestigen.</p>
+    @if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
+    <form method="post" action="{{ route('beheer.ad.manual') }}">@csrf
+    <div class="library-field"><label for="ad-manual-student">Leerling</label><select required name="student_id" id="ad-manual-student"><option value="">Selecteer leerling</option>
+    @foreach(\App\Services\AdManualStudent::students($config) as $student)<option value="{{ $student->id }}">{{ $student->naam }} {{ $student->voornaam }} · {{ $student->klasnaam }} · {{ $student->gebruikersnaam }}</option>@endforeach
+    </select></div>
+    <div class="ad-actions"><button class="library-button ad-secondary" name="operation" value="move">Verplaats naar LVS-klas testen</button><button class="library-button library-button-primary" name="operation" value="create">Toevoegen aan AD testen</button></div></form>
+    @if(isset($manual))
+        @if($manual['status']==='preview')
+        <div class="ad-breakdown"><h3>Voorgestelde wijziging (nog niets uitgevoerd)</h3><dl>
+        @foreach(['name'=>'Leerling','username'=>'Gebruikersnaam','upn'=>'UPN','source'=>'Huidige locatie','target'=>'Doel-OU','group'=>'Klasgroep'] as $key=>$label)<div><dt>{{ $label }}</dt><dd style="overflow-wrap:anywhere">{{ $manual[$key]?:'—' }}</dd></div>@endforeach
+        <div><dt>Oude rechtstreekse klasgroepen verwijderen</dt><dd>{{ implode('; ',$manual['remove'])?:'Geen' }}</dd></div></dl>
+        <p>Bevestigen voert een echte wijziging uit. Persoonlijke groepen blijven behouden. Bevestiging is vijf minuten geldig.</p>
+        <form method="post" action="{{ route('beheer.ad.manual') }}" onsubmit="return confirm('Echte wijziging in Active Directory uitvoeren voor deze leerling?')">@csrf
+        <input type="hidden" name="student_id" value="{{ $data['student_id'] }}"><input type="hidden" name="operation" value="{{ $data['operation'] }}"><input type="hidden" name="token" value="{{ $manual['token'] }}"><input type="hidden" name="confirm" value="1">
+        <div class="ad-actions"><button class="library-button library-button-primary">Bevestigen en uitvoeren</button></div></form></div>
+        @elseif($manual['status']==='success')<p role="status">AD-wijziging uitgevoerd en gecontroleerd.</p>
+        @else<p role="alert">Actie niet voltooid (fase: {{ $manual['stage']??'onbekend' }}). Mogelijk zijn deelwijzigingen uitgevoerd. Controleer AD en voer eerst opnieuw een test uit.</p>@endif
+    @endif
+    @endif
+    </section></div>
     <div id="ad-panel-history" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-history">
     <section class="library-form-card"><h2>Historiek</h2><p>Er worden nog geen synchronisaties uitgevoerd. Permanente historiek wordt toegevoegd bij de schrijfmodule; testresultaten worden niet permanent bewaard.</p></section>
     </div>
@@ -251,7 +274,7 @@
         const search=document.getElementById('ad-search'), filter=document.getElementById('ad-filter');
         const update=()=>{const rows=[...document.querySelectorAll('[data-ad-result]')];let count=0;rows.forEach(row=>{const show=row.textContent.toLowerCase().includes(search.value.toLowerCase()) && row.dataset.issues.toLowerCase().includes(filter.value.toLowerCase());row.hidden=!show;if(show)count++;});document.getElementById('ad-visible-count').textContent=count+' resultaten';};
         if(search&&filter){search.addEventListener('input',update);filter.addEventListener('change',update);update();}
-        const initial=@json(session('ad_tab',request('ad_tab')==='classes'?'classes':''));
+        const initial=@json(isset($manual)?'manual':session('ad_tab',request('ad_tab')==='classes'?'classes':''));
         activate(initial || (location.hash.startsWith('#ad-')?location.hash.slice(4):'overview'));
     })();
     </script>

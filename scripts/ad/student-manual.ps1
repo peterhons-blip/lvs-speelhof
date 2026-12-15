@@ -1,0 +1,80 @@
+# Single student, explicit approval only. Never deletes accounts or creates groups/OUs.
+$ErrorActionPreference='Stop'
+[Console]::InputEncoding=[System.Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
+$stage='preflight'
+try {
+    Import-Module ActiveDirectory
+    $c=[Console]::In.ReadToEnd() | ConvertFrom-Json
+    $server=$c.server
+    if ((Get-ADRootDSE -Server $server).defaultNamingContext -ne $c.domain_dn) { throw 'domain' }
+    $root=(Get-ADOrganizationalUnit -Identity $c.student_ou -Server $server).DistinguishedName
+    $groupRoot=(Get-ADOrganizationalUnit -Identity $c.group_ou -Server $server).DistinguishedName
+    function InScope([string]$dn) {
+        foreach ($y in $c.years) {
+            $branch='OU='+$y+'de,'+$root
+            if ($dn.EndsWith(','+$branch,[StringComparison]::OrdinalIgnoreCase)) { return $true }
+        }
+        return $false
+    }
+    $target=(Get-ADOrganizationalUnit -Identity $c.target -Server $server).DistinguishedName
+    if (!(InScope $target)) { throw 'target' }
+    $groupName=[string]$c.group
+    $groups=@(Get-ADGroup -Filter {Name -eq $groupName} -SearchBase $groupRoot -Server $server)
+    if ($groups.Count -ne 1 -or $groups[0].GroupCategory -ne 'Security') { throw 'group' }
+    $g=$groups[0]
+    $sam=[string]$c.username; $upn=[string]$c.upn
+    $matches=@(Get-ADUser -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server -Properties memberOf,UserPrincipalName)
+    $old=@();$source='';$guid=''
+    if ($c.operation -eq 'create') {
+        if ($matches.Count -ne 0) { throw 'existing account' }
+        $collision=@(Get-ADObject -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server)
+        if ($collision.Count -ne 0) { throw 'identity collision' }
+    } elseif ($c.operation -eq 'move') {
+        if ($matches.Count -ne 1 -or !(InScope $matches[0].DistinguishedName)) { throw 'source' }
+        $u=$matches[0];$source=$u.DistinguishedName;$guid=[string]$u.ObjectGUID
+        foreach ($dn in @($u.memberOf)) {
+            if (!$dn -or $dn -eq $g.DistinguishedName -or !$dn.EndsWith(",$groupRoot",[StringComparison]::OrdinalIgnoreCase)) { continue }
+            $existing=Get-ADGroup -Identity $dn -Server $server
+            if ($existing.GroupCategory -eq 'Security' -and $c.known_groups -contains $existing.Name) { $old+= $existing.DistinguishedName }
+        }
+    } else { throw 'operation' }
+    $sha=[Security.Cryptography.SHA256]::Create()
+    $signature=(@($c.config_hash,$source,$guid,$target,[string]$g.ObjectGUID,(@($old|Sort-Object)-join '|')) -join [Environment]::NewLine)
+    $hash=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($signature))).Replace('-','')
+    if (!$c.apply) {
+        @{status='preview';hash=$hash;name=$c.name;username=$sam;upn=$upn;source=$source;target=$target;group=$g.Name;remove=$old;operation=$c.operation} | ConvertTo-Json -Depth 5 -Compress
+        exit 0
+    }
+    if ($c.expected -ne $hash) { throw 'stale preview' }
+    if ($c.operation -eq 'create') {
+        $stage='create'
+        $params=@{Name=$c.name;GivenName=$c.first;Surname=$c.last;DisplayName=$c.name;SamAccountName=$sam;UserPrincipalName=$upn;Path=$target;Server=$server;Enabled=$false;PassThru=$true}
+        foreach ($key in @('title','department','company','description')) { if ($c.$key) { $params[$key]=$c.$key } }
+        $u=New-ADUser @params
+        $stage='password'
+        Set-ADAccountPassword -Identity $u.ObjectGUID -Server $server -Reset -NewPassword (ConvertTo-SecureString $c.password -AsPlainText -Force)
+        $stage='account options'
+        Set-ADUser -Identity $u.ObjectGUID -Server $server -PasswordNeverExpires ([bool]$c.never_expires) -CannotChangePassword ([bool]$c.cannot_change) -ChangePasswordAtLogon ([bool]$c.change_password)
+        if ($c.expiry) { Set-ADAccountExpiration -Identity $u.ObjectGUID -Server $server -DateTime ([datetime]::ParseExact($c.expiry,'yyyy-MM-dd',[Globalization.CultureInfo]::InvariantCulture)) }
+        $stage='group'
+        Add-ADGroupMember -Identity $g.ObjectGUID -Members $u.ObjectGUID -Server $server
+        if ($c.enabled) { $stage='enable';Enable-ADAccount -Identity $u.ObjectGUID -Server $server }
+    } else {
+        $stage='move'
+        if (!$source.EndsWith(",$target",[StringComparison]::OrdinalIgnoreCase)) { Move-ADObject -Identity $u.ObjectGUID -TargetPath $target -Server $server }
+        $stage='add group'
+        $u=Get-ADUser -Identity $u.ObjectGUID -Server $server -Properties memberOf
+        if ($u.memberOf -notcontains $g.DistinguishedName) { Add-ADGroupMember -Identity $g.ObjectGUID -Members $u.ObjectGUID -Server $server }
+        $stage='remove old group'
+        foreach ($dn in $old) { Remove-ADGroupMember -Identity $dn -Members $u.ObjectGUID -Server $server -Confirm:$false }
+    }
+    $stage='verify'
+    $final=Get-ADUser -Identity $u.ObjectGUID -Server $server -Properties memberOf
+    if (!$final.DistinguishedName.EndsWith(",$target",[StringComparison]::OrdinalIgnoreCase) -or $final.memberOf -notcontains $g.DistinguishedName) { throw 'verify' }
+    if ($c.operation -eq 'create' -and $final.Enabled -ne [bool]$c.enabled) { throw 'verify enabled' }
+    @{status='success';stage=$stage} | ConvertTo-Json -Compress
+} catch {
+    @{status='failed';stage=$stage} | ConvertTo-Json -Compress
+    exit 1
+}

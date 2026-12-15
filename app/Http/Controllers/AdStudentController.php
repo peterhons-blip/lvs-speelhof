@@ -93,6 +93,32 @@ final class AdStudentController extends Controller
         return back()->with('ad_connection',['server'=>$config['server'],'min_length'=>(int)$result['min_length'],'complexity'=>(bool)$result['complexity'],'time'=>now()->format('d/m/Y H:i:s')])->with('ad_tab','connection');
     }
 
+    public function manual(Request $request,LibraryAccess $access)
+    {
+        $this->authorizeAd($request,$access);
+        abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
+        abort_unless(Schema::hasTable('ad_sync_settings'),503);
+        $data=$request->validate(['student_id'=>'required|integer','operation'=>'required|in:create,move','confirm'=>'nullable|in:1','token'=>'nullable|string|max:64']);
+        [$config,$passwordSet]=$this->settings();$ready=true;$report=null;
+        $apply=$request->boolean('confirm');
+        $pending=$request->session()->pull('ad_manual_pending');
+        if ($apply && (!$pending || $pending['id']!==(int)$data['student_id'] || $pending['operation']!==$data['operation'] || $pending['expires']<time() || !hash_equals($pending['token'],(string)($data['token']??'')))) return back()->withErrors(['ad'=>'Bevestiging verlopen. Maak een nieuwe test.'])->with('ad_tab','manual');
+        try {
+            $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',180);
+            if (!$lock->get()) return back()->withErrors(['ad'=>'Er loopt al een AD-actie.'])->with('ad_tab','manual');
+            try {
+                if ($apply) \Illuminate\Support\Facades\Log::notice('AD manual action started',['school_id'=>1,'student_id'=>(int)$data['student_id'],'actor'=>$access->staffId($request),'operation'=>$data['operation']]);
+                $manual=\App\Services\AdManualStudent::run($config,(int)$data['student_id'],$data['operation'],$apply,$apply?$pending['hash']:null);
+            } finally { $lock->release(); }
+        } catch (\Throwable $e) { return back()->withErrors(['ad'=>'AD-actie niet bevestigd. Controleer configuratie, identiteit, wachtwoord en rechten; voer opnieuw een test uit.'])->with('ad_tab','manual'); }
+        if ($manual['status']==='preview') {
+            $manual['token']=bin2hex(random_bytes(24));
+            $request->session()->put('ad_manual_pending',['id'=>(int)$data['student_id'],'operation'=>$data['operation'],'hash'=>$manual['hash'],'token'=>$manual['token'],'expires'=>time()+300]);
+        }
+        if ($apply) \Illuminate\Support\Facades\Log::notice('AD manual action',['school_id'=>1,'student_id'=>(int)$data['student_id'],'actor'=>$access->staffId($request),'operation'=>$data['operation'],'status'=>$manual['status'],'stage'=>$manual['stage']??null]);
+        return response()->view('beheer.ad-students',compact('ready','config','passwordSet','report','manual','data'))->header('Cache-Control','no-store');
+    }
+
     public function preview(Request $request,LibraryAccess $access)
     {
         $this->authorizeAd($request,$access);
