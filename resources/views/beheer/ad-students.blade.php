@@ -190,6 +190,19 @@
     <div class="ad-actions"><button class="library-button library-button-primary">Accountinstellingen opslaan</button></div></form></section>
     </div>
     <div id="ad-panel-classes" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-classes">
+    @if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
+    <section class="library-form-card"><h2>AD-klasstructuur controleren en herstellen</h2><p>Ontbrekende standaard klas-OU's en beveiligingsgroepen per klas, niet per leerling. Afwijkende klaskoppelingen en ontbrekende leerjaar-OU's worden niet automatisch aangemaakt.</p>
+    <form method="post" action="{{ route('beheer.ad.structure') }}">@csrf<div class="ad-actions"><button class="library-button ad-secondary">Ontbrekende structuur voorbereiden</button></div></form>
+    @if(isset($structure))
+    @if($structure['status']==='preview')
+    <h3>{{ count($structure['plan']) }} ontbrekende onderdelen</h3>
+    <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Klas</th><th>Actie</th><th>Locatie</th></tr></thead><tbody>@foreach($structure['plan'] as $item)<tr><td>{{ $item['class'] }}</td><td>{{ $item['kind']==='ou'?'Klas-OU aanmaken':'Beveiligingsgroep aanmaken' }}</td><td style="overflow-wrap:anywhere">{{ $item['path'] }}</td></tr>@endforeach</tbody></table></div>
+    @foreach($structure['blocked'] as $item)<p>{{ $item['class'] }} — {{ $item['reason'] }}</p>@endforeach
+    @if(count($structure['plan'])>0 && count($structure['plan'])<=50)<form method="post" action="{{ route('beheer.ad.structure') }}" onsubmit="return confirm('Alle getoonde ontbrekende onderdelen aanmaken in AD?')">@csrf<input type="hidden" name="confirm" value="1"><input type="hidden" name="token" value="{{ $structureToken }}"><div class="ad-actions"><button class="library-button library-button-primary">Ontbrekende onderdelen aanmaken</button></div></form>@endif
+    @elseif($structure['status']==='success')<p role="status">{{ count($structure['done']) }} onderdelen aangemaakt en gecontroleerd. Start een nieuwe testsynchronisatie.</p>
+    @else<p role="alert">Structuuractie niet voltooid: {{ $structure['stage']??'onbekend' }} · {{ $structure['error_type']??'' }}. {{ count($structure['done']??[]) }} onderdelen bevestigd. Controleer AD voor je opnieuw start.</p>@endif
+    @endif
+    </section>@endif
     @if($report===null)
     <section class="library-form-card"><h2>Klaskoppelingen</h2><p>Haal de bestaande OU's en groepen op om de klaskoppelingen te beheren.</p>
     <form method="post" action="{{ route('beheer.ad.preview') }}">@csrf<input type="hidden" name="ad_tab" value="classes"><button class="library-button library-button-primary">OU's en groepen ophalen</button></form></section>
@@ -276,11 +289,11 @@
     </section></div>
     <div id="ad-panel-batch" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-batch">
     <section class="library-form-card"><h2>Bulksynchronisatie — eerste testfase</h2>
-    <p>Campusovergangen worden voorlopig niet automatisch uitgevoerd. Maximaal vijf geschikte leerlingen per uitvoering. Alleen ontbrekende accounts aanmaken en klas-OU of klasgroep corrigeren. Geen blokkeringen, verwijderingen of wachtwoordwijzigingen bij bestaande accounts.</p>
+    <p>Campusovergangen worden voorlopig niet automatisch uitgevoerd. Kies maximaal 5, 10 of 25 geschikte leerlingen per uitvoering. Alleen ontbrekende accounts aanmaken en klas-OU of klasgroep corrigeren. Geen blokkeringen, verwijderingen of wachtwoordwijzigingen bij bestaande accounts.</p>
     @if(!\Illuminate\Support\Facades\Schema::hasTable('ad_batch_history'))
     <p>Voer eerst de migratie voor AD-bulkhistoriek uit.</p>
     @elseif(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
-    <form method="post" action="{{ route('beheer.ad.batch') }}">@csrf<div class="ad-actions"><button class="library-button library-button-primary">Eerste 5 leerlingen voorbereiden</button></div></form>
+    <form method="post" action="{{ route('beheer.ad.batch') }}">@csrf<div class="ad-actions"><label>Maximum <select name="limit">@foreach([5,10,25] as $limit)<option value="{{ $limit }}" @selected(($batchLimit??5)===$limit)>{{ $limit }} leerlingen</option>@endforeach</select></label><button class="library-button library-button-primary">Leerlingen voorbereiden</button></div></form>
     @if(isset($batch))
     @if(!$batchDone)
     <h3>Voorgestelde acties — nog niets uitgevoerd</h3>
@@ -300,7 +313,7 @@
     </tbody></table></div></details>@endforeach</div>
     <p>{{ $eligibleCount }} mogelijke kandidaten · {{ $attempts }} gecontroleerd · {{ count($batch) }} goedgekeurd.</p>
     @if($batchDiagnostics)<details class="ad-advanced" open><summary>Afgewezen kandidaten ({{ count($batchDiagnostics) }})</summary><dl>@foreach($batchDiagnostics as $item)<div><dt>{{ $item['name'] }}</dt><dd style="overflow-wrap:anywhere">{{ $item['reason'] }}</dd></div>@endforeach</dl></details>@endif
-    @if($nextOffset<$eligibleCount)<form method="post" action="{{ route('beheer.ad.batch') }}">@csrf<input type="hidden" name="offset" value="{{ $nextOffset }}"><button class="library-button ad-secondary">Volgende kandidaten controleren</button></form>@endif
+    @if($nextOffset<$eligibleCount)<form method="post" action="{{ route('beheer.ad.batch') }}">@csrf<input type="hidden" name="offset" value="{{ $nextOffset }}"><input type="hidden" name="limit" value="{{ $batchLimit }}"><button class="library-button ad-secondary">Volgende kandidaten controleren</button></form>@endif
     @if(!$batch)<p>{{ $eligibleCount===0?'Geen kandidaten binnen de toegestane acties.':'Geen van de gecontroleerde kandidaten is goedgekeurd.' }}</p>
     @else
     <form method="post" action="{{ route('beheer.ad.batch') }}" onsubmit="return confirm('Echte AD-wijzigingen uitvoeren voor de geselecteerde leerlingen?')">@csrf
@@ -311,7 +324,7 @@
     @endif
     @else
     <h3>Uitvoeringsresultaat</h3><div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Actie</th><th>Resultaat</th><th>Fase</th></tr></thead><tbody>
-    @foreach($batch as $item)<tr><td>{{ $item['plan']['name'] }}</td><td>{{ $item['operation'] }}</td><td>{{ ['success'=>'Geslaagd','failed'=>'Mislukt','unconfirmed'=>'Niet bevestigd','skipped'=>'Niet uitgevoerd'][$item['result']['status']]??$item['result']['status'] }}</td><td>{{ $item['result']['stage']??'—' }}</td></tr>@endforeach
+    @foreach($batch as $item)<tr><td>{{ $item['plan']['name'] }}</td><td>{{ $item['operation']==='create'?'Aanmaken':'Klas corrigeren' }}</td><td>{{ ['success'=>'Geslaagd','failed'=>'Mislukt','unconfirmed'=>'Niet bevestigd','skipped'=>'Niet uitgevoerd'][$item['result']['status']]??$item['result']['status'] }}</td><td>{{ ($item['result']['stage']??'')==='verify'?'Gecontroleerd in AD':($item['result']['stage']??'—') }}</td></tr>@endforeach
     </tbody></table></div><p>Voer opnieuw een testsynchronisatie uit. Bij fouten zijn deelwijzigingen mogelijk.</p>
     @endif
     @endif
@@ -360,7 +373,7 @@
         const search=document.getElementById('ad-search'), filter=document.getElementById('ad-filter');
         const update=()=>{const rows=[...document.querySelectorAll('[data-ad-result]')];let count=0;rows.forEach(row=>{const show=row.textContent.toLowerCase().includes(search.value.toLowerCase()) && row.dataset.issues.toLowerCase().includes(filter.value.toLowerCase());row.hidden=!show;if(show)count++;});document.getElementById('ad-visible-count').textContent=count+' resultaten';};
         if(search&&filter){search.addEventListener('input',update);filter.addEventListener('change',update);update();}
-        const initial=@json(isset($batch)?'batch':(isset($manual)?'manual':session('ad_tab',request('ad_tab')==='classes'?'classes':'')));
+        const initial=@json(isset($structure)?'classes':(isset($batch)?'batch':(isset($manual)?'manual':session('ad_tab',request('ad_tab')==='classes'?'classes':''))));
         activate(initial || (location.hash.startsWith('#ad-')?location.hash.slice(4):'overview'));
     })();
     </script>
