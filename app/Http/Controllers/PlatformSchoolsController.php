@@ -121,6 +121,18 @@ final class PlatformSchoolsController extends Controller
         return response()->view('platform.school-edit',compact('record','settings','modules','selected','sync','syncReady','tasksReady','tasks'))->header('Cache-Control','private, no-store');
     }
 
+    public function discoverSmartschool(Request $request,LibraryAccess $access,int $school,\App\Services\SchoolDirectoryDiscovery $discovery)
+    {
+        $actor=$this->authorizePlatform($request,$access);
+        abort_unless($school>1 && Schema::hasTable('school_portal_settings') && DB::table('scholen')->where('id',$school)->exists(),404);
+        $data=$request->validate(['host'=>'required|string|max:253','path'=>'required|string|max:200','accesscode'=>'nullable|string|max:2000']);
+        try {
+            return response()->json($discovery->discover($school,$actor,$data))->header('Cache-Control','private, no-store');
+        } catch (\Throwable $e) {
+            return response()->json(['message'=>'Smartschool-opvraag mislukt. Controleer de opgeslagen host, SOAP-accesscode, WSDL-pad en webservice-rechten. Er zijn geen gegevens gewijzigd.'],422)->header('Cache-Control','private, no-store');
+        }
+    }
+
     public function updateTasks(Request $request,LibraryAccess $access,int $school)
     {
         $actor=$this->authorizePlatform($request,$access);

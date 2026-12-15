@@ -128,6 +128,32 @@
         @if($syncReady)
         <section id="synchronisaties" class="platform-section">
             <div class="platform-section-head"><span class="platform-section-number" aria-hidden="true">03</span><div><h2>Synchronisaties</h2><p>Stel de bron van personeel en leerlingen in. Minimumaantallen beschermen tegen onverwacht onvolledige antwoorden.</p></div></div>
+            <div class="platform-info">
+                <div class="platform-row-actions"><button type="button" class="library-button library-button-secondary" id="ss-discover">Groepen en klassen ophalen uit Smartschool</button><span id="ss-discover-status" role="status" aria-live="polite"></span></div>
+                <p>Gebruik de opgeslagen Smartschool-host en de ingevulde of eerder bewaarde SOAP-accesscode. Dit leest alleen gegevens uit; er wordt niets geïmporteerd.</p>
+                <div id="ss-directory" hidden>
+                    <div class="platform-grid">
+                        <div class="platform-field"><label for="ss-teachers">Leerkrachtengroep kiezen</label><select id="ss-teachers"></select></div>
+                        <div class="platform-field"><label for="ss-admin">Administratiegroep kiezen</label><select id="ss-admin"></select></div>
+                    </div>
+                    <h3>Officiële klassen</h3>
+                    <div class="platform-row-actions"><label><input id="ss-all-classes" type="checkbox"> Alle officiële klassen selecteren</label><span id="ss-class-count"></span></div>
+                    <div id="ss-class-list" class="platform-choice-grid" style="max-height:360px;overflow:auto;margin-top:12px"></div>
+                    <p class="platform-muted">De gekozen groepen en klascodes worden hieronder ingevuld. Controleer de selectie en bewaar vervolgens de schoolinstellingen.</p>
+                </div>
+            </div>
+            <script>
+            document.addEventListener('DOMContentLoaded',()=>{const btn=document.getElementById('ss-discover'),status=document.getElementById('ss-discover-status'),panel=document.getElementById('ss-directory'),teacher=document.getElementById('teacher_group'),admin=document.getElementById('administration_group'),codes=document.getElementById('student_class_codes'),list=document.getElementById('ss-class-list'),all=document.getElementById('ss-all-classes');
+            const fields=()=>[...list.querySelectorAll('input[type=checkbox]')];
+            const refresh=()=>{const checks=fields(),selected=checks.filter(c=>c.checked);codes.value=selected.map(c=>c.value).join('\n');all.checked=checks.length>0&&selected.length===checks.length;all.indeterminate=selected.length>0&&!all.checked;document.getElementById('ss-class-count').textContent=selected.length+' / '+checks.length+' geselecteerd';};
+            all.addEventListener('change',()=>{fields().forEach(c=>c.checked=all.checked);refresh();});
+            btn.addEventListener('click',async()=>{btn.disabled=true;status.textContent='Smartschool wordt gecontroleerd...';panel.hidden=true;
+                try{const response=await fetch(@json(route('platform.schools.discover',$record->id)),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':document.querySelector('input[name="_token"]').value},body:JSON.stringify({host:document.getElementById('smartschool_host').value.trim(),path:document.getElementById('soap_path').value.trim(),accesscode:document.getElementById('soap_accesscode').value||null})});const data=await response.json();if(!response.ok)throw Error(data.message||'Opvraag mislukt.');
+                    const populate=(id,target)=>{const select=document.getElementById(id);select.replaceChildren(new Option('Kies een groep',''));data.groups.forEach(g=>select.add(new Option(g.name+' ('+g.code+')',g.code)));const matched=data.groups.find(g=>g.code===target.value||g.name===target.value);select.value=matched?.code||'';select.onchange=()=>{if(select.value)target.value=select.value;};};populate('ss-teachers',teacher);populate('ss-admin',admin);
+                    const current=new Set(codes.value.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean));list.replaceChildren();data.classes.forEach(c=>{const label=document.createElement('label');label.className='platform-choice';const check=document.createElement('input');check.type='checkbox';check.value=c.code;check.checked=current.has(c.code);check.addEventListener('change',refresh);const text=document.createElement('span'),strong=document.createElement('strong'),small=document.createElement('small');strong.textContent=c.name;small.textContent=c.code;text.append(strong,small);label.append(check,text);list.append(label);});panel.hidden=false;const absent=[...current].filter(code=>!data.classes.some(c=>c.code===code));if(absent.length){document.getElementById('ss-class-count').textContent='Bestaande codes niet allemaal teruggevonden; controleer selectie.';}else refresh();status.textContent=data.groups.length+' groepen en '+data.classes.length+' officiële klassen gevonden.';
+                }catch(e){status.textContent=e.message||'Verbinding mislukt.';}finally{btn.disabled=false;}
+            });});
+            </script>
             <div class="platform-grid">
                 <div class="platform-field"><label for="teacher_group">Groep leerkrachten</label><input id="teacher_group" name="teacher_group" maxlength="200" value="{{ old('teacher_group',$sync->teacher_group??'') }}"></div>
                 <div class="platform-field"><label for="administration_group">Groep administratie</label><input id="administration_group" name="administration_group" maxlength="200" value="{{ old('administration_group',$sync->administration_group??'') }}"></div>
