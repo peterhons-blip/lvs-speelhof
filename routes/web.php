@@ -101,7 +101,6 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
             ->whereNumber('escalation')->name('escalations.resolve')
             ->middleware(\App\Http\Middleware\RequirePortalPermission::class.':bibliotheek.escalations.resolve');
         Route::get('/', [\App\Http\Controllers\LibraryLoanController::class, 'index'])->name('index')->middleware(\App\Http\Middleware\RequirePortalPermission::class.':bibliotheek.loans.view');
-        Route::get('/bulk-voortgang',[\App\Http\Controllers\AdStudentController::class,'batchProgress'])->middleware('throttle:60,1')->name('batchProgress');
         Route::post('/bulk',[\App\Http\Controllers\LibraryLoanController::class,'bulk'])->name('bulk')->middleware(\App\Http\Middleware\RequirePortalPermission::class.':bibliotheek.loans.bulk');
         Route::post('/{loan}/pauze',[\App\Http\Controllers\LibraryLoanController::class,'pause'])->whereNumber('loan')->name('pause')->middleware(\App\Http\Middleware\RequirePortalPermission::class.':bibliotheek.reminders.pause');
         Route::get('/nieuw', [\App\Http\Controllers\LibraryLoanController::class, 'create'])->name('create')->middleware(\App\Http\Middleware\RequirePortalPermission::class.':bibliotheek.loans.create');
@@ -239,6 +238,7 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
         Route::post('/instellingen',[\App\Http\Controllers\AdStudentController::class,'save'])->name('save');
         Route::post('/verbindingstest',[\App\Http\Controllers\AdStudentController::class,'connection'])->middleware('throttle:5,1')->name('connection');
         Route::post('/structuur',[\App\Http\Controllers\AdStudentController::class,'structure'])->middleware('throttle:10,1')->name('structure');
+        Route::get('/bulk-voortgang',[\App\Http\Controllers\AdStudentController::class,'batchProgress'])->middleware('throttle:60,1')->name('batchProgress');
         Route::post('/bulk',[\App\Http\Controllers\AdStudentController::class,'batch'])->middleware('throttle:15,1')->name('batch');
         Route::post('/identiteit-ongedaan',[\App\Http\Controllers\AdStudentController::class,'undoIdentity'])->middleware('throttle:5,1')->name('undoIdentity');
         Route::post('/koppelen',[\App\Http\Controllers\AdStudentController::class,'link'])->middleware('throttle:5,1')->name('link');
