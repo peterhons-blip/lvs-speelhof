@@ -31,7 +31,7 @@ final class SchoolPortalSettings
         $name=trim((string)$name);
         $campus=trim((string)$campus);
         if ($campus==='' || mb_stripos($name,$campus)!==false) return $name;
-        return $name===''?$campus:$name.' – '.$campus;
+        return $name===''?$campus:$name.' '.$campus;
     }
 
     public static function validSmartschoolHost(string $host): bool
