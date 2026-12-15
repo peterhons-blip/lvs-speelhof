@@ -5,14 +5,14 @@
     <div class="library-page-head"><div><p class="portal-eyebrow">PORTAALBEHEER / LEERLINGEN</p><h1>Active Directory</h1><p>Vergelijk actieve LVS-leerlingen met de lokale Windows-directory.</p></div></div>
     @if(session('success'))<div class="library-message">{{ session('success') }}</div>@endif
     @if($errors->any())<div class="library-errors"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
-    <div class="ad-note"><span class="ad-status">Previewmodus</span><p>Alleen lezen. Geen wijzigingen aan AD-accounts, groepen of wachtwoorden.</p></div>
+    <div class="ad-note"><span class="ad-status">Testsynchronisatie · alleen lezen</span><p>Alleen lezen. Geen wijzigingen aan AD-accounts, groepen of wachtwoorden.</p></div>
     @if(!$ready)<section class="library-form-card">Voer eerst de AD-instellingenmigratie uit.</section>@else
     <style>
     .ad-tabs{display:flex;flex-wrap:wrap;gap:4px;border-bottom:1px solid #d5dfe8;margin:18px 0;padding:0}
     .ad-tabs button{font:inherit;font-size:.92rem;font-weight:600;padding:12px 16px;border:0;border-bottom:3px solid transparent;background:transparent;color:inherit;cursor:pointer}
     .ad-tabs button[aria-selected="true"]{color:#c50046;border-bottom-color:#c50046;background:transparent}
     .ad-tabs button:focus-visible,.ad-year:focus-within{outline:2px solid #c50046;outline-offset:3px}
-    .ad-panel[hidden],#ad-results[hidden]{display:none!important}
+    .ad-panel[hidden],#ad-results[hidden],[data-ad-result][hidden]{display:none!important}
     .ad-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
     .ad-header h2{margin:0 0 6px}
     .ad-header p{margin:0}
@@ -61,9 +61,13 @@
     <div id="ad-panel-overview" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-overview">
     <section class="library-form-card">
     <div class="ad-header"><div><h2>Synchronisatieoverzicht</h2><p class="ad-statusline"><strong>{{ $config['server'] }}</strong><span>·</span><span>Leerjaren {{ implode(', ',$config['years']) }}</span></p></div>
-    <form method="post" action="{{ route('beheer.ad.preview') }}">@csrf<button class="library-button library-button-primary">Preview uitvoeren</button></form></div>
+    <form method="post" action="{{ route('beheer.ad.preview') }}">@csrf<button class="library-button library-button-primary">Testsynchronisatie starten</button></form></div>
+    <div class="ad-split" style="margin-top:16px">
+    <div class="ad-breakdown"><h3>1. Verbinding controleren</h3><p>Test de opgeslagen server, het domein, de OU's en de standaard wachtwoordpolicy. Zonder leerlingenvergelijking.</p><form method="post" action="{{ route('beheer.ad.connection') }}">@csrf<button class="library-button">Verbinding testen</button></form></div>
+    <div class="ad-breakdown"><h3>2. Testsynchronisatie</h3><p>Bekijk de afwijkingen per leerling. Er wordt niets aangemaakt, verplaatst of verwijderd.</p><p><strong>3. Echte synchronisatie:</strong> nog niet vrijgegeven.</p></div>
+    </div>
     @if($report===null)
-    <p style="margin-top:20px">Voer een preview uit om de actuele verschillen te bekijken.</p>
+    <p style="margin-top:20px">Start een testsynchronisatie om de verschillen tussen LVS en AD te berekenen. Er worden geen wijzigingen uitgevoerd.</p>
     @else
     @php($okCount=collect($report['rows'])->filter(fn($r)=>empty($r['actions']))->count())
     <div class="ad-metrics">
@@ -90,7 +94,10 @@
     <div id="ad-panel-connection" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-connection">
     <section class="library-form-card">
         <h2>Verbindingsinstellingen</h2>
+        @if(session('ad_connection'))<div class="ad-breakdown"><h3>Verbinding geslaagd</h3><p>{{ session('ad_connection.server') }} · {{ session('ad_connection.time') }}</p><p>Standaard domeinpolicy: minimum {{ session('ad_connection.min_length') }} tekens; complexiteit {{ session('ad_connection.complexity')?'vereist':'niet vereist' }}. Afwijkende gebruikerspolicies zijn mogelijk.</p></div>@endif
+        <form method="post" action="{{ route('beheer.ad.connection') }}">@csrf<button class="library-button">Opgeslagen verbinding testen</button></form>
         <form method="post" action="{{ route('beheer.ad.save') }}">@csrf
+            <input type="hidden" name="ad_tab" value="connection">
             <div class="ad-form-grid">
             @foreach(['server'=>'Domain controller','domain'=>'AD-domein','student_ou'=>'Leerlingen-OU (volledige DN)','group_ou'=>'Groepen-OU (volledige DN)'] as $key=>$label)
             <div class="library-field"><label for="ad-{{ $key }}">{{ $label }}</label><input id="ad-{{ $key }}" name="{{ $key }}" value="{{ $config[$key] }}" required></div>
@@ -111,6 +118,7 @@
     <div id="ad-panel-accounts" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-accounts">
     <section class="library-form-card"><h2>Accountinstellingen</h2><p>Deze instellingen worden nog niet toegepast op Active Directory.</p>
     <form method="post" action="{{ route('beheer.ad.save') }}">@csrf
+    <input type="hidden" name="ad_tab" value="accounts">
     @foreach(['server','domain','student_ou','group_ou'] as $key)<input type="hidden" name="{{ $key }}" value="{{ $config[$key] }}">@endforeach
     @foreach($config['years'] as $year)<input type="hidden" name="years[]" value="{{ $year }}">@endforeach
     <input type="hidden" name="class_map" value="{{ json_encode((object)$config['class_map']) }}">
@@ -132,6 +140,7 @@
     <section class="library-form-card"><h2>Klaskoppelingen</h2>
     <p>Laat beide velden op automatisch staan als klasnaam, OU en groep overeenkomen. Kies bij afwijkingen een bestaande OU en leerlingengroep. LK-groepen en leerjaargroepen zijn uitgesloten.</p>
     <form method="post" action="{{ route('beheer.ad.save') }}">@csrf
+    <input type="hidden" name="ad_tab" value="classes">
     @foreach(['server','domain','student_ou','group_ou','upn_suffix'] as $key)<input type="hidden" name="{{ $key }}" value="{{ $config[$key] }}">@endforeach
     @if($config['change_password'])<input type="hidden" name="change_password" value="1">@endif
     @foreach($config['years'] as $year)<input type="hidden" name="years[]" value="{{ $year }}">@endforeach
@@ -157,14 +166,15 @@
     @endif
     </div>
     @if($report!==null)
-    <section id="ad-results" class="library-form-card"><h2>Resultaat</h2>
+    <section id="ad-results" class="library-form-card"><h2>Resultaat testsynchronisatie</h2><p>Momentopname: {{ now()->format('d/m/Y H:i:s') }} · Geen AD-wijzigingen uitgevoerd.</p>
     <p>{{ count($report['rows']) }} actieve LVS-leerlingen · {{ $report['ad_count'] }} AD-accounts binnen schoolbereik · {{ $differences->count() }} met aandachtspunten · {{ $report['unmatched'] }} AD-accounts binnen schoolbereik zonder actieve LVS-match (geen actie). Andere leerjaren en overige OU's zijn uitgesloten.</p>
+    <div class="ad-form-grid"><div class="library-field"><label for="ad-search">Zoeken</label><input id="ad-search" type="search" placeholder="Naam, gebruikersnaam of klas"></div><div class="library-field"><label for="ad-filter">Type aandachtspunt</label><select id="ad-filter"><option value="">Alle aandachtspunten</option>@foreach(['Account niet gevonden'=>'Account ontbreekt','lange gebruikersnaam'=>'Lange gebruikersnaam','OU controleren'=>'Verkeerde OU','Klaslidmaatschap'=>'Klaslidmaatschap','Oude klasgroep'=>'Oude klasgroep','Klas-OU ontbreekt'=>'Ontbrekende OU','Klasgroep ontbreekt'=>'Ontbrekende groep','Handmatige controle'=>'Handmatige controle','uitgeschakeld'=>'Uitgeschakeld','buiten schoolbereik'=>'Buiten bereik'] as $value=>$label)<option value="{{ $value }}">{{ $label }}</option>@endforeach</select></div></div><p id="ad-visible-count" aria-live="polite"></p>
     <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Gebruikersnaam</th><th>Klas</th><th>Doel-OU en groep</th><th>Controle</th></tr></thead><tbody>
-    @foreach($differences as $row)<tr><td>{{ $row['name'] }}</td><td>{{ $row['username'] }}</td><td>{{ $row['class'] }}</td><td><span class="ad-target">{{ $row['group'] ?: 'Niet bepaald' }}</span>@if($row['target'])<details class="ad-dn"><summary>OU-pad bekijken</summary>{{ $row['target'] }}</details>@endif</td><td>{{ implode(' · ',$row['actions']) }}</td></tr>@endforeach
+    @foreach($differences as $row)<tr data-ad-result data-issues="{{ implode(' · ',$row['actions']) }}"><td>{{ $row['name'] }}</td><td>{{ $row['username'] }}</td><td>{{ $row['class'] }}</td><td><span class="ad-target">{{ $row['group'] ?: 'Niet bepaald' }}</span>@if($row['target'])<details class="ad-dn"><summary>OU-pad bekijken</summary>{{ $row['target'] }}</details>@endif</td><td>{{ implode(' · ',$row['actions']) }}</td></tr>@endforeach
     </tbody></table></div></section>
     @endif
     <div id="ad-panel-history" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-history">
-    <section class="library-form-card"><h2>Historiek</h2><p>Er worden nog geen synchronisaties uitgevoerd. Permanente historiek wordt toegevoegd bij de schrijfmodule; previews worden niet bewaard.</p></section>
+    <section class="library-form-card"><h2>Historiek</h2><p>Er worden nog geen synchronisaties uitgevoerd. Permanente historiek wordt toegevoegd bij de schrijfmodule; testresultaten worden niet permanent bewaard.</p></section>
     </div>
     <script>
     (() => {
@@ -191,7 +201,11 @@
                 history.replaceState(null,'','#ad-'+tabs[index].dataset.adTab);
             });
         });
-        activate(@json(request('ad_tab')==='classes'?'classes':'overview') === 'classes' ? 'classes' : (location.hash.startsWith('#ad-')?location.hash.slice(4):'overview'));
+        const search=document.getElementById('ad-search'), filter=document.getElementById('ad-filter');
+        const update=()=>{const rows=[...document.querySelectorAll('[data-ad-result]')];let count=0;rows.forEach(row=>{const show=row.textContent.toLowerCase().includes(search.value.toLowerCase()) && row.dataset.issues.toLowerCase().includes(filter.value.toLowerCase());row.hidden=!show;if(show)count++;});document.getElementById('ad-visible-count').textContent=count+' resultaten';};
+        if(search&&filter){search.addEventListener('input',update);filter.addEventListener('change',update);update();}
+        const initial=@json(session('ad_tab',request('ad_tab')==='classes'?'classes':''));
+        activate(initial || (location.hash.startsWith('#ad-')?location.hash.slice(4):'overview'));
     })();
     </script>
     @endif

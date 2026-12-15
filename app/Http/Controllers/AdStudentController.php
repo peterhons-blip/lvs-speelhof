@@ -63,8 +63,20 @@ final class AdStudentController extends Controller
         $fields=['configuration'=>json_encode($config,JSON_THROW_ON_ERROR),'updated_at'=>now()];
         if (is_string($password) && $password!=='') $fields['initial_password']=Crypt::encryptString($password);
         DB::table('ad_sync_settings')->updateOrInsert(['school_id'=>1],$fields);
-        return back()->with('success','Instellingen opgeslagen. AD blijft uitsluitend lezen.');
+        return back()->with('success','Instellingen opgeslagen. AD blijft uitsluitend lezen.')->with('ad_tab',in_array($request->input('ad_tab'),['connection','accounts','classes'],true)?$request->input('ad_tab'):'overview');
     }
+    public function connection(Request $request,LibraryAccess $access)
+    {
+        $this->authorizeAd($request,$access);
+        abort_unless(Schema::hasTable('ad_sync_settings'),503);
+        [$config,$passwordSet]=$this->settings();
+        try {
+            $result=AdStudentPreview::readDirectory($config);
+            if (($result['connected']??false)!==true) throw new \RuntimeException('Geen verbinding.');
+        } catch (\Throwable $e) { return back()->withErrors(['ad'=>'Verbindingstest mislukt. Controleer opgeslagen server, domein, OU-paden, ADWS en leesrechten.'])->with('ad_tab','connection'); }
+        return back()->with('ad_connection',['server'=>$config['server'],'min_length'=>(int)$result['min_length'],'complexity'=>(bool)$result['complexity'],'time'=>now()->format('d/m/Y H:i:s')])->with('ad_tab','connection');
+    }
+
     public function preview(Request $request,LibraryAccess $access)
     {
         $this->authorizeAd($request,$access);

@@ -30,6 +30,20 @@ final class AdStudentPreview
         return preg_match('/^([1-7])[\pL\pN ._-]+$/uD',$name,$m)?(int)$m[1]:null;
     }
 
+    public static function readDirectory(array $config,bool $connectionOnly=true): array
+    {
+        if (SchoolContext::id()!==1 || !SchoolContext::canRunSchool(1) || LocalSchoolDemo::enabled() || PHP_OS_FAMILY!=='Windows') throw new \RuntimeException('AD-controle niet vrijgegeven op deze omgeving.');
+        $process=new Process(['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe','-NoProfile','-NonInteractive','-File',base_path('scripts/ad/student-preview.ps1')]);
+        $process->setInput(json_encode(['connection_only'=>$connectionOnly,'server'=>$config['server'],'domain_dn'=>implode(',',array_map(fn($part)=>'DC='.$part,explode('.',$config['domain']))),'student_ou'=>$config['student_ou'],'group_ou'=>$config['group_ou']],JSON_THROW_ON_ERROR));
+        $process->setTimeout($connectionOnly?25:90);
+        $process->run();
+        if (!$process->isSuccessful()) throw new \RuntimeException('AD-opvraag mislukt. Controleer RSAT, DNS, verbinding en leesrechten van het Windows-serviceaccount.');
+        $ad=json_decode($process->getOutput(),true,512,JSON_THROW_ON_ERROR);
+
+        if (!is_array($ad)) throw new \RuntimeException('Geen geldige AD-respons.');
+        return $ad;
+    }
+
     public static function compare(array $config): array
     {
         $years=array_map('intval',$config['years']??[]);
@@ -40,18 +54,14 @@ final class AdStudentPreview
             $join->on('k.id','=','l.klasid')->where('k.schoolid',1);
         })->where('l.schoolid',1)->where('l.active',1)->orderBy('l.id')->get(['l.id','l.gebruikersnaam','l.voornaam','l.naam','k.klasnaam']);
         if (!$students->count()) throw new \RuntimeException('Geen actieve leerlingen gevonden. Controle afgebroken.');
-        $process=new Process(['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe','-NoProfile','-NonInteractive','-File',base_path('scripts/ad/student-preview.ps1')]);
-        $process->setInput(json_encode(['server'=>$config['server'],'domain_dn'=>implode(',',array_map(fn($part)=>'DC='.$part,explode('.',$config['domain']))),'student_ou'=>$config['student_ou'],'group_ou'=>$config['group_ou']],JSON_THROW_ON_ERROR));
-        $process->setTimeout(90);
-        $process->run();
-        if (!$process->isSuccessful()) throw new \RuntimeException('AD-opvraag mislukt. Controleer RSAT, DNS, verbinding en leesrechten van het Windows-serviceaccount.');
-        $ad=json_decode($process->getOutput(),true,512,JSON_THROW_ON_ERROR);
+        $ad=self::readDirectory($config,false);
         if (!isset($ad['users'],$ad['ous'],$ad['groups']) || !is_array($ad['users']) || !is_array($ad['ous']) || !is_array($ad['groups'])) throw new \RuntimeException('AD gaf geen volledige inventaris terug.');
         $allUsers=collect($ad['users']);
         $campusUsers=$allUsers->filter(fn($u)=>in_array(self::campusYear($u['dn'],$config['student_ou']),$years,true));
         $tichelrij=$allUsers->filter(fn($u)=>self::campusYear($u['dn'],$config['student_ou'])!==null && !in_array(self::campusYear($u['dn'],$config['student_ou']),$years,true));
         $otherOu=$allUsers->count()-$campusUsers->count()-$tichelrij->count();
         $users=$allUsers->groupBy(fn($u)=>mb_strtolower($u['sam']));
+        $upns=$allUsers->filter(fn($u)=>!empty($u['upn']))->groupBy(fn($u)=>mb_strtolower($u['upn']));
         $ous=collect($ad['ous'])->map(fn($u)=>mb_strtolower($u))->flip();
         $allGroups=collect($ad['groups'])->keyBy(fn($g)=>mb_strtolower($g['dn']));
         $classGroups=collect($ad['groups'])->filter(fn($g)=>($g['category']??'')==='Security' && in_array(self::classYear($g['name']),$years,true) && !preg_match('/(?: LK|^[1-7]de)$/iD',$g['name']))->values();
@@ -65,13 +75,13 @@ final class AdStudentPreview
             $actions=[];$target='';$groupName='';$current='';
             $year=self::classYear($class);
             if ($year!==null && !in_array($year,$years,true)) continue;
-            if (!preg_match('/^[a-z0-9._-]{1,20}$/D',$username) || $localCounts[$username]!==1 || $year===null) {
+            if (!preg_match('/^[a-z0-9._-]{1,100}$/D',$username) || $localCounts[$username]!==1 || $year===null) {
                 $actions[]='Handmatige controle: gebruikersnaam of klas';
             } else {
                 $map=$config['class_map'][$class]??[];
                 $target=$map['ou']??('OU='.$class.',OU='.$year.'de,'.$config['student_ou']);
                 $groupName=$map['group']??$class;
-                $matches=$users->get($username,collect());$groupMatches=$groups->get(mb_strtolower($groupName),collect());
+                $matches=$users->get($username,collect())->concat($upns->get($username.'@'.mb_strtolower($config['upn_suffix']),collect()))->unique('dn')->values();$groupMatches=$groups->get(mb_strtolower($groupName),collect());
                 if (!in_array(self::campusYear($target,$config['student_ou']),$years,true)) {
                     $actions[]='Doel-OU buiten schoolbereik: geen actie';
                     $result[]=['name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions];
@@ -80,7 +90,7 @@ final class AdStudentPreview
                 if (!$ous->has(mb_strtolower($target))) $actions[]='Klas-OU ontbreekt';
                 if ($groupMatches->count()!==1) $actions[]='Klasgroep ontbreekt of is dubbel';
                 if ($matches->count()>1) $actions[]='Dubbele AD-identiteit';
-                elseif ($matches->isEmpty()) $actions[]='Account niet gevonden in leerlingen-OU (domeincontrole nodig)';
+                elseif ($matches->isEmpty()) $actions[]=strlen($username)>20?'Geen accountmatch: lange gebruikersnaam handmatig controleren':'Account niet gevonden in leerlingen-OU (domeincontrole nodig)';
                 else {
                     $user=$matches->first();$current=$user['dn'];
                     if (!in_array(self::campusYear($current,$config['student_ou']),$years,true)) {
@@ -101,7 +111,7 @@ final class AdStudentPreview
                     if ($groupMatches->count()===1) {
                         $groupDn=mb_strtolower($groupMatches->first()['dn']);
                         if (!isset($effective[$groupDn])) $actions[]='Klaslidmaatschap controleren / toevoegen';
-                        elseif (!in_array($groupDn,$direct,true)) $actions[]='Indirect klaslidmaatschap via groepsnesting (behouden)';
+                        // Indirect membership is valid; no correction proposed.
                     }
                     // Only report memberships of known class groups; never propose removal of unrelated groups.
                     foreach ($knownClasses as $other) {
@@ -115,7 +125,7 @@ final class AdStudentPreview
             $result[]=['name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions];
         }
         $inactive=DB::table('leerlingen')->where('schoolid',1)->where('active',0)->pluck('gebruikersnaam')->map(fn($u)=>mb_strtolower(trim((string)$u)))->flip();
-        $unmatchedUsers=$campusUsers->filter(fn($u)=>!$localCounts->has(mb_strtolower($u['sam'])));
+        $unmatchedUsers=$campusUsers->filter(fn($u)=>!$localCounts->has(mb_strtolower($u['sam'])) && !(!empty($u['upn']) && str_ends_with(mb_strtolower($u['upn']),'@'.mb_strtolower($config['upn_suffix'])) && $localCounts->has(mb_strtolower(explode('@',$u['upn'])[0]))));
         $former=$unmatchedUsers->filter(fn($u)=>$inactive->has(mb_strtolower($u['sam'])))->count();
         return ['rows'=>$result,'ad_count'=>$campusUsers->count(),'total_ad'=>$allUsers->count(),
             'tichelrij'=>$tichelrij->count(),'other_ou'=>$otherOu,'unmatched'=>$unmatchedUsers->count(),
