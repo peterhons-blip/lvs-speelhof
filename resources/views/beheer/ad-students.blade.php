@@ -429,10 +429,9 @@
     @forelse(\Illuminate\Support\Facades\DB::table('ad_departure_tracking as d')->leftJoin('leerlingen as l',function($join){$join->on('d.student_id','=','l.id')->where('l.schoolid',1);})->where('d.school_id',1)->orderByDesc('d.updated_at')->limit(500)->get(['d.*','l.voornaam','l.naam']) as $entry)
     <tr><td>{{ trim($entry->voornaam.' '.$entry->naam) ?: $entry->username }}</td><td>{{ $entry->first_seen }}</td><td>{{ $entry->last_seen }}</td><td>{{ $entry->observations }}</td><td>{{ ['pending'=>'In wachttijd','disabled'=>'Uitgeschakeld in AD (handmatig controleren)','archived'=>'Gearchiveerd in AD','deleted'=>'Definitief verwijderd uit AD','returned'=>'Teruggekeerd: handmatig heractiveren','cancelled'=>'Niet langer uitgeschreven','review'=>'Identiteit controleren','unconfirmed'=>'Blokkering niet bevestigd: AD controleren'][$entry->status]??$entry->status }}</td><td>
     @if(in_array($entry->status,['pending','disabled','archived'],true) && app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
-    <form method="post" action="{{ route('beheer.ad.departure') }}" onsubmit="return confirm('{{ $entry->status==='archived'?'AD-account definitief verwijderen?':'Account blokkeren en archiveren?' }}')">@csrf
+    <form method="post" action="{{ route('beheer.ad.departure') }}">@csrf
     <input type="hidden" name="id" value="{{ $entry->id }}"><input type="hidden" name="operation" value="{{ $entry->status==='archived'?'delete':'archive' }}">
-    <label>Typ {{ $entry->username }} ter bevestiging<input name="confirmation" required autocomplete="off"></label>
-    <button class="library-button ad-secondary">{{ $entry->status==='archived'?'Definitief verwijderen':'Nu archiveren' }}</button></form>
+    <button type="submit" class="library-button ad-secondary">{{ $entry->status==='archived'?'AD-account definitief verwijderen':'Nu archiveren' }}</button></form>
     @endif
     </td></tr>
     @empty<tr><td colspan="6">Nog geen vaststellingen.</td></tr>@endforelse

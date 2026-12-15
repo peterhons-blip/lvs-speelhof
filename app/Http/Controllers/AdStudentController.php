@@ -368,13 +368,13 @@ final class AdStudentController extends Controller
     {
         $this->authorizeAd($request,$access);
         abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
-        $data=$request->validate(['id'=>'required|integer|min:1','operation'=>'required|in:archive,delete','confirmation'=>'required|string|max:100']);
+        $data=$request->validate(['id'=>'required|integer|min:1','operation'=>'required|in:archive,delete']);
         $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',1800);
         if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.']);
         try {
             [$cfg]=$this->settings();
             $row=DB::table('ad_departure_tracking')->where('school_id',1)->where('id',$data['id'])->first();
-            if (!$row || !hash_equals($row->username,$data['confirmation']) || !in_array($row->status,$data['operation']==='delete'?['archived']:['pending','disabled'],true)) throw new \RuntimeException('confirmation');
+            if (!$row || !in_array($row->status,$data['operation']==='delete'?['archived']:['pending','disabled'],true)) throw new \RuntimeException('confirmation');
             $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>1,'actor_id'=>$access->staffId($request),'student_id'=>$row->student_id,'operation'=>$data['operation'],'status'=>'started','created_at'=>now(),'updated_at'=>now()]);
             DB::table('ad_departure_tracking')->where('id',$row->id)->update(['status'=>'unconfirmed','updated_at'=>now()]);
             try {$result=\App\Services\AdDeparture::disable($cfg,$row,$data['operation']);} catch (\Throwable $e) {$result=['status'=>'unconfirmed','stage'=>'exception'];}
