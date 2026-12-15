@@ -4,7 +4,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Cache;
-use App\Services\{SchoolContext,SchoolTaskPlan,AdStudentPreview,AdManualStudent,AdClassStructure,AdNightlyCandidates,NightlyReport,SchoolAudit};
+use App\Services\{SchoolContext,SchoolTaskPlan,AdStudentPreview,AdManualStudent,AdClassStructure,AdNightlyCandidates,NightlyReport,SchoolAudit,AdDeparture};
 final class AdNightlyPreview extends Command {
     protected $signature='ad:nightly-preview {--schoolid=1}';
     protected $description='Nightly AD comparison and explicitly enabled bounded reconciliation';
@@ -15,7 +15,7 @@ final class AdNightlyPreview extends Command {
         $settings=NightlyReport::settings($school);
         $lock=Cache::lock('ad-manual-school-1',1800);
         if (!$lock->get()) {$this->error('AD-controle mislukt: andere actie actief.');return self::FAILURE;}
-        $created=0;$moved=0;$passwords=0;$structures=0;$failed=0;$skipped=0;
+        $disabled=0;$departurePending=0;$created=0;$moved=0;$passwords=0;$structures=0;$failed=0;$skipped=0;
         $deadline=microtime(true)+1200;
         try {
             $row=DB::table('ad_sync_settings')->where('school_id',$school)->first();
@@ -23,7 +23,17 @@ final class AdNightlyPreview extends Command {
             $cfg=array_replace(AdStudentPreview::defaults(),json_decode($row->configuration,true,512,JSON_THROW_ON_ERROR));
             $report=AdStudentPreview::compare($cfg);
             $issues=collect($report['rows'])->filter(fn($r)=>!empty($r['actions']))->count();
+            $departures=[];
+            if (Schema::hasTable('ad_departure_tracking') && Schema::hasTable('scheduled_task_runs')) {
+                $day=now('Europe/Brussels')->startOfDay()->setTimezone(config('app.timezone'));
+                $sync=SchoolAudit::table('scheduled_task_runs')->where('task_key','student_sync')->where('started_at','>=',$day)->orderByDesc('id')->first();
+                if ($sync && $sync->status==='completed' && $sync->finished_at && preg_match('/Verwerkt: ([1-9]\d*);[^\r\n]*conflicten: 0; mislukte klassen: 0; lege klassen: 0\./u',(string)$sync->summary)) {
+                    $departures=AdDeparture::observe($cfg,AdStudentPreview::readDirectory($cfg,false),now('Europe/Brussels')->format('Y-m-d'));
+                    $departurePending=count($departures);
+                }
+            }
             if (!$settings['ad_apply']) {
+                $this->line("AD_DEPARTURES wachtend=$departurePending geblokkeerd=0");
                 $this->line('AD_PREVIEW leerlingen='.count($report['rows']).' aandacht='.$issues.' accounts='.(int)$report['ad_count'].' wijzigingen=0');
                 if ($issues) $this->warn('WAARSCHUWING: AD-aandachtspunten aanwezig.');
                 return self::SUCCESS;
@@ -67,6 +77,23 @@ final class AdNightlyPreview extends Command {
                 elseif ($operation==='move') $moved++;
                 else $passwords++;
             }
+            if (!$failed && $settings['ad_departure_disable']) {
+                $days=max(7,min(90,(int)$settings['ad_departure_days']));
+                $cutoff=now('Europe/Brussels')->subDays($days)->format('Y-m-d');
+                foreach ($departures as $departure) {
+                    if ($departure->first_seen>$cutoff || $departure->observations<2 || $disabled>=5 || $created+$moved+$passwords+$structures+$disabled >= $limit || microtime(true)>=$deadline) continue;
+                    $fresh=NightlyReport::settings($school);
+                    if (!$fresh['ad_enabled'] || !$fresh['ad_apply'] || !$fresh['ad_departure_disable'] || (int)$fresh['ad_departure_days']!==$days || (int)$fresh['ad_limit']!==$limit) throw new \RuntimeException('departure settings changed');
+                    $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>1,'actor_id'=>0,'student_id'=>$departure->student_id,'operation'=>'disable','status'=>'started','created_at'=>now(),'updated_at'=>now()]);
+                    DB::table('ad_departure_tracking')->where('id',$departure->id)->update(['status'=>'unconfirmed','updated_at'=>now()]);
+                    try {$result=AdDeparture::disable($cfg,$departure);} catch (\Throwable $e) {$result=['status'=>'unconfirmed','stage'=>'exception'];}
+                    DB::table('ad_batch_history')->where('id',$audit)->update(['status'=>$result['status'],'stage'=>substr((string)($result['stage']??''),0,100),'updated_at'=>now()]);
+                    if ($result['status']!=='success') {$failed++;break;}
+                    DB::table('ad_departure_tracking')->where('id',$departure->id)->update(['status'=>'disabled','updated_at'=>now()]);
+                    $disabled++;
+                }
+            }
+            $this->line("AD_DEPARTURES wachtend=$departurePending geblokkeerd=$disabled");
             $this->line("AD_APPLY aangemaakt=$created klas=$moved opties=$passwords structuur=$structures mislukt=$failed overgeslagen=$skipped");
             if ($failed || $skipped) $this->warn('WAARSCHUWING: AD-acties vereisen opvolging.');
             return $failed?self::FAILURE:self::SUCCESS;

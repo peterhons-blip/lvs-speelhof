@@ -117,8 +117,10 @@ class RunScheduledTask extends Command
 
     private function summary(string $key, string $output): string
     {
-        if ($key==='ad_sync' && preg_match('/AD_APPLY aangemaakt=(\d+) klas=(\d+) opties=(\d+) structuur=(\d+) mislukt=(\d+) overgeslagen=(\d+)/',$output,$m)) return "AD: {$m[1]} accounts aangemaakt, {$m[2]} klascorrecties, {$m[3]} wachtwoordopties, {$m[4]} structuuronderdelen, {$m[5]} fouten of veiligheidsstops, {$m[6]} overgeslagen. Controleer historiek bij problemen.";
-        if ($key==='ad_sync' && preg_match('/AD_PREVIEW leerlingen=(\d+) aandacht=(\d+) accounts=(\d+) wijzigingen=0/',$output,$m)) return "Testsynchronisatie: {$m[1]} leerlingen, {$m[2]} aandachtspunten, {$m[3]} AD-accounts in bereik. Geen AD-wijzigingen.";
+        $departureSummary='';
+        if ($key==='ad_sync' && preg_match('/AD_DEPARTURES wachtend=(\d+) geblokkeerd=(\d+)/',$output,$d)) $departureSummary=" Uitgeschreven: {$d[1]} in opvolging, {$d[2]} geblokkeerd.";
+        if ($key==='ad_sync' && preg_match('/AD_APPLY aangemaakt=(\d+) klas=(\d+) opties=(\d+) structuur=(\d+) mislukt=(\d+) overgeslagen=(\d+)/',$output,$m)) return "AD: {$m[1]} accounts aangemaakt, {$m[2]} klascorrecties, {$m[3]} wachtwoordopties, {$m[4]} structuuronderdelen, {$m[5]} fouten of veiligheidsstops, {$m[6]} overgeslagen. Controleer historiek bij problemen.".$departureSummary;
+        if ($key==='ad_sync' && preg_match('/AD_PREVIEW leerlingen=(\d+) aandacht=(\d+) accounts=(\d+) wijzigingen=0/',$output,$m)) return "Testsynchronisatie: {$m[1]} leerlingen, {$m[2]} aandachtspunten, {$m[3]} AD-accounts in bereik. Geen AD-wijzigingen.".$departureSummary;
         if ($key==='ad_sync') return 'AD-testsynchronisatie niet bevestigd.';
         if ($key==='nightly_report') return str_contains($output,'Dagrapport verzonden.')?'Dagrapport verzonden.':'Dagrapport niet bevestigd.';
         // Never expose unfiltered Smartschool log lines containing pupil names or usernames.

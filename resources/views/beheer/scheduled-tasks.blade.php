@@ -70,7 +70,10 @@
                     <label class="night-option"><input type="checkbox" name="{{ $key }}" value="1" @checked($nightly[$key])><span><strong>{{ $option[0] }}</strong><small>{{ $option[1] }}</small></span></label>
                     @endforeach
                 </div>
-                <div class="night-note">Schrijfmodus vereist een volledige, geslaagde Smartschool-leerlingensync van dezelfde dag. Rapportmail is optioneel. Stopt bij schrijffouten. Geen campusovergangen, blokkeringen of verwijderingen.</div>
+                <div class="night-subtitle">Uitgeschreven leerlingen</div>
+                <label class="night-option"><input type="checkbox" name="ad_departure_disable" value="1" @checked($nightly['ad_departure_disable'])><span><strong>Accounts automatisch blokkeren</strong><small>Alleen expliciet gekoppelde accounts na herhaalde bevestiging; maximaal vijf per nacht.</small></span></label>
+                <div class="night-fields"><div class="library-field"><label for="ad-departure-days">Wachttijd (7–90 dagen)</label><input id="ad-departure-days" type="number" min="7" max="90" name="ad_departure_days" value="{{ $nightly['ad_departure_days'] }}" required></div></div>
+                <div class="night-note">Schrijfmodus vereist een volledige, geslaagde Smartschool-leerlingensync van dezelfde dag. Rapportmail is optioneel. Stopt bij schrijffouten. Geen campusovergangen of verwijderingen. Blokkering alleen als afzonderlijk ingeschakeld.</div>
                 <label class="night-option night-confirm"><input type="checkbox" name="ad_write_confirm" value="1"><span><strong>Schrijfmodus bevestigen</strong><small>Ik geef toestemming voor de geselecteerde echte AD-wijzigingen.</small></span></label>
             </section>
             <section class="night-section" aria-labelledby="night-mail-heading">

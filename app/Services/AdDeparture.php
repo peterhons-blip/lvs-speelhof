@@ -1,0 +1,58 @@
+<?php
+namespace App\Services;
+
+use Illuminate\Support\Facades\DB;
+use Symfony\Component\Process\Process;
+
+final class AdDeparture
+{
+    /** Only an explicit persistent ObjectGUID link authorizes departure handling.
+     *  Never infer a destructive action from a name or an unmatched directory user. */
+    public static function observe(array $cfg,array $directory,string $day): array
+    {
+        $table=DB::table('ad_departure_tracking')->where('school_id',1);
+        $links=DB::table('ad_student_links')->where('school_id',1)->where('domain',strtolower($cfg['domain']))->get();
+        $users=collect($directory['users'])->keyBy(fn($u)=>strtolower($u['guid']));
+        $eligible=[];
+        foreach ($links as $link) {
+            $student=DB::table('leerlingen')->where('schoolid',1)->where('id',$link->student_id)->first();
+            $existing=(clone $table)->where('student_id',$link->student_id)->first();
+            if (!$student) continue;
+            if ($student->active) {
+                if ($existing) (clone $table)->where('id',$existing->id)->update(['status'=>$existing->status==='disabled' || $existing->status==='returned'?'returned':'cancelled','updated_at'=>now()]);
+                continue;
+            }
+            $username=mb_strtolower(trim((string)$student->gebruikersnaam));
+            $guid=strtolower($link->object_guid);
+            $u=$users->get($guid);
+            if (!$u || !preg_match('/^[a-z0-9._-]{1,100}$/D',$username) || !in_array(AdStudentPreview::campusYear($u['dn'],$cfg['student_ou']),[3,4,5,6,7],true) || !in_array(AdStudentPreview::campusYear($u['dn'],$cfg['student_ou']),array_map('intval',$cfg['years']),true) || (strcasecmp($u['sam'],$username)!==0 && strcasecmp((string)$u['upn'],$username.'@'.$cfg['upn_suffix'])!==0) || DB::table('leerlingen')->where('gebruikersnaam',$username)->count()!==1 || DB::table('ad_student_links')->where('domain',strtolower($cfg['domain']))->where('object_guid',$guid)->count()!==1) {
+                if ($existing && $existing->status==='pending') (clone $table)->where('id',$existing->id)->update(['status'=>'review','updated_at'=>now()]);
+                continue;
+            }
+            if (!$u['enabled']) continue; // Never claim ownership of a previously disabled account.
+            if (!$existing || $existing->status!=='pending' || $existing->object_guid!==$guid || $existing->username!==$username || $existing->domain!==strtolower($cfg['domain'])) {
+                if ($existing && in_array($existing->status,['disabled','returned','unconfirmed'],true)) continue;
+                DB::table('ad_departure_tracking')->updateOrInsert(['school_id'=>1,'student_id'=>$student->id],['domain'=>strtolower($cfg['domain']),'object_guid'=>$guid,'username'=>$username,'first_seen'=>$day,'last_seen'=>$day,'observations'=>1,'status'=>'pending','created_at'=>now(),'updated_at'=>now()]);
+            } elseif ($existing->last_seen!==$day) {
+                (clone $table)->where('id',$existing->id)->update(['last_seen'=>$day,'observations'=>$existing->observations+1,'updated_at'=>now()]);
+            }
+            $eligible[]=$student->id;
+        }
+        // Interrupted observations restart the waiting period on the next valid observation.
+        (clone $table)->where('status','pending')->whereNotIn('student_id',$eligible)->update(['status'=>'review','updated_at'=>now()]);
+        return (clone $table)->where('status','pending')->whereIn('student_id',$eligible)->orderBy('first_seen')->get()->all();
+    }
+
+    public static function disable(array $cfg,object $row): array
+    {
+        if (SchoolContext::id()!==1 || !SchoolContext::canRunSchool(1) || LocalSchoolDemo::enabled() || !app()->environment('production') || PHP_OS_FAMILY!=='Windows' || ($cfg['auth_mode']??'')!=='service') throw new \RuntimeException('departure gate');
+        $student=DB::table('leerlingen')->where('schoolid',1)->where('id',$row->student_id)->first();
+        if (!$student || $student->active || strcasecmp(trim($student->gebruikersnaam),$row->username)!==0 || DB::table('leerlingen')->where('gebruikersnaam',$row->username)->count()!==1) throw new \RuntimeException('departure identity');
+        if (DB::table('ad_student_links')->where('school_id',1)->where('student_id',$row->student_id)->where('domain',$row->domain)->where('object_guid',$row->object_guid)->count()!==1 || DB::table('ad_student_links')->where('domain',$row->domain)->where('object_guid',$row->object_guid)->count()!==1 || $row->domain!==strtolower($cfg['domain'])) throw new \RuntimeException('departure link');
+        $data=['server'=>$cfg['server'],'domain_dn'=>implode(',',array_map(fn($p)=>'DC='.$p,explode('.',$cfg['domain']))),'student_ou'=>$cfg['student_ou'],'years'=>array_values(array_intersect([3,4,5,6,7],array_map('intval',$cfg['years']))),'guid'=>$row->object_guid,'username'=>$row->username,'upn'=>$row->username.'@'.$cfg['upn_suffix']]+AdStudentPreview::credentials($cfg);
+        $p=new Process(['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe','-NoProfile','-NonInteractive','-File',base_path('scripts/ad/student-departure.ps1')]);
+        $p->setInput(json_encode($data,JSON_THROW_ON_ERROR));$p->setTimeout(60);$p->run();
+        $r=json_decode($p->getOutput(),true);
+        return is_array($r)&&isset($r['status'])?$r:['status'=>'unconfirmed','stage'=>'process'];
+    }
+}
