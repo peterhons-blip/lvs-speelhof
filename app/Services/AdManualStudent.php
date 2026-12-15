@@ -37,7 +37,15 @@ final class AdManualStudent
         if (!$student) throw new \RuntimeException('Leerling buiten bereik.');
         $username=mb_strtolower(trim($student->gebruikersnaam));
         if (!preg_match('/^[a-z0-9._-]{1,100}$/D',$username)) throw new \RuntimeException('Ongeldige gebruikersnaam.');
-        if (DB::table('leerlingen')->where('schoolid',1)->where('gebruikersnaam',$username)->count()!==($external===null?1:0)) throw new \RuntimeException('Dubbele identiteit of bestaande LVS-leerling.');
+        $local=DB::table('leerlingen')->where('schoolid',1)->where('gebruikersnaam',$username)->get(['id','voornaam','naam','klasid','active']);
+        if ($local->count()>1 || ($external===null && ($local->count()!==1 || (int)$local->first()->id!==$id))) throw new \RuntimeException('Meerdere of tegenstrijdige LVS-identiteiten.');
+        if ($external!==null && $local->count()===1) {
+            $existing=$local->first();
+            $sameName=mb_strtolower(trim($existing->voornaam))===mb_strtolower(trim($external['first'])) && mb_strtolower(trim($existing->naam))===mb_strtolower(trim($external['last']));
+            if (!$sameName || !(bool)$existing->active || (int)$existing->klasid!==(int)$external['class_id']) throw new \RuntimeException('Gebruikersnaam bestaat in LVS met andere gegevens. Selecteer de bestaande leerling.');
+        }
+        // A matching LVS record is not an AD collision. The PowerShell preflight
+        // checks the entire AD domain for an existing SAM or UPN before creation.
         if ($operation==='create' && strlen($username)>20) throw new \RuntimeException('SAM-naam te lang.');
         $class=$student->klasnaam;$year=AdStudentPreview::classYear($class);
         $map=$config['class_map'][$class]??[];
