@@ -8,6 +8,37 @@ final class AdDeparture
 {
     /** Only an explicit persistent ObjectGUID link authorizes departure handling.
      *  Never infer a destructive action from a name or an unmatched directory user. */
+    /** Register only exact, unique SAM + UPN + structured name matches.
+     * This method never writes to AD and never links an unknown account. */
+    public static function registerInactive(array $cfg,array $directory,int $actor): int
+    {
+        $domain=strtolower($cfg['domain']);
+        $years=array_values(array_intersect([3,4,5,6,7],array_map('intval',$cfg['years'])));
+        $users=collect($directory['users']);
+        $students=DB::table('leerlingen')->get(['id','schoolid','active','gebruikersnaam','voornaam','naam']);
+        $byName=$students->groupBy(fn($s)=>mb_strtolower(trim((string)$s->gebruikersnaam)));
+        $links=DB::table('ad_student_links')->get();
+        $count=0;
+        foreach ($students as $student) {
+            if ((int)$student->schoolid!==1 || (int)$student->active!==0 || !trim((string)$student->voornaam) || !trim((string)$student->naam)) continue;
+            $username=mb_strtolower(trim((string)$student->gebruikersnaam));
+            if (!preg_match('/^[a-z0-9._-]{1,20}$/D',$username) || $byName->get($username,collect())->count()!==1) continue;
+            if ($links->contains(fn($l)=>(int)$l->school_id===1 && (int)$l->student_id===(int)$student->id)) continue;
+            $matches=$users->filter(fn($u)=>strcasecmp($u['sam'],$username)===0 || strcasecmp((string)$u['upn'],$username.'@'.$cfg['upn_suffix'])===0);
+            if ($matches->count()!==1) continue;
+            $u=$matches->first();
+            if (strcasecmp($u['sam'],$username)!==0 || strcasecmp((string)$u['upn'],$username.'@'.$cfg['upn_suffix'])!==0 || !in_array(AdStudentPreview::campusYear($u['dn'],$cfg['student_ou']),$years,true)) continue;
+            if (AdIdentity::normalize((string)($u['first']??''))!==AdIdentity::normalize($student->voornaam) || AdIdentity::normalize((string)($u['last']??''))!==AdIdentity::normalize($student->naam)) continue;
+            $guid=strtolower($u['guid']);
+            if ($links->contains(fn($l)=>strcasecmp($l->domain,$domain)===0 && strcasecmp($l->object_guid,$guid)===0)) continue;
+            if (DB::table('ad_identity_exclusions')->where('domain',$domain)->where('object_guid',$guid)->exists()) continue;
+            // Do not link a name candidate of an active pupil with a different login.
+            if ($students->contains(fn($a)=>(int)$a->active===1 && (bool)AdIdentity::candidates([$u],(string)$a->voornaam,(string)$a->naam))) continue;
+            $count+=DB::table('ad_student_links')->insertOrIgnore(['school_id'=>1,'student_id'=>$student->id,'domain'=>$domain,'object_guid'=>$guid,'actor_id'=>$actor,'created_at'=>now(),'updated_at'=>now()]);
+        }
+        return $count;
+    }
+
     public static function observe(array $cfg,array $directory,string $day): array
     {
         $table=DB::table('ad_departure_tracking')->where('school_id',1);
@@ -29,7 +60,11 @@ final class AdDeparture
                 if ($existing && $existing->status==='pending') (clone $table)->where('id',$existing->id)->update(['status'=>'review','updated_at'=>now()]);
                 continue;
             }
-            if (!$u['enabled']) continue; // Never claim ownership of a previously disabled account.
+            if (!$u['enabled'] && !$existing) {
+                DB::table('ad_departure_tracking')->insertOrIgnore(['school_id'=>1,'student_id'=>$student->id,'domain'=>strtolower($cfg['domain']),'object_guid'=>$guid,'username'=>$username,'first_seen'=>$day,'last_seen'=>$day,'observations'=>1,'status'=>'disabled','created_at'=>now(),'updated_at'=>now()]);
+                continue; // Manual archive only; never auto-enable an externally disabled account.
+            }
+            if (!$u['enabled']) continue;
             if (!$existing || $existing->status!=='pending' || $existing->object_guid!==$guid || $existing->username!==$username || $existing->domain!==strtolower($cfg['domain'])) {
                 if ($existing && in_array($existing->status,['disabled','archived','returned','unconfirmed','deleted'],true)) continue;
                 DB::table('ad_departure_tracking')->updateOrInsert(['school_id'=>1,'student_id'=>$student->id],['domain'=>strtolower($cfg['domain']),'object_guid'=>$guid,'username'=>$username,'first_seen'=>$day,'last_seen'=>$day,'observations'=>1,'status'=>'pending','created_at'=>now(),'updated_at'=>now()]);

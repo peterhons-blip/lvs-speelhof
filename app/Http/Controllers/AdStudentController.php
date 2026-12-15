@@ -343,6 +343,27 @@ final class AdStudentController extends Controller
         return redirect()->route('beheer.ad.index')->with('success','AD-identiteit gekoppeld. Voer opnieuw een testsynchronisatie uit. Er is niets gewijzigd in AD.');
     }
 
+    public function departureRegister(Request $request,LibraryAccess $access)
+    {
+        $this->authorizeAd($request,$access);
+        abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
+        abort_unless(Schema::hasTable('ad_departure_tracking') && Schema::hasTable('ad_student_links') && Schema::hasTable('ad_identity_exclusions'),503);
+        $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',1800);
+        if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.']);
+        try {
+            [$cfg]=$this->settings();
+            $directory=AdStudentPreview::readDirectory($cfg,false);
+            $count=DB::transaction(function() use ($cfg,$directory,$access,$request) {
+                $count=\App\Services\AdDeparture::registerInactive($cfg,$directory,(int)$access->staffId($request));
+                \App\Services\AdDeparture::observe($cfg,$directory,now('Europe/Brussels')->format('Y-m-d'));
+                return $count;
+            });
+            return redirect()->route('beheer.ad.index')->with('success',"$count nieuwe gecontroleerde koppelingen. Geen AD-wijzigingen uitgevoerd.")->with('ad_tab','history');
+        } catch (\Throwable $e) {
+            return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Registratie mislukt. Controleer AD-verbinding en instellingen.'])->with('ad_tab','history');
+        } finally {$lock->release();}
+    }
+
     public function departureAction(Request $request,LibraryAccess $access)
     {
         $this->authorizeAd($request,$access);

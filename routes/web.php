@@ -247,6 +247,7 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
         Route::post('/handmatig',[\App\Http\Controllers\AdStudentController::class,'manual'])->middleware('throttle:5,1')->name('manual');
         // Reloading a previous POST URL must never repeat an AD action.
         Route::get('/{action}',function(string $action){ return redirect()->route('beheer.ad.index')->with('ad_tab',match($action){'bulk'=>'batch','handmatig'=>'manual','structuur'=>'classes','verbindingstest','instellingen'=>'connection',default=>'overview'}); })->whereIn('action',['preview','bulk','handmatig','koppelen','verbindingstest','instellingen','structuur']);
+        Route::post('/uitstroom-registreren',[\App\Http\Controllers\AdStudentController::class,'departureRegister'])->middleware('throttle:5,1')->name('departureRegister');
         Route::post('/uitstroom',[\App\Http\Controllers\AdStudentController::class,'departureAction'])->middleware('throttle:10,1')->name('departure');
         Route::post('/preview',[\App\Http\Controllers\AdStudentController::class,'preview'])->middleware('throttle:15,1')->name('preview');
     });
