@@ -471,6 +471,44 @@
     <div class="ad-metric ad-metric-attention"><span>Opvolging vereist</span><strong>{{ $departures->whereIn('status',['returned','review','unconfirmed'])->count() }}</strong></div>
     <div class="ad-metric"><span>Verwijderd</span><strong>{{ $departures->where('status','deleted')->count() }}</strong></div>
     </div>
+    @if(\Illuminate\Support\Facades\Schema::hasTable('ad_unknown_accounts'))
+    <section class="ad-breakdown" style="margin:18px 0">
+    <div class="ad-header"><div><h3>Onbekende AD-accounts</h3><p>Historische accounts zonder LVS-match. Uitsluitend handmatig beheer.</p></div>
+    @if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
+    <form method="post" action="{{ route('beheer.ad.unknownAccounts') }}">@csrf<button class="library-button ad-secondary" name="operation" value="scan">Onbekende accounts controleren</button></form>
+    @endif</div>
+    @if(session()->has('ad_unknown_inventory'))
+    @php($unknownRows=collect(session('ad_unknown_inventory',[])))
+    <p class="ad-field-help">Laatste aanmelding is gebaseerd op lastLogonTimestamp en kan achterlopen. Geen datum betekent niet noodzakelijk dat nooit werd aangemeld. Mogelijke naamovereenkomsten blokkeren archivering.</p>
+    <div class="ad-departure-tools"><div class="library-field"><label for="ad-unknown-filter">Status</label><select id="ad-unknown-filter"><option value="new">Nog te beoordelen</option><option value="all">Alle accounts</option><option value="keep">Behouden</option><option value="ignore">Genegeerd</option><option value="archived">Gearchiveerd</option><option value="unconfirmed">Niet bevestigd</option></select></div><div class="library-field"><label for="ad-unknown-search">Zoeken</label><input id="ad-unknown-search" type="search" placeholder="Naam of gebruikersnaam"></div></div>
+    @if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
+    <form id="ad-unknown-form" method="post" action="{{ route('beheer.ad.unknownAccounts') }}">@csrf
+    <div class="ad-departure-tools"><label><input type="checkbox" id="ad-unknown-all"> Zichtbare accounts selecteren (max. 25)</label><strong id="ad-unknown-count">0 geselecteerd</strong>
+    @foreach(['archive'=>'Archiveren','keep'=>'Behouden','ignore'=>'Negeren','reset'=>'Beslissing wissen','delete'=>'Definitief verwijderen'] as $op=>$label)
+    <button type="submit" class="library-button ad-secondary {{ $op==='delete'?'ad-delete':'' }}" name="operation" value="{{ $op }}" data-unknown-action disabled>{{ $label }}</button>
+    @endforeach</div></form>
+    @endif
+    <div class="library-table-wrap"><table class="library-table ad-departure-table"><thead><tr><th>Selectie</th><th>Account</th><th>AD-gegevens</th><th>Activiteit</th><th>Beslissing / controle</th></tr></thead><tbody>
+    @forelse($unknownRows as $u)
+    <tr data-unknown-row data-status="{{ $u['status'] }}"><td>@if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')<input type="checkbox" form="ad-unknown-form" name="ids[]" value="{{ $u['guid'] }}" data-unknown-check data-allowed="{{ $u['allowed']?'1':'0' }}" data-status="{{ $u['status'] }}" aria-label="Selecteer {{ $u['sam'] }}">@endif</td>
+    <td><strong>{{ $u['name'] }}</strong><span class="ad-departure-sub">{{ $u['sam'] }} · {{ $u['upn'] }}</span></td>
+    <td>{{ $u['enabled']?'Actief':'Uitgeschakeld' }} · {{ $u['year']?'Leerjaar '.$u['year']:'Archief' }}<details class="ad-dn"><summary>OU-pad</summary>{{ $u['dn'] }}</details></td>
+    <td>Aangemaakt: {{ $u['created']??'Onbekend' }}<span class="ad-departure-sub">Laatste aanmelding: {{ $u['last_logon']??'Onbekend' }}</span></td>
+    <td><span class="ad-result-status">{{ ['new'=>'Te beoordelen','keep'=>'Behouden','ignore'=>'Genegeerd','archived'=>'Gearchiveerd','unconfirmed'=>'Niet bevestigd'][$u['status']]??$u['status'] }}</span>@if($u['reasons'])<p class="ad-field-help">{{ implode(' · ',$u['reasons']) }}</p>@endif @if($u['matches'])<p class="ad-field-help">{{ implode(' · ',$u['matches']) }}</p>@endif</td></tr>
+    @empty<tr><td colspan="5">Geen onbekende accounts gevonden.</td></tr>@endforelse
+    </tbody></table></div>
+    <script>
+    (()=>{const rows=[...document.querySelectorAll('[data-unknown-row]')],checks=[...document.querySelectorAll('[data-unknown-check]')],filter=document.getElementById('ad-unknown-filter'),search=document.getElementById('ad-unknown-search'),all=document.getElementById('ad-unknown-all'),form=document.getElementById('ad-unknown-form');if(!filter||!search)return;
+    const picked=()=>checks.filter(c=>c.checked),can=(c,op)=>op==='delete'?c.dataset.status==='archived'&&c.dataset.allowed==='1':op==='archive'?['new','keep','ignore'].includes(c.dataset.status)&&c.dataset.allowed==='1':['new','keep','ignore'].includes(c.dataset.status);
+    const refresh=()=>{const sel=picked();checks.forEach(c=>c.disabled=c.closest('tr').hidden||(!c.checked&&sel.length>=25));if(!all)return;document.getElementById('ad-unknown-count').textContent=sel.length+' geselecteerd';document.querySelectorAll('[data-unknown-action]').forEach(b=>b.disabled=!sel.length||!sel.every(c=>can(c,b.value)));const visible=checks.filter(c=>!c.closest('tr').hidden);all.checked=visible.length>0&&visible.every(c=>c.checked);all.indeterminate=sel.length>0&&!all.checked;};
+    const apply=()=>{rows.forEach(r=>{r.hidden=(filter.value!=='all'&&r.dataset.status!==filter.value)||!r.textContent.toLowerCase().includes(search.value.trim().toLowerCase());if(r.hidden){const c=r.querySelector('[data-unknown-check]');if(c)c.checked=false;}});refresh();};
+    checks.forEach(c=>c.addEventListener('change',refresh));if(all)all.addEventListener('change',()=>{const selected=all.checked;checks.forEach(c=>c.checked=false);if(selected)checks.filter(c=>!c.closest('tr').hidden).slice(0,25).forEach(c=>c.checked=true);refresh();});
+    if(form)form.addEventListener('submit',e=>{const op=e.submitter?.value,sel=picked();if(!sel.length||!sel.every(c=>can(c,op))||(op==='delete'&&!confirm('De geselecteerde onbekende AD-accounts definitief verwijderen?')))e.preventDefault();});
+    filter.addEventListener('change',apply);search.addEventListener('input',apply);apply();})();
+    </script>
+    @else<p>Start een controle om de onbekende accounts op te halen.</p>@endif
+    </section>
+    @endif
     @if(session()->has('ad_departure_exceptions'))
     @php($exceptions=session('ad_departure_exceptions',[]))
     <details class="ad-advanced" @if(count($exceptions)) open @endif>
