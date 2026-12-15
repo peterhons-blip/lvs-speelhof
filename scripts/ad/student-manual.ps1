@@ -46,22 +46,32 @@ try {
         if ($nameMatches.Count -gt 0) { throw 'possible existing identity' }
         $collision=@(Get-ADObject -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth)
         if ($collision.Count -ne 0) { throw 'identity collision' }
-    } elseif ($c.operation -in @('move','password_options')) {
-        if ($matches.Count -ne 1 -or !(InScope $matches[0].DistinguishedName)) { throw 'source' }
+    } elseif ($c.operation -in @('move','password_options','transfer')) {
+        if ($matches.Count -ne 1) { throw 'source' }
+        $sourceDn=$matches[0].DistinguishedName
+        if ($c.operation -eq 'transfer') {
+            if (!$sourceDn.EndsWith(',OU=1de,'+$root,[StringComparison]::OrdinalIgnoreCase) -and !$sourceDn.EndsWith(',OU=2de,'+$root,[StringComparison]::OrdinalIgnoreCase)) { throw 'transfer source' }
+            if (!$matches[0].Enabled) { throw 'disabled transfer account' }
+        } elseif (!(InScope $sourceDn)) { throw 'source' }
         if ($c.reserved_guids -contains ([string]$matches[0].ObjectGUID)) { throw 'identity already linked to another student' }
         $u=$matches[0];$source=$u.DistinguishedName;$guid=[string]$u.ObjectGUID
-        if ($c.operation -eq 'move') { foreach ($dn in @($u.memberOf)) {
+        if ($c.operation -in @('move','transfer')) { foreach ($dn in @($u.memberOf)) {
             if (!$dn -or $dn -eq $g.DistinguishedName -or !$dn.EndsWith(",$groupRoot",[StringComparison]::OrdinalIgnoreCase)) { continue }
             $existing=Get-ADGroup -Identity $dn -Server $server @auth
-            if ($existing.GroupCategory -eq 'Security' -and $c.known_groups -contains $existing.Name) { $old+= $existing.DistinguishedName }
+            if ($existing.GroupCategory -eq 'Security' -and ($c.known_groups -contains $existing.Name)) { $old+= $existing.DistinguishedName }
         }
         }
     } else { throw 'operation' }
+    if ($c.operation -in @('move','transfer','create')) {
+        $objectName=if ($c.operation -eq 'create') {[string]$c.name} else {[string]$u.Name}
+        $sameName=@(Get-ADObject -Filter 'Name -eq $objectName' -SearchBase $target -SearchScope OneLevel -Server $server @auth)
+        if (@($sameName | Where-Object { [string]$_.ObjectGUID -ne $guid }).Count -gt 0) { throw 'target object name conflict' }
+    }
     $sha=[Security.Cryptography.SHA256]::Create()
     $signature=(@($c.config_hash,$source,$guid,$target,[string]$g.ObjectGUID,[string]$u.pwdLastSet,[string]$u.PasswordNeverExpires,(@($old|Sort-Object)-join '|')) -join [Environment]::NewLine)
     $hash=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($signature))).Replace('-','')
     if (!$c.apply) {
-        @{status='preview';hash=$hash;name=$c.name;username=$sam;upn=$upn;source=$source;target=$target;group=$g.Name;remove=$old;operation=$c.operation;password_options=($c.operation -eq 'password_options' -or ($c.operation -eq 'move' -and $c.check_password_options));change_password=[bool]$c.change_password;never_expires=[bool]$c.never_expires} | ConvertTo-Json -Depth 5 -Compress
+        @{status='preview';hash=$hash;name=$c.name;username=$sam;upn=$upn;source=$source;target=$target;group=$g.Name;remove=$old;operation=$c.operation;password_options=($c.operation -eq 'password_options' -or ($c.operation -in @('move','transfer') -and $c.check_password_options));change_password=[bool]$c.change_password;never_expires=[bool]$c.never_expires} | ConvertTo-Json -Depth 5 -Compress
         exit 0
     }
     if ($c.expected -ne $hash) { throw 'stale preview' }
@@ -78,7 +88,7 @@ try {
         $stage='group'
         Add-ADGroupMember -Identity $g.ObjectGUID -Members $u.ObjectGUID -Server $server @auth
         if ($c.enabled) { $stage='enable';Enable-ADAccount -Identity $u.ObjectGUID -Server $server @auth }
-    } elseif ($c.operation -eq 'move') {
+    } elseif ($c.operation -in @('move','transfer')) {
         $stage='move'
         if (!$source.EndsWith(",$target",[StringComparison]::OrdinalIgnoreCase)) { Move-ADObject -Identity $u.ObjectGUID -TargetPath $target -Server $server @auth }
         $stage='add group'
@@ -86,6 +96,10 @@ try {
         if ($u.memberOf -notcontains $g.DistinguishedName) { Add-ADGroupMember -Identity $g.ObjectGUID -Members $u.ObjectGUID -Server $server @auth }
         $stage='remove old group'
         foreach ($dn in $old) { Remove-ADGroupMember -Identity $dn -Members $u.ObjectGUID -Server $server @auth -Confirm:$false }
+    }
+    if ($c.operation -eq 'transfer') {
+        $stage='department'
+        if ($c.department) { Set-ADUser -Identity $u.ObjectGUID -Server $server @auth -Department $c.department }
     }
     if ($c.operation -ne 'create' -and ($c.operation -eq 'password_options' -or $c.check_password_options)) {
         $stage='account options'

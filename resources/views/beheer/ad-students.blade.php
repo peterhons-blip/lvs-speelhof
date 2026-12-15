@@ -268,7 +268,7 @@
     <div class="library-field"><label for="ad-manual-student">Leerling</label><select required name="student_id" id="ad-manual-student"><option value="">Selecteer leerling</option>
     @foreach(\App\Services\AdManualStudent::students($config) as $student)<option value="{{ $student->id }}">{{ $student->naam }} {{ $student->voornaam }} · {{ $student->klasnaam }} · {{ $student->gebruikersnaam }}</option>@endforeach
     </select></div>
-    <div class="ad-actions"><button class="library-button ad-secondary" name="operation" value="move">Verplaats naar LVS-klas testen</button><button class="library-button library-button-primary" name="operation" value="create">Toevoegen aan AD testen</button></div></form>
+    <div class="ad-actions"><button class="library-button ad-secondary" name="operation" value="move">Verplaats naar LVS-klas testen</button><button class="library-button ad-secondary" name="operation" value="transfer">Campusovergang testen</button><button class="library-button library-button-primary" name="operation" value="create">Toevoegen aan AD testen</button></div></form>
     <details class="ad-advanced" style="margin-top:20px"><summary>Nieuw account handmatig invoeren (zonder LVS-leerling)</summary>
     <p class="ad-field-help">Maakt alleen een AD-account aan, geen leerling in LVS. Dit account zal bij een volgende testsynchronisatie als onbekend worden weergegeven.</p>
     <form method="post" action="{{ route('beheer.ad.manual') }}">@csrf
@@ -284,7 +284,7 @@
         <div class="ad-breakdown"><h3>Voorgestelde wijziging (nog niets uitgevoerd)</h3><dl>
         @foreach(['name'=>'Leerling','username'=>'Gebruikersnaam','upn'=>'UPN','source'=>'Huidige locatie','target'=>'Doel-OU','group'=>'Klasgroep'] as $key=>$label)<div><dt>{{ $label }}</dt><dd style="overflow-wrap:anywhere">{{ $manual[$key]?:'—' }}</dd></div>@endforeach
         <div><dt>Oude rechtstreekse klasgroepen verwijderen</dt><dd>{{ implode('; ',$manual['remove'])?:'Geen' }}</dd></div></dl>
-        <p>Bevestigen voert een echte wijziging uit. Persoonlijke groepen blijven behouden. Bevestiging is vijf minuten geldig.</p>
+        <p>Bevestigen voert een echte wijziging uit. Persoonlijke groepen blijven behouden. Bij een campusovergang blijven oude Tichelrij-groepen voorlopig behouden voor afzonderlijke controle. Bevestiging is vijf minuten geldig.</p>
         <form method="post" action="{{ route('beheer.ad.manual') }}" onsubmit="return confirm('Echte wijziging in Active Directory uitvoeren voor deze leerling?')">@csrf
         <input type="hidden" name="student_id" value="{{ $data['student_id'] }}"><input type="hidden" name="operation" value="{{ $data['operation'] }}">@if((int)$data['student_id']===0)@foreach(['first','last','username','class_id'] as $field)<input type="hidden" name="{{ $field }}" value="{{ $data[$field] }}">@endforeach @endif<input type="hidden" name="token" value="{{ $manual['token'] }}"><input type="hidden" name="confirm" value="1">
         <div class="ad-actions"><button class="library-button library-button-primary">Bevestigen en uitvoeren</button></div></form></div>
@@ -295,14 +295,14 @@
     </section></div>
     <div id="ad-panel-batch" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-batch">
     <section class="library-form-card"><h2>Bulksynchronisatie — eerste testfase</h2>
-    <p>Campusovergangen worden voorlopig niet automatisch uitgevoerd. Kies maximaal 5, 10 of 25 geschikte leerlingen per uitvoering. Alleen ontbrekende accounts aanmaken en klas-OU of klasgroep corrigeren. Geen blokkeringen, verwijderingen of wachtwoordwijzigingen bij bestaande accounts.</p>
+    <p>Campusovergangen verlopen uitsluitend individueel via Handmatig beheer. Kies maximaal 5, 10, 25 of 50 geschikte leerlingen per uitvoering. Alleen ontbrekende accounts aanmaken en klas-OU of klasgroep corrigeren. Geen blokkeringen, verwijderingen of wachtwoordwijzigingen bij bestaande accounts.</p>
     @if(!\Illuminate\Support\Facades\Schema::hasTable('ad_batch_history'))
     <p>Voer eerst de migratie voor AD-bulkhistoriek uit.</p>
     @elseif(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
     <form method="post" action="{{ route('beheer.ad.batch') }}">@csrf
     <div class="ad-batch-toolbar">
         <div class="ad-batch-intro"><strong>Nieuwe synchronisatie voorbereiden</strong><p>Kies het maximum aantal leerlingen. Je bevestigt de wijzigingen pas na de controle.</p></div>
-        <div class="ad-batch-controls"><div class="library-field ad-batch-limit"><label for="ad-batch-limit">Aantal leerlingen</label><select id="ad-batch-limit" name="limit">@foreach([5,10,25] as $limit)<option value="{{ $limit }}" @selected(($batchLimit??5)===$limit)>{{ $limit }} leerlingen</option>@endforeach</select></div><button type="submit" class="library-button library-button-primary">Leerlingen voorbereiden</button></div>
+        <div class="ad-batch-controls"><div class="library-field ad-batch-limit"><label for="ad-batch-limit">Aantal leerlingen</label><select id="ad-batch-limit" name="limit">@foreach([5,10,25,50] as $limit)<option value="{{ $limit }}" @selected(($batchLimit??5)===$limit)>{{ $limit }} leerlingen</option>@endforeach</select></div><button type="submit" class="library-button library-button-primary">Leerlingen voorbereiden</button></div>
     </div></form>
     @if(isset($batch))
     @if(!$batchDone)

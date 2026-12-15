@@ -25,7 +25,7 @@ final class AdManualStudent
     public static function run(array $config,int $id,string $operation,bool $apply=false,?string $expected=null,?array $external=null): array
     {
         if (SchoolContext::id()!==1 || !SchoolContext::canRunSchool(1) || LocalSchoolDemo::enabled() || PHP_OS_FAMILY!=='Windows') throw new \RuntimeException('Niet vrijgegeven.');
-        if (!in_array($operation,['create','move','password_options'],true)) throw new \RuntimeException('Ongeldige actie.');
+        if (!in_array($operation,['create','move','password_options','transfer'],true)) throw new \RuntimeException('Ongeldige actie.');
         if ($external!==null) {
             if ($operation!=='create' || $id!==0) throw new \RuntimeException('Ongeldige actie.');
             $class=DB::table('klassen')->where('schoolid',1)->where('id',(int)$external['class_id'])->value('klasnaam');

@@ -117,7 +117,7 @@ final class AdStudentController extends Controller
         $this->authorizeAd($request,$access);
         abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
         abort_unless(Schema::hasTable('ad_sync_settings'),503);
-        $data=$request->validate(['student_id'=>'required|integer|min:0','operation'=>'required|in:create,move','first'=>'required_if:student_id,0|nullable|string|max:64','last'=>'required_if:student_id,0|nullable|string|max:64','username'=>'required_if:student_id,0|nullable|string|max:20|regex:/^[a-zA-Z0-9._-]+$/D','class_id'=>'required_if:student_id,0|nullable|integer|min:1','confirm'=>'nullable|in:1','token'=>'nullable|string|max:64']);
+        $data=$request->validate(['student_id'=>'required|integer|min:0','operation'=>'required|in:create,move,transfer','first'=>'required_if:student_id,0|nullable|string|max:64','last'=>'required_if:student_id,0|nullable|string|max:64','username'=>'required_if:student_id,0|nullable|string|max:20|regex:/^[a-zA-Z0-9._-]+$/D','class_id'=>'required_if:student_id,0|nullable|integer|min:1','confirm'=>'nullable|in:1','token'=>'nullable|string|max:64']);
         [$config,$passwordSet]=$this->settings();$ready=true;$report=null;
         $apply=$request->boolean('confirm');
         $external=(int)$data['student_id']===0?collect($data)->only(['first','last','username','class_id'])->all():null;
@@ -180,7 +180,7 @@ final class AdStudentController extends Controller
         abort_unless(Schema::hasTable('ad_batch_history') && Schema::hasTable('ad_sync_settings') && Schema::hasTable('ad_student_links'),503);
         [$config,$passwordSet]=$this->settings();$ready=true;$report=null;
         if ($config['auth_mode']!=='service') return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Stel eerst het AD-serviceaccount in.'])->with('ad_tab','batch');
-        $input=$request->validate(['confirm'=>'nullable|in:1','token'=>'nullable|string|max:64','selected'=>'nullable|array|max:25','limit'=>'nullable|in:5,10,25','selected.*'=>'integer|distinct','offset'=>'nullable|integer|min:0|max:10000']);
+        $input=$request->validate(['confirm'=>'nullable|in:1','token'=>'nullable|string|max:64','selected'=>'nullable|array|max:50','limit'=>'nullable|in:5,10,25,50','selected.*'=>'integer|distinct','offset'=>'nullable|integer|min:0|max:10000']);
         $apply=$request->boolean('confirm');
         $pending=$request->session()->pull('ad_batch_pending');
         $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',1800);
@@ -240,7 +240,7 @@ final class AdStudentController extends Controller
                 if (!$pending || $pending['actor']!==$access->staffId($request) || $pending['expires']<time() || !hash_equals($pending['token'],(string)($input['token']??''))) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Bulkbevestiging verlopen. Maak een nieuwe test.'])->with('ad_tab','batch');
                 $selected=array_map('intval',$input['selected']??[]);
                 $items=array_values(array_filter($pending['items'],fn($i)=>in_array($i['id'],$selected,true)));
-                if (!$items || count($items)!==count($selected) || count($items)>min(25,(int)($pending['limit']??5))) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Selecteer uitsluitend de voorbereide leerlingen binnen de gekozen limiet.'])->with('ad_tab','batch');
+                if (!$items || count($items)!==count($selected) || count($items)>min(50,(int)($pending['limit']??5))) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Selecteer uitsluitend de voorbereide leerlingen binnen de gekozen limiet.'])->with('ad_tab','batch');
                 // Recheck every selected plan before the first write.
                 foreach ($items as $item) {
                     $check=\App\Services\AdManualStudent::run($config,$item['id'],$item['operation']);
