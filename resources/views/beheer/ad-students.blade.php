@@ -75,7 +75,7 @@
     @media(max-width:580px){.ad-split,.ad-form-grid{grid-template-columns:1fr}.ad-tabs button{padding:9px 10px}.ad-actions{justify-content:flex-start}.ad-metric{padding:12px}}
     </style>
     <nav class="ad-tabs" role="tablist" aria-label="Active Directory beheer">
-    @foreach(['overview'=>'Overzicht','connection'=>'Verbinding','accounts'=>'Accountinstellingen','classes'=>'Klaskoppelingen','manual'=>'Handmatig beheer','history'=>'Historiek'] as $tab=>$label)
+    @foreach(['overview'=>'Overzicht','connection'=>'Verbinding','accounts'=>'Accountinstellingen','classes'=>'Klaskoppelingen','manual'=>'Handmatig beheer','batch'=>'Bulksynchronisatie','history'=>'Historiek'] as $tab=>$label)
     <button type="button" id="ad-tab-{{ $tab }}" role="tab" aria-controls="ad-panel-{{ $tab }}" aria-selected="{{ $tab==='overview'?'true':'false' }}" data-ad-tab="{{ $tab }}">{{ $label }}</button>
     @endforeach
     </nav>
@@ -85,7 +85,7 @@
     <form method="post" action="{{ route('beheer.ad.preview') }}">@csrf<button class="library-button library-button-primary">Testsynchronisatie starten</button></form></div>
     <div class="ad-split" style="margin-top:16px">
     <div class="ad-breakdown"><h3>1. Verbinding controleren</h3><p>Test de opgeslagen server, het domein, de OU's en de standaard wachtwoordpolicy. Zonder leerlingenvergelijking.</p><form method="post" action="{{ route('beheer.ad.connection') }}">@csrf<button class="library-button ad-secondary">Verbinding testen</button></form></div>
-    <div class="ad-breakdown"><h3>2. Testsynchronisatie</h3><p>Bekijk de afwijkingen per leerling. Er wordt niets aangemaakt, verplaatst of verwijderd.</p><p><strong>3. Echte synchronisatie:</strong> alleen individuele acties via Handmatig beheer.</p></div>
+    <div class="ad-breakdown"><h3>2. Testsynchronisatie</h3><p>Bekijk de afwijkingen per leerling. Er wordt niets aangemaakt, verplaatst of verwijderd.</p><p><strong>3. Echte synchronisatie:</strong> individueel of maximaal vijf leerlingen via Bulksynchronisatie.</p></div>
     </div>
     @if($report===null)
     <p style="margin-top:20px">Start een testsynchronisatie om de verschillen tussen LVS en AD te berekenen. Er worden geen wijzigingen uitgevoerd.</p>
@@ -260,8 +260,34 @@
     @endif
     @endif
     </section></div>
+    <div id="ad-panel-batch" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-batch">
+    <section class="library-form-card"><h2>Bulksynchronisatie — eerste testfase</h2>
+    <p>Maximaal vijf geschikte leerlingen per uitvoering. Alleen ontbrekende accounts aanmaken en klas-OU of klasgroep corrigeren. Geen blokkeringen, verwijderingen of wachtwoordwijzigingen bij bestaande accounts.</p>
+    @if(!\Illuminate\Support\Facades\Schema::hasTable('ad_batch_history'))
+    <p>Voer eerst de migratie voor AD-bulkhistoriek uit.</p>
+    @elseif(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
+    <form method="post" action="{{ route('beheer.ad.batch') }}">@csrf<div class="ad-actions"><button class="library-button library-button-primary">Eerste 5 leerlingen voorbereiden</button></div></form>
+    @if(isset($batch))
+    @if(!$batchDone)
+    <h3>Voorgestelde acties — nog niets uitgevoerd</h3>
+    @if(!$batch)<p>Geen geschikte leerlingen gevonden. Onzekere identiteiten en ontbrekende klasstructuren worden overgeslagen.</p>
+    @else
+    <form method="post" action="{{ route('beheer.ad.batch') }}" onsubmit="return confirm('Echte AD-wijzigingen uitvoeren voor de geselecteerde leerlingen?')">@csrf
+    <input type="hidden" name="confirm" value="1"><input type="hidden" name="token" value="{{ $batchToken }}">
+    <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Uitvoeren</th><th>Leerling</th><th>Actie</th><th>Doel en klasgroep</th><th>Oude groepen</th></tr></thead><tbody>
+    @foreach($batch as $item)<tr><td><input type="checkbox" name="selected[]" value="{{ $item['id'] }}" checked aria-label="Leerling selecteren"></td><td>{{ $item['plan']['name'] }}<br>{{ $item['plan']['username'] }}</td><td>{{ $item['operation']==='create'?'Aanmaken':'Klas corrigeren' }}</td><td>{{ $item['plan']['group'] }}<details class="ad-dn"><summary>OU-pad</summary>{{ $item['plan']['target'] }}</details></td><td>{{ implode('; ',$item['plan']['remove'])?:'Geen' }}</td></tr>@endforeach
+    </tbody></table></div><p>Bevestiging vijf minuten geldig. Stopt bij de eerste fout.</p><div class="ad-actions"><button class="library-button library-button-primary">Geselecteerde acties uitvoeren</button></div></form>
+    @endif
+    @else
+    <h3>Uitvoeringsresultaat</h3><div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Actie</th><th>Resultaat</th><th>Fase</th></tr></thead><tbody>
+    @foreach($batch as $item)<tr><td>{{ $item['plan']['name'] }}</td><td>{{ $item['operation'] }}</td><td>{{ ['success'=>'Geslaagd','failed'=>'Mislukt','unconfirmed'=>'Niet bevestigd','skipped'=>'Niet uitgevoerd'][$item['result']['status']]??$item['result']['status'] }}</td><td>{{ $item['result']['stage']??'—' }}</td></tr>@endforeach
+    </tbody></table></div><p>Voer opnieuw een testsynchronisatie uit. Bij fouten zijn deelwijzigingen mogelijk.</p>
+    @endif
+    @endif
+    @endif
+    </section></div>
     <div id="ad-panel-history" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-history">
-    <section class="library-form-card"><h2>Historiek</h2><p>Er worden nog geen synchronisaties uitgevoerd. Permanente historiek wordt toegevoegd bij de schrijfmodule; testresultaten worden niet permanent bewaard.</p></section>
+    <section class="library-form-card"><h2>Historiek</h2><p>Laatste 100 bulkacties. Individuele acties staan voorlopig in de Laravel-log.</p>@if(\Illuminate\Support\Facades\Schema::hasTable('ad_batch_history'))<div class="library-table-wrap"><table class="library-table"><thead><tr><th>Datum</th><th>Leerling-ID</th><th>Uitvoerder-ID</th><th>Actie</th><th>Status</th><th>Fase</th></tr></thead><tbody>@forelse(\Illuminate\Support\Facades\DB::table('ad_batch_history')->where('school_id',1)->orderByDesc('id')->limit(100)->get() as $entry)<tr><td>{{ $entry->created_at }}</td><td>{{ $entry->student_id }}</td><td>{{ $entry->actor_id }}</td><td>{{ $entry->operation }}</td><td>{{ $entry->status }}</td><td>{{ $entry->stage }}</td></tr>@empty<tr><td colspan="6">Nog geen bulkacties.</td></tr>@endforelse</tbody></table></div>@endif</section>
     </div>
     <script>
     (() => {
@@ -291,7 +317,7 @@
         const search=document.getElementById('ad-search'), filter=document.getElementById('ad-filter');
         const update=()=>{const rows=[...document.querySelectorAll('[data-ad-result]')];let count=0;rows.forEach(row=>{const show=row.textContent.toLowerCase().includes(search.value.toLowerCase()) && row.dataset.issues.toLowerCase().includes(filter.value.toLowerCase());row.hidden=!show;if(show)count++;});document.getElementById('ad-visible-count').textContent=count+' resultaten';};
         if(search&&filter){search.addEventListener('input',update);filter.addEventListener('change',update);update();}
-        const initial=@json(isset($manual)?'manual':session('ad_tab',request('ad_tab')==='classes'?'classes':''));
+        const initial=@json(isset($batch)?'batch':(isset($manual)?'manual':session('ad_tab',request('ad_tab')==='classes'?'classes':'')));
         activate(initial || (location.hash.startsWith('#ad-')?location.hash.slice(4):'overview'));
     })();
     </script>

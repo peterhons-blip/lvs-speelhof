@@ -237,6 +237,7 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
         Route::get('/',[\App\Http\Controllers\AdStudentController::class,'index'])->name('index');
         Route::post('/instellingen',[\App\Http\Controllers\AdStudentController::class,'save'])->name('save');
         Route::post('/verbindingstest',[\App\Http\Controllers\AdStudentController::class,'connection'])->middleware('throttle:5,1')->name('connection');
+        Route::post('/bulk',[\App\Http\Controllers\AdStudentController::class,'batch'])->middleware('throttle:3,1')->name('batch');
         Route::post('/handmatig',[\App\Http\Controllers\AdStudentController::class,'manual'])->middleware('throttle:5,1')->name('manual');
         Route::post('/preview',[\App\Http\Controllers\AdStudentController::class,'preview'])->middleware('throttle:3,1')->name('preview');
     });
