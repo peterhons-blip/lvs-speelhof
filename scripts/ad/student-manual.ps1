@@ -21,16 +21,19 @@ try {
         }
         return $false
     }
+    $target='';$g=$null
+    if ($c.operation -ne 'password_options') {
     $target=(Get-ADOrganizationalUnit -Identity $c.target -Server $server @auth).DistinguishedName
     if (!(InScope $target)) { throw 'target' }
     $groupName=[string]$c.group
     $groups=@(Get-ADGroup -Filter {Name -eq $groupName} -SearchBase $groupRoot -Server $server @auth)
     if ($groups.Count -ne 1 -or $groups[0].GroupCategory -ne 'Security') { throw 'group' }
     $g=$groups[0]
+    }
     $sam=[string]$c.username; $upn=[string]$c.upn
-    $matches=@(Get-ADUser -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth -Properties memberOf,UserPrincipalName)
+    $matches=@(Get-ADUser -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth -Properties memberOf,UserPrincipalName,pwdLastSet,PasswordNeverExpires)
     if ($c.linked_guid) {
-        $linked=Get-ADUser -Identity ([guid]$c.linked_guid) -Server $server @auth -Properties memberOf,UserPrincipalName
+        $linked=Get-ADUser -Identity ([guid]$c.linked_guid) -Server $server @auth -Properties memberOf,UserPrincipalName,pwdLastSet,PasswordNeverExpires
         if (@($matches | Where-Object {$_.ObjectGUID -ne $linked.ObjectGUID}).Count -gt 0) { throw 'identity conflict' }
         $matches=@($linked)
     }
@@ -43,21 +46,22 @@ try {
         if ($nameMatches.Count -gt 0) { throw 'possible existing identity' }
         $collision=@(Get-ADObject -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth)
         if ($collision.Count -ne 0) { throw 'identity collision' }
-    } elseif ($c.operation -eq 'move') {
+    } elseif ($c.operation -in @('move','password_options')) {
         if ($matches.Count -ne 1 -or !(InScope $matches[0].DistinguishedName)) { throw 'source' }
         if ($c.reserved_guids -contains ([string]$matches[0].ObjectGUID)) { throw 'identity already linked to another student' }
         $u=$matches[0];$source=$u.DistinguishedName;$guid=[string]$u.ObjectGUID
-        foreach ($dn in @($u.memberOf)) {
+        if ($c.operation -eq 'move') { foreach ($dn in @($u.memberOf)) {
             if (!$dn -or $dn -eq $g.DistinguishedName -or !$dn.EndsWith(",$groupRoot",[StringComparison]::OrdinalIgnoreCase)) { continue }
             $existing=Get-ADGroup -Identity $dn -Server $server @auth
             if ($existing.GroupCategory -eq 'Security' -and $c.known_groups -contains $existing.Name) { $old+= $existing.DistinguishedName }
         }
+        }
     } else { throw 'operation' }
     $sha=[Security.Cryptography.SHA256]::Create()
-    $signature=(@($c.config_hash,$source,$guid,$target,[string]$g.ObjectGUID,(@($old|Sort-Object)-join '|')) -join [Environment]::NewLine)
+    $signature=(@($c.config_hash,$source,$guid,$target,[string]$g.ObjectGUID,[string]$u.pwdLastSet,[string]$u.PasswordNeverExpires,(@($old|Sort-Object)-join '|')) -join [Environment]::NewLine)
     $hash=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($signature))).Replace('-','')
     if (!$c.apply) {
-        @{status='preview';hash=$hash;name=$c.name;username=$sam;upn=$upn;source=$source;target=$target;group=$g.Name;remove=$old;operation=$c.operation} | ConvertTo-Json -Depth 5 -Compress
+        @{status='preview';hash=$hash;name=$c.name;username=$sam;upn=$upn;source=$source;target=$target;group=$g.Name;remove=$old;operation=$c.operation;password_options=($c.operation -eq 'password_options' -or ($c.operation -eq 'move' -and $c.check_password_options));change_password=[bool]$c.change_password;never_expires=[bool]$c.never_expires} | ConvertTo-Json -Depth 5 -Compress
         exit 0
     }
     if ($c.expected -ne $hash) { throw 'stale preview' }
@@ -74,7 +78,7 @@ try {
         $stage='group'
         Add-ADGroupMember -Identity $g.ObjectGUID -Members $u.ObjectGUID -Server $server @auth
         if ($c.enabled) { $stage='enable';Enable-ADAccount -Identity $u.ObjectGUID -Server $server @auth }
-    } else {
+    } elseif ($c.operation -eq 'move') {
         $stage='move'
         if (!$source.EndsWith(",$target",[StringComparison]::OrdinalIgnoreCase)) { Move-ADObject -Identity $u.ObjectGUID -TargetPath $target -Server $server @auth }
         $stage='add group'
@@ -83,9 +87,24 @@ try {
         $stage='remove old group'
         foreach ($dn in $old) { Remove-ADGroupMember -Identity $dn -Members $u.ObjectGUID -Server $server @auth -Confirm:$false }
     }
+    if ($c.operation -ne 'create' -and ($c.operation -eq 'password_options' -or $c.check_password_options)) {
+        $stage='account options'
+        if ($c.change_password -and $c.never_expires) { throw 'incompatible options' }
+        # Set only the requested flags, never reset the password.
+        if ($c.change_password) {
+            Set-ADUser -Identity $u.ObjectGUID -Server $server @auth -PasswordNeverExpires $false
+            Set-ADUser -Identity $u.ObjectGUID -Server $server @auth -ChangePasswordAtLogon $true
+        } else {
+            if ([string]$u.pwdLastSet -eq '0') { Set-ADUser -Identity $u.ObjectGUID -Server $server @auth -ChangePasswordAtLogon $false }
+            Set-ADUser -Identity $u.ObjectGUID -Server $server @auth -PasswordNeverExpires ([bool]$c.never_expires)
+        }
+    }
     $stage='verify'
-    $final=Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties memberOf
-    if (!$final.DistinguishedName.EndsWith(",$target",[StringComparison]::OrdinalIgnoreCase) -or $final.memberOf -notcontains $g.DistinguishedName) { throw 'verify' }
+    $final=Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties memberOf,pwdLastSet,PasswordNeverExpires
+    if ($c.operation -ne 'password_options' -and (!$final.DistinguishedName.EndsWith(",$target",[StringComparison]::OrdinalIgnoreCase) -or $final.memberOf -notcontains $g.DistinguishedName)) { throw 'verify' }
+    if ($c.operation -eq 'password_options' -or ($c.operation -eq 'move' -and $c.check_password_options)) {
+        if (!(InScope $final.DistinguishedName) -or [bool]$final.PasswordNeverExpires -ne [bool]$c.never_expires -or (([string]$final.pwdLastSet -eq '0') -ne [bool]$c.change_password)) { throw 'verify password options' }
+    }
     if ($c.operation -eq 'create' -and $final.Enabled -ne [bool]$c.enabled) { throw 'verify enabled' }
     @{status='success';stage=$stage} | ConvertTo-Json -Compress
 } catch {

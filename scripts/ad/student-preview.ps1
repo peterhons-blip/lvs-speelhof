@@ -18,8 +18,8 @@ try {
         @{connected=$true;identity=$(if ($cfg.credential_user) {$cfg.credential_user} else {[Security.Principal.WindowsIdentity]::GetCurrent().Name});domain=[string]$root.defaultNamingContext;student_ou=$studentRoot.DistinguishedName;group_ou=$groupRoot.DistinguishedName;min_length=$policy.MinPasswordLength;complexity=[bool]$policy.ComplexityEnabled} | ConvertTo-Json -Compress
         exit 0
     }
-    $users = @(Get-ADUser -Filter * -SearchBase $root.defaultNamingContext -SearchScope Subtree -Server $cfg.server @auth -Properties memberOf,Enabled,UserPrincipalName,title,department,company,description,GivenName,Surname,DisplayName | ForEach-Object {
-        @{guid=[string]$_.ObjectGUID;name=$_.Name;first=$_.GivenName;last=$_.Surname;display=$_.DisplayName;sam=$_.SamAccountName;upn=$_.UserPrincipalName;title=$_.Title;department=$_.Department;company=$_.Company;description=$_.Description;dn=$_.DistinguishedName;enabled=[bool]$_.Enabled;groups=@($_.memberOf | Where-Object { $_ })}
+    $users = @(Get-ADUser -Filter * -SearchBase $root.defaultNamingContext -SearchScope Subtree -Server $cfg.server @auth -Properties memberOf,Enabled,UserPrincipalName,title,department,company,description,GivenName,Surname,DisplayName,pwdLastSet,PasswordNeverExpires | ForEach-Object {
+        @{guid=[string]$_.ObjectGUID;name=$_.Name;first=$_.GivenName;last=$_.Surname;display=$_.DisplayName;sam=$_.SamAccountName;upn=$_.UserPrincipalName;title=$_.Title;department=$_.Department;company=$_.Company;description=$_.Description;dn=$_.DistinguishedName;enabled=[bool]$_.Enabled;pwd_last_set=[string]$_.pwdLastSet;never_expires=[bool]$_.PasswordNeverExpires;groups=@($_.memberOf | Where-Object { $_ })}
     })
     $ous = @(Get-ADOrganizationalUnit -Filter * -SearchBase $studentRoot.DistinguishedName -SearchScope Subtree -Server $cfg.server @auth | ForEach-Object {$_.DistinguishedName})
     $groups = @(Get-ADGroup -Filter * -SearchBase $groupRoot.DistinguishedName -SearchScope Subtree -Server $cfg.server @auth -Properties memberOf | ForEach-Object {@{name=$_.Name;dn=$_.DistinguishedName;category=[string]$_.GroupCategory;parents=@($_.memberOf | Where-Object { $_ })}})

@@ -11,7 +11,7 @@ final class AdStudentPreview
         return ['auth_mode'=>'windows','service_username'=>'','years'=>[3,4,5,6,7],'server'=>'SRV-AD.ad.atheneumsinttruiden.be','domain'=>'ad.atheneumsinttruiden.be',
             'student_ou'=>'OU=Leerlingen,DC=ad,DC=atheneumsinttruiden,DC=be',
             'group_ou'=>'OU=Groepen,DC=ad,DC=atheneumsinttruiden,DC=be',
-            'upn_suffix'=>'atheneumsinttruiden.be','change_password'=>false,'password_never_expires'=>true,'cannot_change_password'=>false,'account_enabled'=>true,'account_expiry'=>null,'title'=>'Leerling','department'=>'Speelhof','company'=>'Atheneum Sint-Truiden','description'=>'','check_organization'=>false,'class_map'=>[]];
+            'upn_suffix'=>'atheneumsinttruiden.be','change_password'=>false,'password_never_expires'=>true,'cannot_change_password'=>false,'account_enabled'=>true,'account_expiry'=>null,'title'=>'Leerling','department'=>'Speelhof','company'=>'Atheneum Sint-Truiden','description'=>'','check_password_options'=>false,'check_organization'=>false,'class_map'=>[]];
     }
 
     // Campus boundary: only direct year branches 3de through 7de are managed.
@@ -134,6 +134,7 @@ final class AdStudentPreview
                         continue;
                     }
                     if (!str_ends_with(mb_strtolower($current),','.mb_strtolower($target))) $actions[]='OU controleren / verplaatsen';
+                    if (!empty($config['check_password_options']) && isset($user['pwd_last_set'],$user['never_expires']) && ((bool)$user['never_expires']!==(bool)$config['password_never_expires'] || ((string)$user['pwd_last_set']==='0')!==(bool)$config['change_password'])) $actions[]='Wachtwoordopties corrigeren';
                     if (!$user['enabled']) $actions[]='AD-account uitgeschakeld';
                     if (!empty($config['check_organization'])) {
                         foreach (['title'=>'Functie','department'=>'Afdeling','company'=>'Bedrijf','description'=>'Beschrijving'] as $field=>$label) {

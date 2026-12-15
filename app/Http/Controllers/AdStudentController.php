@@ -53,15 +53,15 @@ final class AdStudentController extends Controller
         sort($config['years']);
         // Preserve account defaults when saving another tab.
         [$previous]=$this->settings();
-        foreach (['change_password','password_never_expires','cannot_change_password','account_enabled','account_expiry','title','department','company','description','check_organization'] as $key) $config[$key]=$previous[$key];
+        foreach (['change_password','password_never_expires','cannot_change_password','account_enabled','account_expiry','title','department','company','description','check_password_options','check_organization'] as $key) $config[$key]=$previous[$key];
         if ($request->input('ad_tab')==='accounts') {
             $account=$request->validate([
                 'password_never_expires'=>'nullable|in:1','cannot_change_password'=>'nullable|in:1',
                 'account_enabled'=>'nullable|in:1','account_expiry'=>'nullable|date_format:Y-m-d',
                 'title'=>'nullable|string|max:64','department'=>'nullable|string|max:64','company'=>'nullable|string|max:64',
-                'description'=>'nullable|string|max:256','check_organization'=>'nullable|in:1',
+                'description'=>'nullable|string|max:256','check_password_options'=>'nullable|in:1','check_organization'=>'nullable|in:1',
             ]);
-            foreach (['change_password','password_never_expires','cannot_change_password','account_enabled','check_organization'] as $key) $config[$key]=$request->boolean($key);
+            foreach (['change_password','password_never_expires','cannot_change_password','account_enabled','check_password_options','check_organization'] as $key) $config[$key]=$request->boolean($key);
             foreach (['account_expiry','title','department','company','description'] as $key) $config[$key]=$account[$key]??null;
             if ($config['change_password'] && ($config['password_never_expires'] || $config['cannot_change_password'])) return redirect()->route('beheer.ad.index')->withErrors(['change_password'=>'Verplicht wijzigen bij eerste aanmelding kan niet samen met nooit verlopen of niet kunnen wijzigen.'])->with('ad_tab','accounts');
         }
@@ -201,6 +201,7 @@ final class AdStudentController extends Controller
                         str_contains($issues,'Account niet gevonden in AD-domein')=>'Nieuwe accounts',
                         str_contains($issues,'OU controleren')=>'Klaswijzigingen',
                         str_contains($issues,'Klaslidmaatschap') || str_contains($issues,'Oude klasgroep')=>'Klasgroepen corrigeren',
+                        str_contains($issues,'Wachtwoordopties corrigeren')=>'Wachtwoordopties corrigeren',
                         default=>'Overige handmatige controles',
                     };
                     $batchCategories[$category][]=$row;
@@ -211,7 +212,8 @@ final class AdStudentController extends Controller
                     $student=$students->get($row['username']);
                     if (!$student || !$row['actions']) continue;
                     $create=in_array('Account niet gevonden in AD-domein',$row['actions'],true);
-                    $allowed=$create?['Account niet gevonden in AD-domein']:['OU controleren / verplaatsen','Klaslidmaatschap controleren / toevoegen'];
+                    $allowed=$create?['Account niet gevonden in AD-domein']:['OU controleren / verplaatsen','Klaslidmaatschap controleren / toevoegen','Wachtwoordopties corrigeren'];
+                    $operation=$create?'create':($row['actions']===['Wachtwoordopties corrigeren']?'password_options':'move');
                     $eligible=true;
                     foreach ($row['actions'] as $action) if (!in_array($action,$allowed,true) && !(!$create && str_starts_with($action,'Oude klasgroep controleren: '))) $eligible=false;
                     if (!$eligible) continue;
@@ -219,12 +221,12 @@ final class AdStudentController extends Controller
                     if ($eligibleCount<=$offset || count($batch)>=$batchLimit || $attempts>=2*$batchLimit || ($attempts>0 && microtime(true)>=$deadline)) continue;
                     $attempts++;
                     try {
-                        $plan=\App\Services\AdManualStudent::run($config,(int)$student->id,$create?'create':'move');
+                        $plan=\App\Services\AdManualStudent::run($config,(int)$student->id,$operation);
                         if ($plan['status']!=='preview') {
                             $batchDiagnostics[]=['name'=>$row['name'],'reason'=>implode(' · ',array_filter([$plan['stage']??null,$plan['error_type']??null,$plan['category']??null,$plan['error_id']??null]))?:'AD-controle afgewezen'];
                             continue;
                         }
-                        $batch[]=['id'=>(int)$student->id,'operation'=>$create?'create':'move','plan'=>$plan];
+                        $batch[]=['id'=>(int)$student->id,'operation'=>$operation,'plan'=>$plan];
                     } catch (\Throwable $e) {
                         $safe=['Niet vrijgegeven.','Ongeldige actie.','Onbekende klas.','Leerling buiten bereik.','Ongeldige gebruikersnaam.','Meerdere of tegenstrijdige LVS-identiteiten.','SAM-naam te lang.','Doel buiten bereik.','Stel eerst een wachtwoordsjabloon in.','Geen bevestigde AD-respons.','Bestaande AD-koppeling: handmatige controle nodig.'];
                         $batchDiagnostics[]=['name'=>$row['name'],'reason'=>in_array($e->getMessage(),$safe,true)?$e->getMessage():get_class($e)];

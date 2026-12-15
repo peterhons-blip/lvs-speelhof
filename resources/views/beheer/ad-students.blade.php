@@ -173,6 +173,7 @@
     @foreach(['change_password'=>'Wachtwoord wijzigen bij volgende aanmelding','cannot_change_password'=>'Gebruiker kan wachtwoord niet wijzigen','password_never_expires'=>'Wachtwoord verloopt nooit','account_enabled'=>'Nieuw account onmiddellijk actief'] as $key=>$label)
     <label class="ad-option"><input type="checkbox" name="{{ $key }}" value="1" @checked($config[$key])><span>{{ $label }}</span></label>
     @endforeach
+    <label class="ad-option"><input type="checkbox" name="check_password_options" value="1" @checked($config['check_password_options'])><span>Wachtwoordopties ook bij bestaande leerlingenaccounts controleren en corrigeren (na bevestiging van synchronisatie). Bestaande wachtwoorden worden niet gereset.</span></label>
     </div>
     <div class="library-field" style="margin-top:16px"><label for="ad-expiry">Account verloopt op</label><input id="ad-expiry" type="date" name="account_expiry" value="{{ $config['account_expiry'] }}"><p class="ad-field-help">Leeg laten als het account nooit mag verlopen.</p></div>
     <p class="ad-field-help">Omkeerbare wachtwoordversleuteling blijft uitgeschakeld. Verplicht wijzigen bij eerste aanmelding kan niet samen met nooit verlopen of niet kunnen wijzigen.</p>
@@ -328,7 +329,7 @@
     <form method="post" action="{{ route('beheer.ad.batch') }}" onsubmit="return confirm('Echte AD-wijzigingen uitvoeren voor de geselecteerde leerlingen?')">@csrf
     <input type="hidden" name="confirm" value="1"><input type="hidden" name="token" value="{{ $batchToken }}">
     <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Uitvoeren</th><th>Leerling</th><th>Actie</th><th>Doel en klasgroep</th><th>Oude groepen</th></tr></thead><tbody>
-    @foreach($batch as $item)<tr><td><input type="checkbox" name="selected[]" value="{{ $item['id'] }}" checked aria-label="Leerling selecteren"></td><td>{{ $item['plan']['name'] }}<br>{{ $item['plan']['username'] }}</td><td>{{ $item['operation']==='create'?'Aanmaken':'Klas corrigeren' }}</td><td>{{ $item['plan']['group'] }}<details class="ad-dn"><summary>OU-pad</summary>{{ $item['plan']['target'] }}</details></td><td>{{ implode('; ',$item['plan']['remove'])?:'Geen' }}</td></tr>@endforeach
+    @foreach($batch as $item)<tr><td><input type="checkbox" name="selected[]" value="{{ $item['id'] }}" checked aria-label="Leerling selecteren"></td><td>{{ $item['plan']['name'] }}<br>{{ $item['plan']['username'] }}</td><td>{{ ['create'=>'Aanmaken','move'=>'Klas corrigeren','password_options'=>'Wachtwoordopties corrigeren'][$item['operation']]??$item['operation'] }}</td><td>{{ $item['plan']['group'] ?: 'Geen klaswijziging' }}@if(!empty($item['plan']['password_options']))<p>Wijzigen bij aanmelding: {{ $item['plan']['change_password']?'Aan':'Uit' }} · Verloopt nooit: {{ $item['plan']['never_expires']?'Aan':'Uit' }}</p>@endif<details class="ad-dn"><summary>OU-pad</summary>{{ $item['plan']['target'] }}</details></td><td>{{ implode('; ',$item['plan']['remove'])?:'Geen' }}</td></tr>@endforeach
     </tbody></table></div><p>Bevestiging vijf minuten geldig. Stopt bij de eerste fout.</p><div class="ad-actions"><button class="library-button library-button-primary">Geselecteerde acties uitvoeren</button></div></form>
     @endif
     @else
@@ -337,7 +338,7 @@
     <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Actie</th><th>Resultaat</th><th>Fase en diagnose</th></tr></thead><tbody>
     @foreach($batch as $item)
     @php($status=$item['result']['status'])
-    <tr><td>{{ $item['plan']['name'] }}</td><td>{{ $item['operation']==='create'?'Aanmaken':'Klas corrigeren' }}</td>
+    <tr><td>{{ $item['plan']['name'] }}</td><td>{{ ['create'=>'Aanmaken','move'=>'Klas corrigeren','password_options'=>'Wachtwoordopties corrigeren'][$item['operation']]??$item['operation'] }}</td>
     <td><span class="ad-result-status ad-result-{{ $status }}">{{ ['success'=>'Geslaagd','failed'=>'Mislukt','unconfirmed'=>'Niet bevestigd','skipped'=>'Niet uitgevoerd'][$status]??$status }}</span></td>
     <td>{{ ['verify'=>'Gecontroleerd in AD','move'=>'Account verplaatsen','create'=>'Account aanmaken','password'=>'Wachtwoord instellen','account options'=>'Accountopties instellen','group'=>'Klasgroep toevoegen','add group'=>'Klasgroep toevoegen','remove old group'=>'Oude klasgroep verwijderen','preflight'=>'Voorcontrole','process'=>'PowerShell-uitvoering','exception'=>'Technische fout'][$item['result']['stage']??'']??($item['result']['stage']??'—') }}
     @if(in_array($status,['failed','unconfirmed'],true))
