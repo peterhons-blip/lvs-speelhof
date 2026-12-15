@@ -38,7 +38,7 @@ try {
     if ($c.operation -eq 'create') {
         if ($matches.Count -ne 0) { throw 'existing account' }
         $first=[string]$c.first;$last=[string]$c.last;$full=[string]$c.name;$reverse=$last+' '+$first
-        $nameMatches=@(Get-ADUser -Filter {(GivenName -eq $first -and Surname -eq $last) -or Name -eq $full -or DisplayName -eq $full -or Name -eq $reverse -or DisplayName -eq $reverse} -SearchBase $c.domain_dn -Server $server @auth)
+        $nameMatches=@(Get-ADUser -Filter '((GivenName -eq $first) -and (Surname -eq $last)) -or (Name -eq $full) -or (DisplayName -eq $full) -or (Name -eq $reverse) -or (DisplayName -eq $reverse)' -SearchBase $c.domain_dn -Server $server @auth)
         $nameMatches=@($nameMatches | Where-Object { $c.ignored_guids -notcontains ([string]$_.ObjectGUID) })
         if ($nameMatches.Count -gt 0) { throw 'possible existing identity' }
         $collision=@(Get-ADObject -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth)
