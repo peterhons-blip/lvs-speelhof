@@ -11,6 +11,7 @@ try {
     if ((Get-ADRootDSE -Server $server @auth).defaultNamingContext -ne $c.domain_dn) { throw 'domain' }
     $root=(Get-ADOrganizationalUnit -Identity $c.student_ou -Server $server @auth).DistinguishedName
     $u=Get-ADUser -Identity ([guid]$c.guid) -Server $server @auth -Properties UserPrincipalName
+    if ($c.expected_dn -and ($u.DistinguishedName -ne $c.expected_dn -or $u.SamAccountName -ne $c.username -or $u.UserPrincipalName -ne $c.upn)) { throw 'identity changed' }
     $inScope=$false
     foreach($year in $c.years) {
         if ($year -in @(3,4,5,6,7) -and $u.DistinguishedName.EndsWith(",OU="+$year+"de,"+$root,[StringComparison]::OrdinalIgnoreCase)) { $inScope=$true }

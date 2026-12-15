@@ -365,6 +365,56 @@ final class AdStudentController extends Controller
         } finally {$lock->release();}
     }
 
+    public function unknownAccounts(Request $request,LibraryAccess $access)
+    {
+        $this->authorizeAd($request,$access);
+        abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
+        abort_unless(Schema::hasTable('ad_unknown_accounts'),503);
+        $data=$request->validate(['operation'=>'required|in:scan,archive,delete,keep,ignore,reset','ids'=>'required_unless:operation,scan|array|max:25','ids.*'=>'uuid|distinct']);
+        $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',1800);
+        if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.'])->with('ad_tab','departures');
+        $done=0;
+        try {
+            @set_time_limit(900);
+            [$cfg]=$this->settings();
+            $directory=AdStudentPreview::readDirectory($cfg,false);
+            $inventory=\App\Services\AdUnknownAccounts::inventory($cfg,$directory);
+            if ($data['operation']!=='scan') {
+                $op=$data['operation'];$ids=array_map('strtolower',$data['ids']??[]);
+                $selected=collect($inventory)->whereIn('guid',$ids)->keyBy('guid');
+                if (!$ids || $selected->count()!==count($ids)) throw new \RuntimeException('selection');
+                foreach ($selected as $candidate) {
+                    if ($op==='archive' && (!$candidate['allowed'] || !in_array($candidate['status'],['new','keep','ignore'],true))) throw new \RuntimeException('archive gate');
+                    if ($op==='delete' && (!$candidate['allowed'] || $candidate['status']!=='archived' || $candidate['enabled'])) throw new \RuntimeException('delete gate');
+                    if (in_array($op,['keep','ignore','reset'],true) && !in_array($candidate['status'],['new','keep','ignore'],true)) throw new \RuntimeException('decision gate');
+                }
+                $deadline=microtime(true)+720;
+                foreach ($ids as $guid) {
+                    if (microtime(true)>=$deadline) throw new \RuntimeException('time budget');
+                    $candidate=$selected->get($guid);
+                    $key=['school_id'=>1,'domain'=>strtolower($cfg['domain']),'object_guid'=>$guid];
+                    if ($op==='reset') {DB::table('ad_unknown_accounts')->where($key)->delete();$done++;continue;}
+                    $fields=['username'=>$candidate['sam'],'name'=>$candidate['name'],'actor_id'=>$access->staffId($request),'updated_at'=>now()];
+                    $status=in_array($op,['keep','ignore'],true)?$op:'unconfirmed';
+                    DB::table('ad_unknown_accounts')->updateOrInsert($key,$fields+['status'=>$status,'stage'=>$op,'created_at'=>now()]);
+                    if (in_array($op,['archive','delete'],true)) {
+                        $result=\App\Services\AdUnknownAccounts::execute($cfg,$candidate,$op);
+                        DB::table('ad_unknown_accounts')->where($key)->update(['stage'=>substr((string)($result['stage']??''),0,100),'updated_at'=>now()]);
+                        if ($result['status']!=='success') throw new \RuntimeException('AD action');
+                        DB::table('ad_unknown_accounts')->where($key)->update(['status'=>$op==='archive'?'archived':'deleted','updated_at'=>now()]);
+                    }
+                    $done++;
+                }
+                $inventory=\App\Services\AdUnknownAccounts::inventory($cfg,AdStudentPreview::readDirectory($cfg,false));
+            }
+            $request->session()->put('ad_unknown_inventory',$inventory);
+            return redirect()->route('beheer.ad.index')->with('success',$data['operation']==='scan'?'Onbekende accounts gecontroleerd.':"$done acties uitgevoerd.")->with('ad_tab','departures');
+        } catch (\Throwable $e) {
+            $request->session()->forget('ad_unknown_inventory');
+            return redirect()->route('beheer.ad.index')->withErrors(['ad'=>"$done acties voltooid. Controle gestopt; vernieuw de inventaris en controleer AD."])->with('ad_tab','departures');
+        } finally {$lock->release();}
+    }
+
     public function departureResolve(Request $request,LibraryAccess $access)
     {
         $this->authorizeAd($request,$access);
