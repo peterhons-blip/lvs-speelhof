@@ -194,12 +194,13 @@
                         </td>@endif
                     </tr>
                 @endforeach
-                </tbody>
-            </table>
-        </div>
-        <div class="night-recurring">
-            <div><strong>EMA Smartschool-wachtrij</strong><p>Elke minuut; geen afzonderlijke dagregistratie in dit overzicht.</p></div>
-            <span class="portal-sync-status portal-sync-status-{{ $emaActive?'upcoming':'disabled' }}">{{ $emaActive?'Ingepland':'Niet ingepland' }}</span>
+                <tr>
+                    <td>Elke minuut</td>
+                    <td class="night-task-name"><strong>EMA Smartschool-wachtrij</strong><small>Doorlopende taak</small></td>
+                    <td><span class="portal-sync-status portal-sync-status-{{ $emaActive?'upcoming':'disabled' }}">{{ $emaActive?'Ingepland':'Niet ingepland' }}</span></td>
+                    <td>—</td>
+                    <td class="night-result">{{ $emaActive?'Wordt elke minuut gecontroleerd; geen afzonderlijke dagregistratie.':'Niet actief volgens de huidige planning.' }}</td>
+                    @if($canConfigure)<td>
             @if($canConfigure)<form method="post" class="night-preview" action="{{ route('beheer.scheduled-tasks.test') }}" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Test loopt…'">
                             @csrf
                             <input type="hidden" name="test" value="ema_outbox">
@@ -214,6 +215,11 @@
                                 <button type="submit" class="library-button library-button-primary">Uitvoering bevestigen</button>
                             </form>
                         </details>@endif
+
+                    </td>@endif
+                </tr>
+                </tbody>
+            </table>
         </div>
         <p class="portal-night-footnote">Belgische tijd. Per taak zie je de laatste geregistreerde uitvoering van de gekozen dag (ook een eventuele handmatige uitvoering). Na vijf minuten zonder registratie verschijnt ‘Geen registratie’. Een start zonder eindstatus ouder dan één uur vraagt controle. ‘Gelukt’ betekent dat de opdracht zonder gemelde fout eindigde; dit garandeert geen ontvangst van e-mail of Smartschool-berichten. Technische logs zijn niet beperkt tot de gekozen dag.</p>
     </section>

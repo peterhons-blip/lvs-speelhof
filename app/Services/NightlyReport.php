@@ -15,12 +15,31 @@ final class NightlyReport
         $row=DB::table('nightly_report_settings')->where('school_id',$school)->first();
         return array_replace($defaults,(array)$row);
     }
+    public static function schoolName(int $school): string
+    {
+        $row=Schema::hasTable('school_portal_settings')?DB::table('school_portal_settings')->where('school_id',$school)->first(['school_name','campus']):null;
+        $name=$row?->school_name??($school===1?config('portal_tenancy.school_name'):DB::table('scholen')->where('id',$school)->value('schoolnaam'));
+        return SchoolPortalSettings::displayName($name?:'School '.$school,$row?->campus??($school===1?config('portal_tenancy.campus'):null));
+    }
+
+    /** Normalize saved recipient lists, without accepting invalid or excessive addresses. */
+    public static function recipients(?string $value): array
+    {
+        $addresses=array_values(array_unique(array_filter(array_map('trim',preg_split('/[,;\r\n]+/',(string)$value)))));
+        if (count($addresses)>10 || array_filter($addresses,fn($address)=>!filter_var($address,FILTER_VALIDATE_EMAIL))) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['recipients'=>'Geef maximaal tien geldige e-mailadressen op.']);
+        }
+        return $addresses;
+    }
+
     public static function send(int $school,?int $runId=null): bool
     {
-        if ($school!==1 || !SchoolContext::canRunSchool($school) || !app()->environment('production')) return false;
+        if (SchoolContext::id()!==$school || !SchoolContext::canRunSchool($school)
+            || !SchoolRelease::permits($school,'jobs') || !SchoolRelease::permits($school,'messages')
+            || !app()->environment('production')) return false;
         $settings=self::settings($school);
         if (!$settings['mail_enabled'] || ($runId!==null && !$settings['mail_each_sync'])) return false;
-        $recipients=array_values(array_unique(array_filter(array_map('trim',explode(',',(string)$settings['recipients'])),fn($v)=>filter_var($v,FILTER_VALIDATE_EMAIL))));
+        $recipients=self::recipients($settings['recipients']);
         if (!$recipients || !Schema::hasTable('scheduled_task_runs')) return false;
         $day=now('Europe/Brussels')->startOfDay();
         $query=SchoolAudit::table('scheduled_task_runs');
@@ -35,7 +54,7 @@ final class NightlyReport
         uasort($plan,fn($a,$b)=>strcmp((string)$a['time'],(string)$b['time']));
         foreach ($plan as $taskKey=>$task) {
             $row=$rows->get($taskKey);
-            if (!$task['time'] || $taskKey==='nightly_report' || (!$row && ($runId!==null || !$task['enabled']))) continue;
+            if (!$task['time'] || $taskKey==='nightly_report' || (!$row && ($runId!==null || !$task['enabled'] || !$task['released']))) continue;
             $start=$row ? \Illuminate\Support\Carbon::parse($row->started_at,config('app.timezone'))->timezone('Europe/Brussels') : null;
             $end=$row?->finished_at ? \Illuminate\Support\Carbon::parse($row->finished_at,config('app.timezone'))->timezone('Europe/Brussels') : null;
             $status=$row?->status ?? ($now->lt($day->copy()->setTimeFromTimeString($task['time'])->addMinutes(5))?'planned':'missing');
@@ -62,21 +81,25 @@ final class NightlyReport
         }
         $title=$runId===null?'Dagelijks taakrapport':($items[0]['title']??'Synchronisatierapport');
         $stamp=$now->format('d/m/Y · H:i');
-        $url=route('beheer.scheduled-tasks.index',['date'=>$day->toDateString()]);
-        $html=view('emails.nightly-report',compact('title','items','counts','stamp','url'))->render();
-        $lines=[$title.' · '.$stamp];
+        $schoolName=self::schoolName($school);
+        $url=CentralSchoolSession::enabled() && ($directorySchool=CentralSchoolSession::school($school))
+            ?route('central.school.login',$directorySchool->slug)
+            :route('beheer.scheduled-tasks.index',['date'=>$day->toDateString()]);
+        $html=view('emails.nightly-report',compact('title','items','counts','stamp','url','schoolName'))->render();
+        $lines=[$schoolName,$title.' · '.$stamp];
         foreach ($items as $item) $lines[]=implode("\n",[$item['title'].' – '.$item['label'],$item['timing'],$item['detail']]);
         $lines[]=$url;
-        $subject='LVS · '.$title.' · '.($counts['attention']?'Controle nodig':($runId===null?$counts['ok'].' gelukt':$items[0]['label'])).' · '.$day->format('d/m/Y');
+        $subject=$schoolName.' · '.$title.' · '.($counts['attention']?'Controle nodig':($runId===null?$counts['ok'].' gelukt':$items[0]['label'])).' · '.$day->format('d/m/Y');
         $key='nightly-report:'.$school.':'.($runId??$day->format('Y-m-d'));
         $lock=Cache::lock($key.':lock',120);
         if (!$lock->get()) return false;
         try {
             if (Cache::has($key)) return true;
-            \App\Services\SchoolConnections::mailer()->html($html,function($message) use ($recipients,$subject,$lines) {
+            $sent=\App\Services\SchoolConnections::mailer()->html($html,function($message) use ($recipients,$subject,$lines) {
                 $message->bcc($recipients)->subject($subject);
                 $message->getSymfonyMessage()->text(implode("\n\n",$lines));
             });
+            if (!$sent) return false;
             Cache::put($key,true,now()->addDays(2));
             return true;
         } finally {$lock->release();}

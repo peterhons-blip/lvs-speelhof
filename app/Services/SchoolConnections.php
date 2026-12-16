@@ -96,6 +96,25 @@ final class SchoolConnections
         return $mailer;
     }
 
+    /** Explicitly targeted test, after platform authorization. Do not use the active campus mailer. */
+    public static function sendReportTest(int $school,array $recipients,string $schoolName): void
+    {
+        if (LocalSchoolDemo::enabled() || !app()->environment('production')
+            || !SchoolRelease::permits($school,'messages') || !SchoolContext::canRunSchool($school)) {
+            throw new \RuntimeException('Mail niet vrijgegeven voor deze school.');
+        }
+        $cfg=self::smtp($school);
+        if (empty($cfg['host']) || empty($cfg['from_address'])) throw new \RuntimeException('SMTP ontbreekt.');
+        // Use the target transport directly: the Laravel MessageSent listener would otherwise
+        // log the secondary school's recipients against the active school 1 context.
+        $message=(new \Symfony\Component\Mime\Email())
+            ->from(new \Symfony\Component\Mime\Address($cfg['from_address'],$cfg['from_name']??''))
+            ->bcc(...$recipients)->subject($schoolName.' · Testmail taakrapport')
+            ->text("Testmail voor ".$schoolName.". Er werden geen synchronisaties uitgevoerd of leerlinggegevens opgenomen.");
+        $sent=self::smtpMailer($cfg)->getSymfonyTransport()->send($message);
+        if (!$sent) throw new \RuntimeException('Verzending niet bevestigd.');
+    }
+
     public static function checkSmtp(array $cfg): void
     {
         $transport=self::smtpMailer($cfg)->getSymfonyTransport();

@@ -7,7 +7,7 @@ final class SendNightlyReport extends Command {
     protected $description='Send the daily task summary';
     public function handle(): int {
         $school=(int)$this->option('schoolid');
-        if ($school!==1 || !SchoolTaskPlan::mayExecute($school,'nightly_report')) return self::FAILURE;
+        if (!SchoolTaskPlan::mayExecute($school,'nightly_report')) return self::FAILURE;
         app(SchoolContext::class)->bind($school);
         try {
             if (!NightlyReport::send($school)) {$this->error('Rapport niet verzonden. Controleer productieomgeving en mailinstellingen.');return self::FAILURE;}

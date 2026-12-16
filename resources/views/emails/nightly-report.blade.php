@@ -4,7 +4,7 @@
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:20px 8px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:640px;background:#fff;border-radius:12px">
 <tr><td style="padding:25px 24px;background:#15354e;color:white;border-top:5px solid #c50046;border-radius:12px 12px 0 0">
-<div style="font-size:13px;color:#dbe9f5">GO! Atheneum Sint-Truiden · Campus Speelhof</div>
+<div style="font-size:13px;color:#dbe9f5">{{ $schoolName }}</div>
 <h1 style="font-size:24px;margin:12px 0 6px">{{ $title }}</h1>
 <div style="font-size:14px">{{ $stamp }} · Belgische tijd</div></td></tr>
 @if(count($items)>1)
@@ -26,6 +26,6 @@
 </td></tr>
 @endforeach
 <tr><td style="padding:24px">
-<a href="{{ $url }}" style="display:inline-block;background:#c50046;color:white;text-decoration:none;padding:13px 18px;font-size:14px;font-weight:bold;border-radius:7px">Bekijk geplande taken</a>
+<a href="{{ $url }}" style="display:inline-block;background:#c50046;color:white;text-decoration:none;padding:13px 18px;font-size:14px;font-weight:bold;border-radius:7px">Open het schoolportaal</a>
 <p style="color:#546a7b;font-size:12px;line-height:1.5;margin:16px 0 0">Deze momentopname toont de laatst geregistreerde uitvoering per taak. Een verzendmelding bevestigt geen ontvangst.</p>
 </td></tr></table></td></tr></table></body></html>

@@ -484,6 +484,41 @@ final class PlatformSchoolsController extends Controller
         return redirect()->route('platform.schools.edit',$school)->with('success',$school===1?'Planning opgeslagen voor de actieve school.':'Planning opgeslagen. De schoolstatus bepaalt welke taken mogen starten.');
     }
 
+    public function reportSettings(Request $request,LibraryAccess $access,int $school)
+    {
+        $actor=$this->authorizePlatform($request,$access);
+        abort_unless(!\App\Services\LocalSchoolDemo::enabled() && Schema::hasTable('nightly_report_settings')
+            && Schema::hasTable('school_portal_audit') && DB::table('scholen')->where('id',$school)->exists(),409);
+        $action=$request->validate(['action'=>'required|in:save,test'])['action'];
+        $back=redirect()->route('platform.schools.edit',$school)->withFragment('rapportage');
+        if ($action==='test') {
+            $request->validate(['confirm_send'=>'accepted']);
+            abort_unless(app()->environment('production') && \App\Services\SchoolRelease::permits($school,'messages'),403);
+            $recipients=\App\Services\NightlyReport::recipients(\App\Services\NightlyReport::settings($school)['recipients']);
+            if (!$recipients) return $back->withErrors(['recipients'=>'Sla eerst de ontvangers op.']);
+            try {
+                SchoolConnections::sendReportTest($school,$recipients,\App\Services\NightlyReport::schoolName($school));
+            } catch (\Throwable) {
+                return $back->withErrors(['test'=>'Testmail mislukt. Controleer de SMTP-instellingen van deze campus.']);
+            }
+            StaffSchoolLinks::audit($school,$actor,'nightly_report_test_sent',['recipient_count'=>count($recipients)]);
+            return $back->with('success','Testmail aangeboden aan SMTP voor '.count($recipients).' ontvanger(s).');
+        }
+        $data=$request->validate(['mail_enabled'=>'nullable|in:1','mail_each_sync'=>'nullable|in:1',
+            'mail_time'=>'required|date_format:H:i','recipients'=>'nullable|string|max:2000']);
+        $recipients=\App\Services\NightlyReport::recipients($data['recipients']??null);
+        if ($request->boolean('mail_enabled') && !$recipients) return $back->withErrors(['recipients'=>'Geef minstens één geldig e-mailadres op.'])->withInput();
+        DB::transaction(function()use($request,$school,$actor,$data,$recipients){
+            DB::table('scholen')->where('id',$school)->lockForUpdate()->first();
+            DB::table('nightly_report_settings')->upsert([[
+                'school_id'=>$school,'mail_enabled'=>$request->boolean('mail_enabled'),'mail_each_sync'=>$request->boolean('mail_each_sync'),
+                'mail_time'=>$data['mail_time'],'recipients'=>implode(',',$recipients),'created_at'=>now(),'updated_at'=>now(),
+            ]],['school_id'],['mail_enabled','mail_each_sync','mail_time','recipients','updated_at']);
+            StaffSchoolLinks::audit($school,$actor,'nightly_report_settings_saved',['mail_enabled','mail_each_sync','mail_time','recipients']);
+        });
+        return $back->with('success','Rapportage-instellingen opgeslagen voor deze campus.');
+    }
+
     public function logo(Request $request,LibraryAccess $access,int $school)
     {
         $this->authorizePlatform($request,$access);

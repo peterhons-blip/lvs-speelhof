@@ -15,7 +15,9 @@
     $schoolName = \App\Services\SchoolPortalSettings::displayName($settings->school_name??$record->schoolnaam,$settings->campus??null);
     $selectedModules = (array)old('modules',old('platform_form')==='settings'?[]:$selected);
     $activeModules = count(array_intersect($selected,array_keys($modules)));
-    if (!$primary) unset($tasks['ad_sync'],$tasks['nightly_report']);
+    if (!$primary) unset($tasks['ad_sync']);
+    $reportReady = \Illuminate\Support\Facades\Schema::hasTable('nightly_report_settings');
+    $report = \App\Services\NightlyReport::settings((int)$record->id);
     $activeTasks = collect($tasks)->where('enabled',true)->count();
     $central = \App\Services\CentralSchoolSession::enabled();
     $centralOrigin = $central?\App\Services\CentralSchoolSession::origin():null;
@@ -67,6 +69,7 @@
         <a href="#modules">Modules</a>
         @if(isset($admins))<a href="#ict">ICT-beheerders</a>@endif
         @if($tasksReady)<a href="#taken">Geplande taken</a>@endif
+        @if($reportReady)<a href="#rapportage">Rapportage</a>@endif
         @if($settings)<a href="#schoollogo">Schoollogo</a>@endif
     </nav>
 
@@ -335,21 +338,26 @@
     <section id="taken" class="platform-section">
         <div class="platform-section-head"><span class="platform-section-number" aria-hidden="true">{{ isset($admins)?'06':'05' }}</span><div><h2>Geplande taken</h2><p>Stel per taak het gewenste tijdstip voor deze school in (Europe/Brussels).</p></div></div>
         @if($primary)
-        <div class="platform-info"><p>De planning geldt voor deze campus. Active Directory en het dagrapport beheer je samen met de uitvoeringsopties.</p>
+        <div class="platform-info"><p>De planning geldt voor deze campus. Beheer Active Directory via de uitvoeringsopties en de rapportmail onder Rapportage.</p>
             <div class="platform-row-actions">
                 <a class="library-button library-button-secondary" href="{{ route('beheer.scheduled-tasks.index') }}">Geplande taken en historiek</a>
                 <a class="library-button library-button-secondary" href="{{ route('beheer.birthdays.index') }}">Verjaardagen en 18-jarigen</a>
             </div>
         </div>
         @else
-        <div class="platform-info"><p>Automatische taken zijn {{ $live?'ingeschakeld':'uitgeschakeld' }}. Synchronisaties en berichten volgen hun eigen toestemming in de schoolstatus. Active Directory en het dagrapport zijn voor deze campus niet beschikbaar.</p></div>
+        <div class="platform-info"><p>Automatische taken zijn {{ $live?'ingeschakeld':'uitgeschakeld' }}. Synchronisaties en berichten volgen hun eigen toestemming in de schoolstatus. De rapportmail stel je afzonderlijk in onder Rapportage.</p></div>
         @endif
         <form method="post" action="{{ route('platform.schools.tasks.update',$record->id) }}">
             @csrf
             <div class="platform-task-grid">
                 @foreach(collect($tasks)->sortBy(fn($item)=>$item['time']??'99:99') as $key=>$task)
-                @continue(!$primary && in_array($key,['ad_sync','nightly_report'],true))
-                @if($primary && in_array($key,['ad_sync','nightly_report'],true))
+                @continue(!$primary && $key==='ad_sync')
+                @if($key==='nightly_report')
+                    <div class="platform-task"><strong>{{ $task['label'] }}</strong><span>{{ $task['time'] }} · {{ $task['enabled']?'Aan':'Uit' }}</span>
+                        @if($reportReady)<a href="#rapportage">Rapportage instellen</a>@endif</div>
+                    @continue
+                @endif
+                @if($primary && $key==='ad_sync')
                     <div class="platform-task"><strong>{{ $task['label'] }}</strong><span>{{ $task['time'] }} · {{ $task['enabled']?'Aan':'Uit' }}</span>
                         <a href="{{ route('beheer.scheduled-tasks.index') }}">Instellingen wijzigen</a></div>
                     @continue
@@ -366,6 +374,31 @@
             </div>
             <div class="platform-actions"><span class="platform-muted">De taakplanning wordt afzonderlijk bewaard.</span><button type="submit" class="library-button library-button-primary">Planning bewaren</button></div>
         </form>
+    </section>
+    @endif
+
+    @if($reportReady)
+    <section id="rapportage" class="platform-section">
+        <h2>Rapportage via e-mail</h2>
+        <p>Afzonderlijke taakrapporten voor {{ $schoolName }}. Automatische verzending vereist vrijgave van geplande taken en externe berichten en een werkende SMTP-verbinding.</p>
+        <form method="post" action="{{ route('platform.schools.report',$record->id) }}">
+            @csrf<input type="hidden" name="action" value="save">
+            <div class="platform-grid">
+                <label class="platform-choice"><input type="checkbox" name="mail_enabled" value="1" @checked($report['mail_enabled'])><span><strong>Dagelijks taakrapport</strong><small>Gecombineerd overzicht van deze campus.</small></span></label>
+                <label class="platform-choice"><input type="checkbox" name="mail_each_sync" value="1" @checked($report['mail_each_sync'])><span><strong>Na iedere geplande synchronisatie</strong><small>Extra rapporten wanneer dagelijkse rapportage actief is.</small></span></label>
+                <div class="platform-field"><label for="report-time">Tijdstip dagrapport</label><input id="report-time" name="mail_time" type="time" value="{{ old('mail_time',$report['mail_time']) }}" required></div>
+                <div class="platform-field is-wide"><label for="report-recipients">Ontvangers</label><textarea id="report-recipients" name="recipients" rows="3" maxlength="2000" placeholder="E-mailadres per regel">{{ old('recipients',str_replace(',',"\n",$report['recipients']??'')) }}</textarea><small>Maximaal tien ontvangers; geen leerlinglijsten of ruwe logs in de rapportage.</small></div>
+            </div>
+            <div class="platform-actions"><button type="submit" class="library-button library-button-primary">Rapportage bewaren</button></div>
+        </form>
+        <div class="platform-info">
+            @if(\Illuminate\Support\Facades\Schema::hasTable('school_connections'))<a href="{{ route('platform.connections',[$record->id,'smtp']) }}">E-mailinstellingen (SMTP) van deze campus</a>@endif
+            <form method="post" action="{{ route('platform.schools.report',$record->id) }}">
+                @csrf<input type="hidden" name="action" value="test">
+                <p><label><input type="checkbox" name="confirm_send" value="1" required> Verstuur een testmail via de opgeslagen SMTP-instellingen naar de opgeslagen ontvangers.</label></p>
+                <button type="submit" class="library-button library-button-secondary" @disabled(!$messages || !app()->environment('production') || !filled($report['recipients']))>Testmail versturen</button>
+            </form>
+        </div>
     </section>
     @endif
 

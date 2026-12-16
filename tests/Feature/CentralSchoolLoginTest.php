@@ -604,6 +604,33 @@ final class CentralSchoolLoginTest extends TestCase
         Http::assertSent(fn($request)=>$request->url()==='https://oauth.smartschool.be/OAuth/index/token' && $request['client_id']==='client-b');
     }
 
+    public function test_platform_report_settings_are_isolated_and_require_school_release(): void
+    {
+        $this->prepareIctLogin();
+        (require database_path('migrations/2026_12_15_150000_create_nightly_report_settings.php'))->up();
+        DB::table('nightly_report_settings')->insert(['school_id'=>1,'mail_enabled'=>1,'mail_time'=>'08:30','recipients'=>'primary@example.invalid']);
+        $url=self::ORIGIN.'/platform/scholen/2/rapportage';
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf'])
+            ->post($url,['_token'=>'csrf','action'=>'save','mail_enabled'=>1,'mail_each_sync'=>1,'mail_time'=>'09:00','recipients'=>'secondary@example.invalid'])
+            ->assertRedirect();
+        $this->assertDatabaseHas('nightly_report_settings',['school_id'=>2,'mail_enabled'=>1,'mail_time'=>'09:00','recipients'=>'secondary@example.invalid']);
+        $this->assertDatabaseHas('nightly_report_settings',['school_id'=>1,'mail_time'=>'08:30','recipients'=>'primary@example.invalid']);
+        self::assertFalse(\App\Services\SchoolTaskPlan::mayExecute(2,'nightly_report'));
+        $this->app->instance('env','production');
+        DB::table('school_releases')->where('school_id',2)->update(['mode'=>'active','jobs_enabled'=>1,'messages_enabled'=>1]);
+        self::assertTrue(\App\Services\SchoolTaskPlan::mayExecute(2,'nightly_report'));
+        self::assertSame('09:00',\App\Services\SchoolTaskPlan::forSchool(2)['nightly_report']['time']);
+        self::assertFalse(\App\Services\SchoolTaskPlan::mayExecute(2,'ad_sync'));
+        DB::table('school_releases')->where('school_id',2)->update(['messages_enabled'=>0]);
+        self::assertFalse(\App\Services\SchoolTaskPlan::mayExecute(2,'nightly_report'));
+        $this->app->instance('env','testing');
+        $this->app->forgetScopedInstances();
+        DB::table('users')->where('id',22)->update(['groupId'=>1]);
+        $this->withSession(['ss_user'=>$this->identity(2),'_token'=>'csrf'])
+            ->post($url,['_token'=>'csrf','action'=>'save','mail_time'=>'10:00'])->assertForbidden();
+        Http::assertNothingSent();
+    }
+
     public function test_staff_sync_rate_limit_is_ten_per_minute_per_campus(): void
     {
         $this->prepareIctLogin();

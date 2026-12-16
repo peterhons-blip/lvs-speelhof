@@ -344,6 +344,13 @@
                                             @php($connectionActive = request()->routeIs('platform.connections') && request()->route('kind')===$connectionKind)
                                             <a href="{{ route('platform.connections',[$connectionSchool,$connectionKind]) }}" class="portal-nav-subitem {{ $connectionActive ? 'is-active' : '' }}" @if($connectionActive) aria-current="page" @endif>{{ $connectionLabel }}</a>
                                         @endforeach
+                                    @elseif(\App\Services\CentralSchoolSession::canReturnToPlatform(request()) && \Illuminate\Support\Facades\Schema::hasTable('school_connections'))
+                                        @foreach(['smartschool'=>'Smartschool-instellingen','smtp'=>'E-mailinstellingen (SMTP)'] as $connectionKind=>$connectionLabel)
+                                            <form method="post" action="{{ route('central.schools.select',1) }}">
+                                                @csrf<input type="hidden" name="platform_management" value="1">
+                                                <button type="submit" name="platform_destination" value="{{ $connectionKind }}" class="portal-nav-subitem" style="border:0;background:transparent;text-align:left;width:100%;font:inherit;cursor:pointer">{{ $connectionLabel }}</button>
+                                            </form>
+                                        @endforeach
                                     @endif
                                 </div>
                                 @endif

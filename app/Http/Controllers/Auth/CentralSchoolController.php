@@ -60,8 +60,15 @@ final class CentralSchoolController extends Controller
         abort_unless(Central::school($school),404);
         if ($request->boolean('platform_management')) {
             abort_unless($school===1 && Central::canReturnToPlatform($request),403);
+            $target=(int)$request->session()->get('ss_user.school_id');
+            $destination=$request->input('platform_destination','index');
+            abort_unless(in_array($destination,['index','smartschool','smtp','report'],true),422);
             abort_unless(Central::switchTo($request,1),403);
-            return redirect()->route('platform.schools.index');
+            return match($destination) {
+                'smartschool','smtp'=>redirect()->route('platform.connections',[$target,$destination]),
+                'report'=>redirect()->route('platform.schools.edit',$target)->withFragment('rapportage'),
+                default=>redirect()->route('platform.schools.index'),
+            };
         }
         $demoRole=$request->input('as','colleague');
         abort_unless(is_string($demoRole) && in_array($demoRole,['colleague','ict','teacher'],true),422);

@@ -33,17 +33,16 @@ final class SchoolTaskPlan
             $result[$key]['time']=$row?->run_at??$task['time'];
             $result[$key]['enabled']=$row?(bool)$row->enabled:$school===1;
             $result[$key]['released']=$jobs && ($school===1 || match($key) {
-                'ad_sync','nightly_report'=>false,
+                'ad_sync'=>false,
                 'student_sync','staff_sync','class_staff_sync'=>(bool)$release->sync_enabled,
                 default=>(bool)$release->messages_enabled,
             });
         }
         $night=NightlyReport::settings($school);
-        foreach (['ad_sync'=>['ad_enabled','ad_time'],'nightly_report'=>['mail_enabled','mail_time']] as $key=>[$enabled,$time]) {
-            if ($school!==1 && $rows->has($key)) continue;
-            $result[$key]['enabled']=$school===1 && app()->environment('production') && (bool)$night[$enabled];
-            $result[$key]['time']=$night[$time];
-        }
+        $result['ad_sync']['enabled']=$school===1 && app()->environment('production') && (bool)$night['ad_enabled'];
+        $result['ad_sync']['time']=$night['ad_time'];
+        $result['nightly_report']['enabled']=app()->environment('production') && (bool)$night['mail_enabled'];
+        $result['nightly_report']['time']=$night['mail_time'];
         return $result;
     }
 
