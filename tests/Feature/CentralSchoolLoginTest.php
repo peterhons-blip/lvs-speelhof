@@ -616,4 +616,17 @@ final class CentralSchoolLoginTest extends TestCase
         }
         Http::assertNothingSent();
     }
+
+    public function test_cross_campus_login_never_embeds_the_current_dashboard_or_switches_the_session(): void
+    {
+        $this->withSession(['ss_user'=>$this->identity(1)])
+            ->get(self::ORIGIN.'/s/testschool-b/login')->assertOk()
+            ->assertSee('portal-public')->assertSee('Testschool B')->assertSee('Aanmelden via Smartschool')
+            ->assertSee('Terug naar mijn dashboard')->assertDontSee('Testportaal A')
+            ->assertDontSee('portal-sidebar')->assertDontSee('portal-topbar')
+            ->assertSessionHas('ss_user.school_id',1)->assertSessionMissing(Central::PENDING);
+        $this->get(self::ORIGIN.'/scholen-kiezen')->assertOk()->assertSee('Kies je school')
+            ->assertDontSee('portal-sidebar')->assertDontSee('portal-topbar')->assertSessionHas('ss_user.school_id',1);
+        Http::assertNothingSent();
+    }
 }

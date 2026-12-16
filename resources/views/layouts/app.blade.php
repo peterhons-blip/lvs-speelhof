@@ -1,5 +1,9 @@
 @php
-    $schoolBrand = !session('ss_user') && isset($loginBrand) ? $loginBrand : app(\App\Services\SchoolPortalSettings::class)->branding();
+    $choosingSchool = request()->routeIs('central.schools.index');
+    $standalone = $choosingSchool || request()->routeIs('central.school.login');
+    $schoolBrand = $choosingSchool
+        ? ['name'=>'Schoolportalen','display_name'=>'Schoolportalen','campus'=>'','favicon_url'=>null,'mark_url'=>null]
+        : ($loginBrand ?? app(\App\Services\SchoolPortalSettings::class)->branding());
     $managedId = request()->routeIs('platform.connections','platform.schools.edit') ? (int)request()->route('school') : 0;
     $otherCampus = $managedId && $managedId !== \App\Services\SchoolContext::id();
     $activeCampus = ($schoolBrand['campus'] ?? '') ?: $schoolBrand['display_name'];
@@ -8,7 +12,7 @@
         $managedSettings = \Illuminate\Support\Facades\DB::table('school_portal_settings')->where('school_id',$managedId)->first();
         $managedName = \App\Services\SchoolPortalSettings::displayName($managedSettings->school_name ?? ($record->schoolnaam ?? $name ?? ''), $managedSettings->campus ?? '') ?: 'School '.$managedId;
     }
-    $ss_user = session('ss_user');
+    $ss_user = $standalone ? null : session('ss_user');
     $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccount'],true);
     $bibliotheekActive = request()->routeIs('bibliotheek.*');
     $lvsActive = request()->routeIs('lvs.*') || request()->routeIs('leerlingen.*') || request()->routeIs('meldingen.*') || request()->routeIs('beheer.incident-release.*') || request()->routeIs('secretariat-visits.*');

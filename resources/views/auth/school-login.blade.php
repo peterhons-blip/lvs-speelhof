@@ -42,7 +42,12 @@
                     @endif
                 </form>
                 <p class="portal-login-help">Meld je aan met je Smartschool-account van {{ $loginBrand['display_name'] }}.</p>
-                <a class="portal-central-link portal-other-school-link" href="{{ route('central.schools.index') }}">Andere school kiezen</a>
+                <div style="display:flex;flex-wrap:wrap;gap:8px 20px;align-items:baseline">
+                    <a class="portal-central-link portal-other-school-link" href="{{ route('central.schools.index') }}">Andere school kiezen</a>
+                    @if(session('ss_user'))
+                        <a class="portal-central-link portal-other-school-link" href="{{ route('home') }}">← Terug naar mijn dashboard</a>
+                    @endif
+                </div>
             @endif
         </section>
         @include('partials.login-art')
