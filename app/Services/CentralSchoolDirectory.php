@@ -26,7 +26,7 @@ class CentralSchoolDirectory
                     || ($id===2 && $row->schoolnaam!==LocalSchoolDemo::SCHOOL_B))) return null;
                 $host=$id===1
                     ? ($demo?'lvs-demo-a.smartschool.be':CentralSchoolSession::platformHost(SchoolConnections::smart(1)['url']??null))
-                    : CentralSchoolSession::platformHost($config?->smartschool_host);
+                    : CentralSchoolSession::platformHost($demo ? $config?->smartschool_host : (SchoolConnections::saved($id,'smartschool')['url'] ?? $config?->smartschool_host));
                 if (!$host || ($demo && $id===2 && $host!=='lvs-demo-b.smartschool.be')) return null;
                 return (object)['id'=>$id,'name'=>SchoolPortalSettings::displayName($id===1?($config?->school_name??(string)config('portal_tenancy.school_name')):$config->school_name,$id===1?($config?->campus??config('portal_tenancy.campus')):$config->campus),
                     'host'=>$host,'slug'=>SchoolPortalSlug::forSchool($id,$config?->portal_slug)];
