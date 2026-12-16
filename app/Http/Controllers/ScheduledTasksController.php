@@ -152,7 +152,65 @@ class ScheduledTasksController extends Controller
     {
         $access->requirePermission($request,'beheer.scheduled_tasks.view');
         abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null && !session()->has('portal_preview') && \App\Services\SchoolContext::id()===1 && \App\Services\SchoolContext::canRunSchool(1) && !\App\Services\LocalSchoolDemo::enabled(),403);
-        $data=$request->validate(['test'=>'required|in:ad,mail']);
+        $previews = \App\Console\Commands\CheckBackgroundOperations::PREVIEWS;
+        $data = $request->validate(['test'=>['required','string',\Illuminate\Validation\Rule::in(array_merge(['ad','mail','nightly_report'], array_keys($previews)))]]);
+        $key = $data['test'];
+        if ($key === 'nightly_report' || isset($previews[$key])) {
+            $label = \App\Services\SchoolTaskPlan::TASKS[$key]['label'];
+            $lock = \Illuminate\Support\Facades\Cache::lock('task-preview-1-'.$key, 300);
+            if (!$lock->get()) {
+                return back()->with('task_preview', ['ok'=>false,'label'=>$label,'message'=>'Er loopt al een test.']);
+            }
+            try {
+                @set_time_limit(240);
+                if ($key === 'nightly_report') {
+                    $settings = \App\Services\NightlyReport::settings(1);
+                    $addresses = array_filter(array_map('trim', explode(',', (string)$settings['recipients'])));
+                    $ok = $settings['mail_enabled'] && $addresses && count($addresses)<=10
+                        && !array_filter($addresses, fn($email)=>!filter_var($email,FILTER_VALIDATE_EMAIL))
+                        && app()->environment('production') && Schema::hasTable('scheduled_task_runs')
+                        && !in_array(config('mail.default'), [null,'','array','log'], true);
+                    $message = $ok ? 'Rapportage actief voor '.count($addresses).' ontvanger(s). Mailverbinding en bezorging niet getest.'
+                        : 'Controleer productieomgeving, rapportage, ontvangers, monitoring en mailtransport.';
+                } else {
+                    [$command, $options] = $previews[$key];
+                    $code = \Illuminate\Support\Facades\Artisan::call($command, $options + ['--schoolid'=>1]);
+                    $output = \Illuminate\Support\Facades\Artisan::output();
+                    // Never return command output: it may include names, account IDs or diagnostics.
+                    $ok = $code === 0 && !preg_match('/mist geldig|uitleentabellen ontbreken|Schoolkalender ontbreekt|WAARSCHUWING:|mislukt/iu', $output);
+                    $message = 'Controle voltooid.';
+                    if ($key === 'student_sync') {
+                        $found = preg_match('/Processed=([1-9]\d*)/', $output, $matches);
+                        $ok = $ok && $found && !preg_match('/\b(failed_classes|identifier_conflicts|scancodes_conflicts)=[1-9]\d*/', $output);
+                        if ($found) $message = $matches[1].' leerlingen verwerkt in de simulatie. QR-codes overgeslagen.';
+                    } elseif ($key === 'becoming_18') {
+                        $message = preg_match_all('/^TEST \(vooraf\):/m',$output).' vooraf, '.preg_match_all('/^TEST \(vandaag\):/m',$output).' vandaag.';
+                    } elseif ($key === 'birthdays') {
+                        $message = preg_match_all('/^TEST:/m',$output).' mogelijke verzendingen.';
+                    } elseif ($key === 'staff_sync' && preg_match('/Nieuw: (\d+).*Bijwerken: (\d+).*Uitschakelen: (\d+)/u',$output,$m)) {
+                        $message = "Voorstel: {$m[1]} nieuw, {$m[2]} bijwerken, {$m[3]} uitschakelen.";
+                    } elseif ($key === 'class_staff_sync') {
+                        preg_match_all('/(\d+) koppelingen, \d+ klassen/u',$output,$m);
+                        $message = array_sum($m[1]).' koppelingen gevonden.';
+                    } elseif (preg_match('/Openstaande berichten: (\d+)/u',$output,$m)) {
+                        $message = $m[1].' openstaande berichten.';
+                    } elseif (preg_match('/(\d+) herinneringen (gevonden|gepland)/u',$output,$m)) {
+                        $message = $m[1].' mogelijke herinneringen.';
+                    }
+                    if (preg_match('/staan uit|zijn uitgeschakeld|Geen (bibliotheek|secretariaats)herinneringen/u',$output)) {
+                        $message = 'Overgeslagen volgens de instellingen of schoolkalender.';
+                    }
+                    if (!$ok) $message = 'Controle onvolledig of mislukt. Controleer de instellingen en serverlogs.';
+                }
+            } catch (\Throwable $e) {
+                $ok = false;
+                $message = 'Technische fout tijdens de controle.';
+                \Illuminate\Support\Facades\Log::warning('Task preview failed', ['task'=>$key,'type'=>get_class($e)]);
+            } finally {
+                $lock->release();
+            }
+            return redirect()->route('beheer.scheduled-tasks.index')->with('task_preview',compact('ok','label','message'));
+        }
         $redirect=fn()=>redirect()->route('beheer.scheduled-tasks.index');
         if ($data['test']==='mail') {
             if (!app()->environment('production')) return $redirect()->withErrors(['test'=>'Testmail kan uitsluitend op de productieserver worden verstuurd.']);

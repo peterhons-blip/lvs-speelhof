@@ -165,6 +165,13 @@ final class SchoolLayoutRenderTest extends TestCase
             ->get('/beheer/geplande-taken')->assertOk()
             ->assertSee('Vannacht en vandaag')->assertSee('Geen registratie')->assertSee('Fictieve taak voltooid.')
             ->assertSeeInOrder(['01:00','18-jarigen en co-accounts','02:00','Verjaardagsberichten','03:00','Leerlingensynchronisatie'])
-            ->assertSee('Alle geregistreerde uitvoeringen')->assertSee('Instellingen voor AD en rapportmail')->assertSee('Technisch log');
+            ->assertSeeInOrder(['Testen','Instellingen voor AD en rapportmail','Alle geregistreerde uitvoeringen'])->assertSee('Technisch log')
+            ->assertSee('Test EMA-wachtrij')->assertSee('Instellingen testen')->assertDontSee('<details class="library-form-card night-settings',false);
+        \Illuminate\Support\Facades\Artisan::shouldReceive('call')->once()
+            ->with('smartschool:sync-leerlingen',['--dry-run'=>true,'--skip-scancodes'=>true,'--schoolid'=>1])->andReturn(0);
+        \Illuminate\Support\Facades\Artisan::shouldReceive('output')->once()->andReturn('Processed=12, failed_classes=0 fictieve-naam');
+        $this->post('/beheer/geplande-taken/test',['test'=>'student_sync'])->assertRedirect()
+            ->assertSessionHas('task_preview',fn($result)=>$result['ok'] && str_contains($result['message'],'12') && !str_contains($result['message'],'fictieve-naam'));
+        self::assertSame(1,DB::table('scheduled_task_runs')->count());
     }
 }

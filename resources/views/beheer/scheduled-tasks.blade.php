@@ -71,6 +71,7 @@
     .night-recurring{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;padding:12px 0 0;margin-top:12px;border-top:1px solid var(--night-border)}
     .night-recurring strong{font-size:.9rem}.night-recurring p{font-size:.8rem;color:var(--night-muted);margin:4px 0 0}
     @media(max-width:720px){.night-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.night-details>summary small{display:block;margin-left:0}.night-controls{align-items:flex-end}}
+    .night-preview{margin:0}.night-preview button{white-space:nowrap;margin:0;font-size:.8rem;padding:7px 12px}.night-preview-ok{background:#e8f5ee;color:#176344;border-radius:8px;margin:12px 0;padding:14px}.night-preview-ok strong{display:block}
     </style>
     <section class="library-form-card night-overview">
         <div class="portal-users-table-heading">
@@ -92,6 +93,17 @@
             @endif
         </form>
 
+        @if($canConfigure)
+            <p class="portal-night-footnote">Elke test gebruikt de actuele gegevens en opgeslagen instellingen, ook bij een vroegere datum. Er worden geen berichten verstuurd of accounts gewijzigd. Tests tellen niet mee als geplande uitvoering.</p>
+            @if(session('task_preview'))
+                @php($preview = session('task_preview'))
+                <div class="{{ $preview['ok'] ? 'night-preview-ok' : 'night-alert' }}" role="status"><strong>Test · {{ $preview['label'] }}</strong> {{ $preview['message'] }}</div>
+            @endif
+            @if(session('night_ad_test'))
+                <div class="night-preview-ok" role="status"><strong>AD-test</strong> {{ session('night_ad_test.students') }} leerlingen, {{ session('night_ad_test.accounts') }} accounts, {{ session('night_ad_test.issues') }} aandachtspunten. Geen wijzigingen uitgevoerd.</div>
+            @endif
+            @if($errors->has('test'))<div class="night-alert" role="alert">{{ $errors->first('test') }}</div>@endif
+        @endif
         <div class="night-metrics">
             <div class="night-metric ok"><strong>{{ $counts['completed'] }}</strong><span>Gelukt</span></div>
             <div class="night-metric alert"><strong>{{ $counts['attention'] }}</strong><span>Fout of aandacht nodig</span></div>
@@ -115,7 +127,7 @@
 
         <div class="library-table-wrap">
             <table class="library-table night-day-table">
-                <thead><tr><th>Gepland</th><th>Taak</th><th>Status</th><th>Uitvoering</th><th>Resultaat</th></tr></thead>
+                <thead><tr><th>Gepland</th><th>Taak</th><th>Status</th><th>Uitvoering</th><th>Resultaat</th>@if($canConfigure)<th>Test</th>@endif</tr></thead>
                 <tbody>
                 @foreach($scheduledTasks as $taskKey => $task)
                     @php($run = $task['run'])
@@ -142,6 +154,11 @@
                                 <div><a class="library-button library-button-secondary" href="{{ route('beheer.scheduled-tasks.log', $taskKey) }}" target="_blank" rel="noopener noreferrer">Technisch log</a></div>
                             @endif
                         </td>
+                        @if($canConfigure)<td><form method="post" class="night-preview" action="{{ route('beheer.scheduled-tasks.test') }}" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Test loopt…'">
+                            @csrf
+                            <input type="hidden" name="test" value="{{ $taskKey === 'ad_sync' ? 'ad' : $taskKey }}">
+                            <button type="submit" class="library-button library-button-secondary" aria-label="Test {{ $task['title'] }}">{{ $taskKey === 'nightly_report' ? 'Instellingen testen' : 'Testen' }}</button>
+                        </form></td>@endif
                     </tr>
                 @endforeach
                 </tbody>
@@ -150,53 +167,18 @@
         <div class="night-recurring">
             <div><strong>EMA Smartschool-wachtrij</strong><p>Elke minuut; geen afzonderlijke dagregistratie in dit overzicht.</p></div>
             <span class="portal-sync-status portal-sync-status-{{ $emaActive?'upcoming':'disabled' }}">{{ $emaActive?'Ingepland':'Niet ingepland' }}</span>
+            @if($canConfigure)<form method="post" class="night-preview" action="{{ route('beheer.scheduled-tasks.test') }}" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Test loopt…'">
+                            @csrf
+                            <input type="hidden" name="test" value="ema_outbox">
+                            <button type="submit" class="library-button library-button-secondary" aria-label="Test EMA-wachtrij">Testen</button>
+                        </form>@endif
         </div>
         <p class="portal-night-footnote">Belgische tijd. Per taak zie je de laatste geregistreerde uitvoering van de gekozen dag (ook een eventuele handmatige uitvoering). Na vijf minuten zonder registratie verschijnt ‘Geen registratie’. Een start zonder eindstatus ouder dan één uur vraagt controle. ‘Gelukt’ betekent dat de opdracht zonder gemelde fout eindigde; dit garandeert geen ontvangst van e-mail of Smartschool-berichten. Technische logs zijn niet beperkt tot de gekozen dag.</p>
     </section>
 
-    @if($taskMonitoringEnabled)
-    <details class="library-form-card night-details">
-        <summary>Alle geregistreerde uitvoeringen <small>{{ $taskHistory->count() }} op deze dag · chronologisch</small></summary>
-        @if($taskHistory->isEmpty())
-            <p class="portal-users-card-intro">Geen uitvoeringen geregistreerd op deze datum.</p>
-        @else
-        <div class="library-table-wrap">
-            <table class="library-table portal-night-history">
-                <thead><tr><th>Start</th><th>Taak</th><th>Einde</th><th>Status</th><th>Resultaat</th></tr></thead>
-                <tbody>
-                @foreach($taskHistory as $run)
-                    <tr>
-                        <td class="portal-night-nowrap">{{ $run->started_local->format('H:i:s') }}</td>
-                        <td><strong>{{ $scheduledTasks[$run->task_key]['title'] ?? $run->task_key }}</strong></td>
-                        <td class="portal-night-nowrap">{{ $run->finished_local?->format('d/m H:i:s') ?? '—' }}</td>
-                        <td><span class="portal-sync-status portal-sync-status-{{ $run->display_status }}">{{ $statusLabels[$run->display_status] }}</span></td>
-                        <td class="portal-sync-result">{{ $run->summary ?: 'Geen samenvatting geregistreerd.' }}</td>
-                    </tr>
-                @endforeach
-                </tbody>
-            </table>
-        </div>
-        @endif
-    </details>
-    @endif
-
-    <details class="library-form-card night-details">
-        <summary>Wat doet elke taak?</summary>
-        <div class="library-table-wrap">
-            <table class="library-table">
-                <thead><tr><th>Tijdstip</th><th>Taak</th><th>Omschrijving</th></tr></thead>
-                <tbody>
-                @foreach($scheduledTasks as $task)
-                    <tr><td class="portal-night-nowrap">{{ $task['time'] ?: '—' }}</td><td><strong>{{ $task['title'] }}</strong></td><td>{{ $task['description'] }}</td></tr>
-                @endforeach
-                </tbody>
-            </table>
-        </div>
-    </details>
-
     @if($canConfigure && \Illuminate\Support\Facades\Schema::hasTable('nightly_report_settings'))
-    <details class="library-form-card night-settings night-details" @if(session('success') || $errors->any() || session('night_ad_test')) open @endif>
-        <summary><span>Instellingen voor AD en rapportmail</span><small>Configureren en verbindingen testen</small></summary>
+    <section class="library-form-card night-settings">
+        <h2>Instellingen voor AD en rapportmail</h2>
         <p class="night-intro">Beheer de nachtelijke AD-synchronisatie en de rapportage op één plaats. Uitvoering uitsluitend in productie.</p>
         @if(session('success'))<div class="night-note" role="status">{{ session('success') }}</div>@endif
         @if($errors->any())<div class="night-note" role="alert">{{ $errors->first() }}</div>@endif
@@ -257,7 +239,47 @@
                 <form method="post" action="{{ route('beheer.scheduled-tasks.test') }}">@csrf<input type="hidden" name="test" value="mail"><button type="submit" class="library-button library-button-secondary" @disabled(!app()->environment('production'))>Testmail versturen</button></form>
             </section>
         </div>
+    </section>
+    @endif
+    @if($taskMonitoringEnabled)
+    <details class="library-form-card night-details">
+        <summary>Alle geregistreerde uitvoeringen <small>{{ $taskHistory->count() }} op deze dag · chronologisch</small></summary>
+        @if($taskHistory->isEmpty())
+            <p class="portal-users-card-intro">Geen uitvoeringen geregistreerd op deze datum.</p>
+        @else
+        <div class="library-table-wrap">
+            <table class="library-table portal-night-history">
+                <thead><tr><th>Start</th><th>Taak</th><th>Einde</th><th>Status</th><th>Resultaat</th></tr></thead>
+                <tbody>
+                @foreach($taskHistory as $run)
+                    <tr>
+                        <td class="portal-night-nowrap">{{ $run->started_local->format('H:i:s') }}</td>
+                        <td><strong>{{ $scheduledTasks[$run->task_key]['title'] ?? $run->task_key }}</strong></td>
+                        <td class="portal-night-nowrap">{{ $run->finished_local?->format('d/m H:i:s') ?? '—' }}</td>
+                        <td><span class="portal-sync-status portal-sync-status-{{ $run->display_status }}">{{ $statusLabels[$run->display_status] }}</span></td>
+                        <td class="portal-sync-result">{{ $run->summary ?: 'Geen samenvatting geregistreerd.' }}</td>
+                    </tr>
+                @endforeach
+                </tbody>
+            </table>
+        </div>
+        @endif
     </details>
     @endif
+
+    <details class="library-form-card night-details">
+        <summary>Wat doet elke taak?</summary>
+        <div class="library-table-wrap">
+            <table class="library-table">
+                <thead><tr><th>Tijdstip</th><th>Taak</th><th>Omschrijving</th></tr></thead>
+                <tbody>
+                @foreach($scheduledTasks as $task)
+                    <tr><td class="portal-night-nowrap">{{ $task['time'] ?: '—' }}</td><td><strong>{{ $task['title'] }}</strong></td><td>{{ $task['description'] }}</td></tr>
+                @endforeach
+                </tbody>
+            </table>
+        </div>
+    </details>
+
 </main>
 @endsection

@@ -12,7 +12,7 @@ final class CheckBackgroundOperations extends Command
     protected $signature='portal:check-background {--preview : Voer ook de acht veilige previews uit; lees Smartschool, verstuur niets}';
     protected $description='Controleer planning, configuratie, historische statussen en optionele veilige previews voor Speelhof';
 
-    private const PREVIEWS=[
+    public const PREVIEWS=[
         'becoming_18'=>['leerlingen:check-18',['--test'=>true]],
         'birthdays'=>['verjaardagen:check',['--test'=>true]],
         'student_sync'=>['smartschool:sync-leerlingen',['--dry-run'=>true,'--skip-scancodes'=>true]],
