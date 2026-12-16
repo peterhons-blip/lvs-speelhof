@@ -75,7 +75,7 @@ class SmartschoolStaffSyncController extends Controller
     {
         $access->requirePermission($request,'beheer.staff_sync.manage');
         $school=\App\Services\SchoolContext::id();
-        abort_unless(\App\Services\SchoolContext::canRunSchool($school) && \App\Services\StaffSyncSources::ready(),403);
+        abort_unless(\App\Services\SchoolRelease::permits($school,'sync') && \App\Services\StaffSyncSources::ready(),403);
         $data=$request->validate(['action'=>'required|in:stage,activate,preview','groups'=>'required_if:action,stage|array|max:20','groups.*.name'=>'required|string|max:200','groups.*.role'=>'required|in:leerkracht,administratie','confirm_activation'=>'exclude_unless:action,activate|required|accepted']);
         $lock=\Illuminate\Support\Facades\Cache::lock('smartschool:sync-personeel:'.$school,1200);
         if (!$lock->get()) return back()->withErrors(['sync'=>'Er loopt al een personeelssynchronisatie.']);

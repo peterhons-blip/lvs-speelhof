@@ -573,4 +573,47 @@ final class CentralSchoolLoginTest extends TestCase
         self::assertSame([1],SchoolContext::releasedSchools());
         self::assertTrue(\App\Services\SchoolTaskPlan::mayExecute(1,'staff_sync'));
     }
+
+    private function prepareIctLogin(): void
+    {
+        (require database_path('migrations/2026_12_16_190000_create_school_connections.php'))->up();
+        (require database_path('migrations/2026_12_16_220000_create_school_releases.php'))->up();
+        $this->app->instance(CentralSchoolDirectory::class,new CentralSchoolDirectory());
+        \App\Services\SchoolConnections::store(2,'smartschool',[
+            'url'=>'https://test-b.smartschool.be','client_id'=>'client-b','client_secret'=>'test-only','redirect_uri'=>self::CALLBACK,
+            'wsdl'=>'https://test-b.smartschool.be/Webservices/V3?wsdl','accesscode'=>'test-only'],11);
+        DB::table('school_releases')->insert(['school_id'=>2,'mode'=>'ict','smartschool_host'=>'test-b.smartschool.be','updated_by'=>11]);
+        $this->provider('test-b.smartschool.be');
+    }
+
+    public function test_ict_callback_rejects_teacher_even_when_same_username_is_admin_at_primary(): void
+    {
+        $this->prepareIctLogin();
+        $this->withSession($this->pending(2))->get(self::CALLBACK.'?code=demo-code&state='.self::STATE)
+            ->assertRedirect(self::ORIGIN.'/scholen-kiezen')->assertSessionMissing('ss_user');
+        Http::assertSentCount(2);
+    }
+
+    public function test_ict_callback_accepts_local_admin_and_uses_local_client(): void
+    {
+        $this->prepareIctLogin();
+        DB::table('users')->where('id',22)->update(['groupId'=>1]);
+        $this->withSession($this->pending(2))->get(self::CALLBACK.'?code=demo-code&state='.self::STATE)
+            ->assertRedirect(self::ORIGIN)->assertSessionHas('ss_user.local_staff_id',22)->assertSessionHas('ss_user.school_id',2);
+        Http::assertSent(fn($request)=>$request['client_id']==='client-b');
+    }
+
+    public function test_queued_sync_rechecks_opt_in_before_reading_any_run(): void
+    {
+        $this->prepareIctLogin();
+        foreach ([new \App\Jobs\RunSmartschoolStudentSync(1,2),new \App\Jobs\RunSmartschoolStaffSync(1,2)] as $job) {
+            try {
+                $job->handle();
+                self::fail('Een synchronisatie zonder toestemming is gestart.');
+            } catch (\RuntimeException $e) {
+                self::assertSame('School niet vrijgegeven voor synchronisatie.',$e->getMessage());
+            }
+        }
+        Http::assertNothingSent();
+    }
 }

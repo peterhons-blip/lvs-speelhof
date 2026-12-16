@@ -26,7 +26,7 @@ class RunSmartschoolStudentSync implements ShouldQueue
 
     public function handle(): void
     {
-        if (!\App\Services\SchoolContext::canRunSchool($this->schoolId)) throw new \RuntimeException('School niet vrijgegeven voor synchronisatie.');
+        if (!\App\Services\SchoolRelease::permits($this->schoolId,'sync')) throw new \RuntimeException('School niet vrijgegeven voor synchronisatie.');
         app(\App\Services\SchoolContext::class)->bind($this->schoolId);
         $run = DB::table('smartschool_sync_runs')->where('school_id',$this->schoolId)->where('id', $this->runId)->first();
         if (! $run || $run->status !== 'waiting') return;
