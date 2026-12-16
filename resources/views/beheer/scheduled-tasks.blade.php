@@ -93,6 +93,11 @@
         @endif
         @if(session('run_notice'))<div class="night-preview-ok" role="status">{{ session('run_notice') }}</div>@endif
         @if($errors->any())<div class="night-alert" role="alert">{{ $errors->first() }}</div>@endif
+        @if(isset($retrySteps['student_sync']))
+            <div class="night-alert"><strong>AD wacht op controle van de lege klassen.</strong> Kies bij Leerlingensynchronisatie ‘Opnieuw synchroniseren’. Na een volledige, geslaagde import kun je AD hier opnieuw starten.</div>
+        @elseif(isset($retrySteps['ad_sync']))
+            <div class="night-preview-ok">Leerlingensynchronisatie gecontroleerd. Kies bij Active Directory ‘AD opnieuw starten’.</div>
+        @endif
         @if($canRun)<p class="portal-night-footnote">Nu uitvoeren is beschikbaar voor gemiste taken van vandaag vanaf vijf minuten na de geplande start. Controleer eerst of de actie nog niet via een andere weg is uitgevoerd.</p>@endif
         <form class="night-controls" method="get" action="{{ route('beheer.scheduled-tasks.index') }}">
             <div class="library-field">
@@ -171,10 +176,14 @@
                             <input type="hidden" name="test" value="{{ $taskKey === 'ad_sync' ? 'ad' : $taskKey }}">
                             <button type="submit" class="library-button library-button-secondary" aria-label="Test {{ $task['title'] }}">{{ $taskKey === 'nightly_report' ? 'Instellingen testen' : 'Testen' }}</button>
                         </form>
-                        @if($canRun && $task['status']==='missing')
-                            <details class="run-now"><summary>Nu uitvoeren</summary>
+                        @if($canRun && ($task['status']==='missing' || isset($retrySteps[$taskKey])))
+                            <details class="run-now"><summary>{{ isset($retrySteps[$taskKey]) ? ($taskKey==='student_sync' ? 'Opnieuw synchroniseren' : 'AD opnieuw starten') : 'Nu uitvoeren' }}</summary>
                             <form method="post" action="{{ route('beheer.scheduled-tasks.run') }}" onsubmit="this.querySelector('button').disabled=true">
                                 @csrf
+                                @if(isset($retrySteps[$taskKey]))
+                                    <input type="hidden" name="retry_id" value="{{ $retrySteps[$taskKey] }}">
+                                    <label><input type="checkbox" name="confirm_retry" value="1" required> Ik heb de historiek gecontroleerd en bevestig dat er geen AD-wijzigingen zijn uitgevoerd.</label>
+                                @endif
                                 <input type="hidden" name="task" value="{{ $taskKey }}">
                                 <input type="hidden" name="day" value="{{ $todayDate }}">
                                 <label><input type="checkbox" name="confirm" value="1" required> Ik bevestig de uitvoering van {{ $task['title'] }}. Dit kan berichten versturen of accounts en gegevens wijzigen.</label>

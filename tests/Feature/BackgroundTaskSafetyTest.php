@@ -135,4 +135,26 @@ final class BackgroundTaskSafetyTest extends TestCase
         self::assertStringContainsString('640 verwerkt &lt;test&gt;',$html);
         self::assertStringContainsString('2 gelukt',$html);
     }
+
+    public function test_ad_recovery_requires_fresh_verified_import_and_blocks_duplicate_writes(): void
+    {
+        Schema::create('ad_batch_history',function(Blueprint $t){$t->id();$t->unsignedBigInteger('school_id');$t->timestamp('created_at');});
+        $this->travelTo(now('Europe/Brussels')->setTime(12,0));
+        $add=fn($key,$status,$summary)=>DB::table('scheduled_task_runs')->insertGetId([
+            'task_key'=>$key,'school_id'=>1,'started_at'=>now(),'finished_at'=>now(),'status'=>$status,'summary'=>$summary,
+        ]);
+        $import='Verwerkt: 640; nieuw: 0; conflicten: 0; mislukte klassen: 0; lege klassen: 10.';
+        $id=$add('student_sync','completed',$import);
+        $ad=$add('ad_sync','failed','AD: 0 accounts aangemaakt, 0 klascorrecties, 0 wachtwoordopties, 0 structuuronderdelen, 1 fouten of veiligheidsstops, 0 overgeslagen. Controleer historiek bij problemen. Campusovergangen: 0 uitgevoerd.');
+        $class=\App\Services\AdRetry::class;
+        self::assertSame(['student_sync'=>$id],$class::next());
+        $add('student_sync','completed',$import.' Lege klassen gecontroleerd.');
+        self::assertSame(['ad_sync'=>$ad],$class::next());
+        $key='ad-nightly-write:1:'.now('Europe/Brussels')->toDateString();
+        \Illuminate\Support\Facades\Cache::put($key,true,60);
+        self::assertSame([],$class::next());
+        \Illuminate\Support\Facades\Cache::forget($key);
+        DB::table('ad_batch_history')->insert(['school_id'=>1,'created_at'=>now()]);
+        self::assertSame([],$class::next());
+    }
 }

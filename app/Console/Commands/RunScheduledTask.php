@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\Schema;
 
 class RunScheduledTask extends Command
 {
-    protected $signature = 'monitor:scheduled {task : Configured scheduled task key} {--schoolid=1 : School ID}';
+    protected $signature = 'monitor:scheduled {task : Configured scheduled task key} {--schoolid=1 : School ID} {--retry-id= : Previous run for confirmed AD recovery}';
     protected $description = 'Execute a registered nightly task and persist its real status';
 
     private const TASKS = [
@@ -47,7 +47,15 @@ class RunScheduledTask extends Command
         $lock = \Illuminate\Support\Facades\Cache::lock("daily-task:$schoolId:$key", 3600);
         if (!$lock->get()) return self::FAILURE;
         try {
-            if (Schema::hasTable('scheduled_task_runs')) {
+            $retry = $this->option('retry-id');
+            if ($retry !== null) {
+                if ($schoolId !== 1 || !app()->environment('production') || !Schema::hasTable('scheduled_task_runs')
+                    || !ctype_digit((string)$retry) || (int)$retry < 1
+                    || (\App\Services\AdRetry::next()[$key] ?? null) !== (int)$retry) {
+                    $this->warn('Herstart niet langer beschikbaar.');
+                    return self::FAILURE;
+                }
+            } elseif (Schema::hasTable('scheduled_task_runs')) {
                 $day = now('Europe/Brussels')->startOfDay();
                 if (\App\Services\SchoolAudit::table('scheduled_task_runs')->where('task_key',$key)
                     ->where('started_at','>=',$day->copy()->setTimezone(config('app.timezone')))

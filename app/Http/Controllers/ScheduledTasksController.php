@@ -131,12 +131,13 @@ class ScheduledTasksController extends Controller
         $health = $school === 1 ? \App\Services\SchedulerHealth::status() : null;
         $canRun = $canConfigure && app()->environment('production') && $selectedDate === $todayDate
             && $taskMonitoringEnabled && \App\Services\SchoolContext::mayViewPlatformOperations($access->staffId($request) ?? 0);
+        $retrySteps = $canRun && $scheduledTasks['ad_sync']['active'] ? \App\Services\AdRetry::next() : [];
         $emaReady = $canRun && $emaActive && \App\Services\EmaWorkflow::ready()
             && app(\App\Services\EmaWorkflow::class)->settings()['enabled'];
 
         return view('beheer.scheduled-tasks', compact(
             'scheduledTasks', 'taskMonitoringEnabled', 'taskHistory', 'nightly', 'canConfigure',
-            'canViewLogs', 'statusLabels', 'counts', 'missingCount', 'emaActive', 'health', 'canRun', 'emaReady', 'selectedDate', 'todayDate'
+            'canViewLogs', 'statusLabels', 'counts', 'missingCount', 'emaActive', 'health', 'retrySteps', 'canRun', 'emaReady', 'selectedDate', 'todayDate'
         ));
     }
 
@@ -166,6 +167,12 @@ class ScheduledTasksController extends Controller
         $key = $request->input('task');
         $plan = collect(\App\Services\SchoolTaskPlan::schedules())->first(fn($t)=>$t['school_id']===1 && $t['task_key']===$key);
         abort_unless($plan,403);
+        $retry = $request->input('retry_id');
+        if ($retry !== null) {
+            $request->validate(['retry_id'=>'integer|min:1','confirm_retry'=>'accepted']);
+            abort_unless(\App\Services\SchoolTaskPlan::mayExecute(1,'ad_sync')
+                && (\App\Services\AdRetry::next()[$key] ?? null)===(int)$retry,409);
+        }
         $ema = $key==='ema_outbox';
         $redirect = redirect()->route('beheer.scheduled-tasks.index');
         if ($ema) {
@@ -184,7 +191,7 @@ class ScheduledTasksController extends Controller
             @set_time_limit(600);
             \Illuminate\Support\Facades\Log::notice('Manual task requested',['school_id'=>1,'actor'=>$actor,'task'=>$key]);
             $code = \Illuminate\Support\Facades\Artisan::call($ema ? 'ema:send-notifications' : 'monitor:scheduled',
-                $ema ? ['--schoolid'=>1] : ['task'=>$key,'--schoolid'=>1]);
+                $ema ? ['--schoolid'=>1] : (['task'=>$key,'--schoolid'=>1] + ($retry !== null ? ['--retry-id'=>(string)$retry] : [])));
             if ($code===0) return $redirect->with('run_notice', $ema
                 ? 'EMA-wachtrij gecontroleerd. Controleer de verzendhistoriek.'
                 : 'Opdracht afgerond. Controleer de status en het resultaat in de tabel.');
