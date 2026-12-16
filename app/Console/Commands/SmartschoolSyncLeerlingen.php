@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use Illuminate\Console\Command;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Log;
 use App\Services\SmartschoolSoap;
 use App\Models\Leerling;
@@ -173,6 +174,15 @@ class SmartschoolSyncLeerlingen extends Command
             }
             try {
                 $klas = $this->findOrCreateKlas($schoolId, $classCode, $className, $dryRun, $createdClasses, $ssClassId);
+            } catch (QueryException $e) {
+                $failedClasses++;
+                $state=(string)$e->getCode();
+                $driverCode=$e->errorInfo[1]??null;
+                $this->warn("Databankfout bij opslaan klas {$classCode} (SQLSTATE {$state}, foutcode {$driverCode}); klas overgeslagen.");
+                Log::warning('Smartschool klas kon niet worden opgeslagen',[
+                    'school_id'=>$schoolId,'class_code'=>$classCode,'sqlstate'=>$state,'driver_code'=>$driverCode,
+                ]);
+                continue;
             } catch (\RuntimeException $e) {
                 $failedClasses++;
                 $this->warn("Conflicterende Smartschool klas-ID voor {$classCode}; klas overgeslagen.");

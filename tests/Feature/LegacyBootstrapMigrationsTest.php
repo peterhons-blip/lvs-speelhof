@@ -67,6 +67,25 @@ final class LegacyBootstrapMigrationsTest extends TestCase
         self::assertFalse(Schema::hasTable('password_reset_tokens'));
     }
 
+    public function test_class_name_length_migration_preserves_existing_campus_classes(): void
+    {
+        Schema::create('klassen',function(Blueprint $t){
+            $t->id();
+            $t->unsignedInteger('schoolid');
+            $t->string('klasnaam',8);
+            $t->string('smartschool_code',64);
+            $t->unique(['schoolid','smartschool_code']);
+        });
+        DB::table('klassen')->insert(['id'=>1,'schoolid'=>1,'klasnaam'=>'5 WEWI','smartschool_code'=>'test']);
+        $migration=require database_path('migrations/2026_12_16_235000_expand_class_name_length.php');
+        $migration->up();
+        DB::table('klassen')->insert(['id'=>2,'schoolid'=>2,'klasnaam'=>'2A MAWE 1','smartschool_code'=>'test']);
+        $migration->down();
+        self::assertSame('5 WEWI',DB::table('klassen')->where('id',1)->value('klasnaam'));
+        self::assertSame('2A MAWE 1',DB::table('klassen')->where('id',2)->value('klasnaam'));
+        self::assertSame(2,DB::table('klassen')->count());
+    }
+
     public function test_rollback_cannot_drop_adopted_tables(): void
     {
         $migration=$this->migration('000000_create_users_table');
