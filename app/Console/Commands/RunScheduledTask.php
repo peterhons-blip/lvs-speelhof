@@ -137,19 +137,33 @@ class RunScheduledTask extends Command
 
     private function summary(string $key, string $output): string
     {
+        $stop = '';
+        if ($key==='ad_sync' && preg_match('/AD_STOP=([a-z]+)/',$output,$reason)) {
+            $stop = match ($reason[1]) {
+                'config'=>'Controleer het AD-serviceaccount en de vereiste tabellen en velden.',
+                'sync'=>'Vandaag ontbreekt een afgeronde leerlingensync met status Gelukt.',
+                'incomplete'=>'Leerlingensync onvolledig of lege klassen nog niet gecontroleerd.',
+                'reserved'=>'Er was vandaag al een schrijfpoging.',
+                'limit'=>'Klasstructuur geblokkeerd of actielimiet overschreden.',
+                'structure'=>'Wijziging van de AD-klasstructuur mislukt.',
+                'changed'=>'De instellingen zijn tijdens de uitvoering gewijzigd.',
+                default=>'Technische fout tijdens de AD-controle.',
+            };
+            $stop .= ' ';
+        }
         $departureSummary='';
         $transferSummary='';
         if ($key==='ad_sync' && preg_match('/AD_TRANSFERS overgezet=(\d+)/',$output,$t)) $transferSummary=" Campusovergangen: {$t[1]} uitgevoerd.";
         if ($key==='ad_sync' && preg_match('/AD_DEPARTURES wachtend=(\d+) geblokkeerd=(\d+)/',$output,$d)) $departureSummary=" Uitgeschreven: {$d[1]} in opvolging, {$d[2]} geblokkeerd en gearchiveerd.";
         if ($key==='ad_sync' && preg_match('/AD_RETURNS geregistreerd=(\d+) heractiveerd=(\d+)/',$output,$r)) $departureSummary=($departureSummary??'')." Nieuwe uitstroomregistraties: {$r[1]}. Heractiveerd: {$r[2]}.";
-        if ($key==='ad_sync' && preg_match('/AD_APPLY aangemaakt=(\d+) klas=(\d+) opties=(\d+) structuur=(\d+) mislukt=(\d+) overgeslagen=(\d+)/',$output,$m)) return "AD: {$m[1]} accounts aangemaakt, {$m[2]} klascorrecties, {$m[3]} wachtwoordopties, {$m[4]} structuuronderdelen, {$m[5]} fouten of veiligheidsstops, {$m[6]} overgeslagen. Controleer historiek bij problemen.".$departureSummary.$transferSummary;
+        if ($key==='ad_sync' && preg_match('/AD_APPLY aangemaakt=(\d+) klas=(\d+) opties=(\d+) structuur=(\d+) mislukt=(\d+) overgeslagen=(\d+)/',$output,$m)) return $stop."AD: {$m[1]} accounts aangemaakt, {$m[2]} klascorrecties, {$m[3]} wachtwoordopties, {$m[4]} structuuronderdelen, {$m[5]} fouten of veiligheidsstops, {$m[6]} overgeslagen. Controleer historiek bij problemen.".$departureSummary.$transferSummary;
         if ($key==='ad_sync' && preg_match('/AD_PREVIEW leerlingen=(\d+) aandacht=(\d+) accounts=(\d+) wijzigingen=0/',$output,$m)) return "Testsynchronisatie: {$m[1]} leerlingen, {$m[2]} aandachtspunten, {$m[3]} AD-accounts in bereik. Geen AD-wijzigingen.".$departureSummary;
         if ($key==='ad_sync') return 'AD-testsynchronisatie niet bevestigd.';
         if ($key==='nightly_report') return str_contains($output,'Dagrapport verzonden.')?'Dagrapport verzonden.':'Dagrapport niet bevestigd.';
         // Never expose unfiltered Smartschool log lines containing pupil names or usernames.
         if ($key === 'student_sync') {
             if (preg_match('/Klaar\.\s*Processed=(\d+),\s*created=(\d+),\s*updated=(\d+),\s*classes_created=(\d+),\s*deactivated=(\d+),(?:\s*reactivated=\d+,\s*pending_missing=\d+,)?\s*scancodes_updated=(\d+),\s*scancodes_missing=(\d+),\s*scancodes_conflicts=(\d+),(?:\s*stamnummers_received=\d+,\s*informatnummers_received=\d+,\s*identifier_conflicts=\d+,)?\s*failed_classes=(\d+),\s*empty_classes=(\d+)/', $output, $m)) {
-                return "Verwerkt: {$m[1]}; nieuw: {$m[2]}; bijgewerkt: {$m[3]}; nieuwe klassen: {$m[4]}; gedeactiveerd: {$m[5]}; QR-codes bijgewerkt: {$m[6]}; ontbrekende QR-codes: {$m[7]}; conflicten: {$m[8]}; mislukte klassen: {$m[9]}; lege klassen: {$m[10]}.";
+                return "Verwerkt: {$m[1]}; nieuw: {$m[2]}; bijgewerkt: {$m[3]}; nieuwe klassen: {$m[4]}; gedeactiveerd: {$m[5]}; QR-codes bijgewerkt: {$m[6]}; ontbrekende QR-codes: {$m[7]}; conflicten: {$m[8]}; mislukte klassen: {$m[9]}; lege klassen: {$m[10]}.".($m[10]>0 && preg_match('/^EMPTY_VERIFIED='.$m[10].'\\s*$/m',$output) ? ' Lege klassen gecontroleerd.' : (str_contains($output,'EMPTY_UNVERIFIED') ? ' Lege klas met actieve leerlingen of ontbrekende koppeling. Deactivering geblokkeerd.' : ''));
             }
             return 'Leerlingensync uitgevoerd; resultaat controleren in serverlog.';
         }

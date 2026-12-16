@@ -301,6 +301,17 @@ class ScheduledTasksController extends Controller
         // Old raw files may include mixed-school records. New tenants only see scoped run summaries.
         abort_unless(\App\Services\SchoolContext::mayViewPlatformOperations($access->staffId($request)??0),403);
         $path = storage_path('logs/'.self::LOG_FILES[$task]);
+        if (Schema::hasTable('scheduled_task_runs')) {
+            $latest = \App\Services\SchoolAudit::table('scheduled_task_runs')->where('task_key',$task)->orderByDesc('id')->first();
+            if ($latest && (!is_readable($path) || !is_file($path) || !filesize($path)
+                || filemtime($path) < \Illuminate\Support\Carbon::parse($latest->started_at)->timestamp)) {
+                return response("Laatste taakregistratie (geen apart technisch log voor deze uitvoering)\n".
+                    \Illuminate\Support\Carbon::parse($latest->started_at)->timezone('Europe/Brussels')->format('d/m/Y H:i:s').
+                    " · ".$latest->status."\n".($latest->summary ?: 'Geen samenvatting beschikbaar.'),200)
+                    ->header('Content-Type','text/plain; charset=UTF-8')->header('Cache-Control','no-store')
+                    ->header('X-Content-Type-Options','nosniff');
+            }
+        }
         if (! is_file($path) || ! is_readable($path)) {
             return response('Nog geen leesbaar logbestand beschikbaar voor deze taak.', 200)
                 ->header('Content-Type', 'text/plain; charset=UTF-8')

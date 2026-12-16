@@ -8,6 +8,11 @@ use App\Services\{SchoolContext,SchoolTaskPlan,AdStudentPreview,AdManualStudent,
 final class AdNightlyPreview extends Command {
     protected $signature='ad:nightly-preview {--schoolid=1}';
     protected $description='Nightly AD comparison and explicitly enabled bounded reconciliation';
+    public static function completeImport(string $summary): bool
+    {
+        return preg_match('/^Verwerkt: [1-9]\d*;[^\r\n]*conflicten: 0; mislukte klassen: 0; lege klassen: (?:0\.|[1-9]\d*\. Lege klassen gecontroleerd\.)$/Du', $summary) === 1;
+    }
+
     public function handle(): int {
         $school=(int)$this->option('schoolid');
         if ($school!==1 || !app()->environment('production') || !SchoolTaskPlan::mayExecute($school,'ad_sync') || !Schema::hasTable('ad_student_links') || !Schema::hasTable('ad_identity_exclusions')) return self::FAILURE;
@@ -27,7 +32,7 @@ final class AdNightlyPreview extends Command {
             if (Schema::hasTable('ad_departure_tracking') && Schema::hasTable('scheduled_task_runs')) {
                 $day=now('Europe/Brussels')->startOfDay()->setTimezone(config('app.timezone'));
                 $sync=SchoolAudit::table('scheduled_task_runs')->where('task_key','student_sync')->where('started_at','>=',$day)->orderByDesc('id')->first();
-                if ($sync && $sync->status==='completed' && $sync->finished_at && preg_match('/Verwerkt: ([1-9]\d*);[^\r\n]*conflicten: 0; mislukte klassen: 0; lege klassen: 0\./u',(string)$sync->summary)) {
+                if ($sync && $sync->status==='completed' && $sync->finished_at && self::completeImport((string)$sync->summary)) {
                     $directory=AdStudentPreview::readDirectory($cfg,false);
                     $departures=DB::transaction(function() use ($cfg,$directory,$settings,&$registered) {
                         if ($settings['ad_enabled'] && $settings['ad_apply'] && $settings['ad_departure_disable']) $registered=AdDeparture::registerInactive($cfg,$directory,0);
@@ -42,12 +47,12 @@ final class AdNightlyPreview extends Command {
                 if ($issues) $this->warn('WAARSCHUWING: AD-aandachtspunten aanwezig.');
                 return self::SUCCESS;
             }
-            if (($cfg['auth_mode']??'')!=='service' || !Schema::hasTable('scheduled_task_runs') || !Schema::hasTable('ad_batch_history') || !Schema::hasTable('nightly_report_settings') || !Schema::hasColumn('nightly_report_settings','ad_apply')) throw new \RuntimeException('write gate');
+            if (($cfg['auth_mode']??'')!=='service' || !Schema::hasTable('scheduled_task_runs') || !Schema::hasTable('ad_batch_history') || !Schema::hasTable('nightly_report_settings') || !\App\Support\LegacyDatabaseSchema::hasColumn('nightly_report_settings','ad_apply')) throw new \RuntimeException('write gate');
             // Refuse to write without a successful current-day Smartschool student import.
             $day=now('Europe/Brussels')->startOfDay()->setTimezone(config('app.timezone'));
             $last=SchoolAudit::table('scheduled_task_runs')->where('task_key','student_sync')->where('started_at','>=',$day)->orderByDesc('id')->first();
             if (!$last || $last->status!=='completed' || !$last->finished_at) throw new \RuntimeException('student sync prerequisite');
-            if (!preg_match('/Verwerkt: ([1-9]\d*);[^\r\n]*conflicten: 0; mislukte klassen: 0; lege klassen: 0\./u',(string)$last->summary)) throw new \RuntimeException('student sync incomplete');
+            if (!self::completeImport((string)$last->summary)) throw new \RuntimeException('student sync incomplete');
             $limit=max(1,min(100,(int)$settings['ad_limit']));
             // Persist a daily write reservation so repeated manual scheduler calls cannot exceed the limit.
             $today=now('Europe/Brussels')->format('Y-m-d');
@@ -123,6 +128,17 @@ final class AdNightlyPreview extends Command {
             if ($failed || $skipped) $this->warn('WAARSCHUWING: AD-acties vereisen opvolging.');
             return $failed?self::FAILURE:self::SUCCESS;
         } catch (\Throwable $e) {
+            $reason = match ($e->getMessage()) {
+                'write gate'=>'config',
+                'student sync prerequisite'=>'sync',
+                'student sync incomplete'=>'incomplete',
+                'already attempted today'=>'reserved',
+                'structure limit'=>'limit',
+                'structure failed'=>'structure',
+                'settings changed','return settings changed','departure settings changed'=>'changed',
+                default=>'technical',
+            };
+            $this->line("AD_STOP=$reason");
             $this->line("AD_TRANSFERS overgezet=$transferred");
             $this->line("AD_APPLY aangemaakt=$created klas=$moved opties=$passwords structuur=$structures mislukt=".($failed+1)." overgeslagen=$skipped");
             $this->error('AD-controle mislukt of veiligheidsstop; controleer instellingen, Smartschool-historiek en AD.');

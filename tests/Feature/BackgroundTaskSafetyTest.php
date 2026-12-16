@@ -116,4 +116,23 @@ final class BackgroundTaskSafetyTest extends TestCase
         \App\Services\SchedulerHealth::check($notify);
         self::assertSame(2,$calls);
     }
+
+    public function test_ad_only_accepts_verified_empty_classes(): void
+    {
+        $base='Verwerkt: 640; nieuw: 0; conflicten: 0; mislukte klassen: 0; lege klassen: ';
+        $class=\App\Console\Commands\AdNightlyPreview::class;
+        self::assertTrue($class::completeImport($base.'0.'));
+        self::assertFalse($class::completeImport($base.'10.'));
+        self::assertTrue($class::completeImport($base.'10. Lege klassen gecontroleerd.'));
+        self::assertFalse($class::completeImport(str_replace('mislukte klassen: 0','mislukte klassen: 1',$base).'10. Lege klassen gecontroleerd.'));
+    }
+
+    public function test_report_template_renders_and_escapes_results(): void
+    {
+        $item=['title'=>'Leerlingensynchronisatie','label'=>'Gelukt','timing'=>'Start 03:00','group'=>'ok','detail'=>'640 verwerkt <test>'];
+        $html=view('emails.nightly-report',['title'=>'Dagelijks taakrapport','items'=>[$item,$item],
+            'counts'=>['ok'=>2,'attention'=>0,'waiting'=>0],'stamp'=>'16/12/2026','url'=>'https://example.test'])->render();
+        self::assertStringContainsString('640 verwerkt &lt;test&gt;',$html);
+        self::assertStringContainsString('2 gelukt',$html);
+    }
 }

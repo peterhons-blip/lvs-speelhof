@@ -121,6 +121,7 @@ class SmartschoolSyncLeerlingen extends Command
         $createdClasses = 0;
         $failedClasses = 0;
         $emptyClasses = 0;
+        $emptyIds = [];
 
         foreach ($smartschoolClasses as $ssClass) {
             if (!is_array($ssClass)) {
@@ -197,6 +198,7 @@ class SmartschoolSyncLeerlingen extends Command
 
             if (count($list) === 0) {
                 $emptyClasses++;
+                if ($klas && $klas->id) $emptyIds[] = (int)$klas->id;
                 $this->warn("  Geen accounts gevonden voor {$className} ({$classCode})");
                 continue;
             }
@@ -389,6 +391,13 @@ class SmartschoolSyncLeerlingen extends Command
 
         $seenUsernames = array_values(array_unique($seenUsernames));
 
+        // Check after all transfers have been processed, before any deactivation.
+        $unsafeEmpty = count($emptyIds) !== $emptyClasses || ($emptyIds && Leerling::query()
+            ->where('schoolid',$schoolId)->where('active',1)->whereIn('klasid',$emptyIds)->exists());
+        if ($unsafeEmpty) {
+            $failedClasses++;
+            $this->warn('WAARSCHUWING: EMPTY_UNVERIFIED Lege klas met actieve leerlingen of zonder lokale koppeling.');
+        }
         $deactivated = 0;
 
         // Reconcile immediately, but only after a complete, plausible school snapshot.
@@ -426,7 +435,8 @@ class SmartschoolSyncLeerlingen extends Command
         } else {
             $this->warn('Vergelijking en deactivering overgeslagen: geen volledige schoolopvraging.');
         }
-        if ($emptyClasses > 0) {
+        if ($emptyClasses > 0 && !$unsafeEmpty && $completeScope && !$dryRun && $plausible) {
+            $this->line("EMPTY_VERIFIED={$emptyClasses}");
             $this->info("INFO: {$emptyClasses} lege Smartschoolklassen aangetroffen; lege klassen blokkeren de deactivering niet.");
         }
         if ($failedClasses > 0) {
