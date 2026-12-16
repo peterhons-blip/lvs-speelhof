@@ -28,6 +28,11 @@
     <link rel="stylesheet" href="{{ asset('css/lvs.css') }}">
     <link rel="stylesheet" href="{{ asset('css/portal.css') }}?v=61">
     <link rel="stylesheet" href="{{ asset('css/lvs-modern.css') }}?v=6">
+    <style>
+        .portal-nav-action{margin:0}
+        button.portal-nav-subitem{appearance:none;border:0;background:transparent;text-align:left;width:100%;font-family:inherit;cursor:pointer}
+        button.portal-nav-subitem:hover,button.portal-nav-subitem:focus-visible{background:#EEF5F7;color:#0A4257}
+    </style>
     @stack('styles')
 </head>
 <body class="portal-body">
@@ -346,9 +351,9 @@
                                         @endforeach
                                     @elseif(\App\Services\CentralSchoolSession::canReturnToPlatform(request()) && \Illuminate\Support\Facades\Schema::hasTable('school_connections'))
                                         @foreach(['smartschool'=>'Smartschool-instellingen','smtp'=>'E-mailinstellingen (SMTP)'] as $connectionKind=>$connectionLabel)
-                                            <form method="post" action="{{ route('central.schools.select',1) }}">
+                                            <form method="post" action="{{ route('central.schools.select',1) }}" class="portal-nav-action">
                                                 @csrf<input type="hidden" name="platform_management" value="1">
-                                                <button type="submit" name="platform_destination" value="{{ $connectionKind }}" class="portal-nav-subitem" style="border:0;background:transparent;text-align:left;width:100%;font:inherit;cursor:pointer">{{ $connectionLabel }}</button>
+                                                <button type="submit" name="platform_destination" value="{{ $connectionKind }}" class="portal-nav-subitem">{{ $connectionLabel }}</button>
                                             </form>
                                         @endforeach
                                     @endif
