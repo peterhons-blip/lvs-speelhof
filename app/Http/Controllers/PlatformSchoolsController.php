@@ -214,7 +214,8 @@ final class PlatformSchoolsController extends Controller
                 abort_unless(\App\Services\StaffDirectImports::ready(),409,'Voer eerst de migratie voor afzonderlijke personeelsaccounts uit.');
                 $data=$request->validate(['staff_lookup_action'=>'required|in:search,import','school'=>'required|integer|exists:scholen,id',
                     'username'=>'required|string|max:50','role'=>'required_if:staff_lookup_action,import|nullable|in:'.implode(',',array_keys(LibraryAccess::ROLES)),
-                    'proof'=>'required_if:staff_lookup_action,import|nullable|string|size:64','confirm_import'=>'required_if:staff_lookup_action,import|nullable|accepted']);
+                    'proof'=>'required_if:staff_lookup_action,import|nullable|string|size:64','confirm_import'=>'sometimes|accepted']);
+                if ($data['staff_lookup_action']==='import') $request->validate(['confirm_import'=>'required|accepted']);
                 $school=(int)$data['school'];$username=mb_strtolower(trim($data['username']));
                 try {
                     if ($data['staff_lookup_action']==='import') {
