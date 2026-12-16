@@ -182,7 +182,7 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
     });
 
     Route::get('/beheer/smartschool-test/ontvangers', [\App\Http\Controllers\SmartschoolTestMessageController::class, 'recipients'])
-        ->middleware([\App\Http\Middleware\RequirePortalPermission::class.':beheer.smartschool_test.send', 'throttle:45,1'])
+        ->middleware([\App\Http\Middleware\RequirePortalPermission::class.':beheer.smartschool_test.send', 'throttle:45,1,smartschool-test-recipients:'])
         ->name('beheer.smartschool-test.recipients');
 
     Route::get('/beheer/verzonden-items', [\App\Http\Controllers\SentItemsController::class, 'index'])
@@ -230,7 +230,7 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
         ->middleware(\App\Http\Middleware\RequirePortalPermission::class.':beheer.smartschool_test.send')
         ->name('beheer.smartschool-test.create');
     Route::post('/beheer/smartschool-test', [\App\Http\Controllers\SmartschoolTestMessageController::class, 'send'])
-        ->middleware([\App\Http\Middleware\RequirePortalPermission::class.':beheer.smartschool_test.send', 'throttle:5,1'])
+        ->middleware([\App\Http\Middleware\RequirePortalPermission::class.':beheer.smartschool_test.send', 'throttle:5,1,smartschool-test-send:'])
         ->name('beheer.smartschool-test.send');
 
     // Leerlingensynchronisatie handmatig starten via de wachtrij (alleen ICT-beheer).

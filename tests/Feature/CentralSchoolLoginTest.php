@@ -419,4 +419,13 @@ final class CentralSchoolLoginTest extends TestCase
         self::assertSame('client-a',Central::oauth(1)['client_id']);
         self::assertFalse(Central::oauthReady(2));
     }
+
+    public function test_smartschool_recipient_search_does_not_consume_the_test_message_limit(): void
+    {
+        $routes=Route::getRoutes();
+        self::assertContains('throttle:45,1,smartschool-test-recipients:',
+            $routes->getByName('beheer.smartschool-test.recipients')->middleware());
+        self::assertContains('throttle:5,1,smartschool-test-send:',
+            $routes->getByName('beheer.smartschool-test.send')->middleware());
+    }
 }
