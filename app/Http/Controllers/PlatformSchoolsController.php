@@ -465,6 +465,7 @@ final class PlatformSchoolsController extends Controller
                 ]);
                 $codes=SchoolPortalSettings::splitIdentifiers($sync['student_class_codes']??'');
                 foreach ($codes as $code) if (mb_strlen($code)>200 || preg_match('/[\x00-\x1f\x7f]/',$code)) return back()->withInput()->withErrors(['student_class_codes'=>'Ongeldige klascode.']);
+                if ($codes && $request->boolean('all_classes')) return back()->withInput()->withErrors(['student_class_codes'=>'Kies automatisch alle klassen of geef een eigen selectie op.']);
                 if (!$codes && !$request->boolean('all_classes')) return back()->withInput()->withErrors(['student_class_codes'=>'Selecteer klassen of bevestig dat alle officiële klassen worden gebruikt.']);
                 $sync['student_class_codes']=implode("\n",$codes);
                 $sync['service_accounts']=$sync['service_accounts']??'';
@@ -475,7 +476,7 @@ final class PlatformSchoolsController extends Controller
             'school_name'=>'required|string|max:180','campus'=>'nullable|string|max:120',
             'city'=>'required|string|max:120','portal_name'=>'required|string|max:120',
         ]);
-        if ($validator->fails()) return back()->withErrors($validator)->withInput($input);
+        if ($validator->fails()) return back()->withErrors($validator)->withInput($full?$request->except(['oauth_client_secret','soap_accesscode']):$input);
         $values=$validator->validated()+['campus'=>null];
         if ($full) $values['modules']=json_encode(array_values($request->input('modules',[])??[]),JSON_THROW_ON_ERROR);
         DB::transaction(function()use($values,$school,$actor,$sync){

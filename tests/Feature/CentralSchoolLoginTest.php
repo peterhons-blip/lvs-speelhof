@@ -505,6 +505,12 @@ final class CentralSchoolLoginTest extends TestCase
         self::assertTrue($settings->moduleEnabled('beheer'));
         self::assertTrue($settings->moduleEnabled('lvs'));
         $this->assertDatabaseMissing('school_sync_settings',['school_id'=>2]);
+        $all=array_replace($post,['student_class_codes'=>'','apply_sync'=>1]);
+        $this->post($base.'instellen',$all)->assertSessionHasErrors('student_class_codes');
+        self::assertSame(['A1'],$settings->sync()['class_codes']);
+        $this->post($base.'instellen',$all+['all_classes'=>1])->assertRedirect($base.'instellen');
+        self::assertSame([],$settings->sync()['class_codes']);
+        $this->get($base.'instellen')->assertOk()->assertSee('Automatisch alle officiële klassen');
         $this->assertDatabaseHas('school_portal_settings',['school_id'=>2,'modules'=>'["lvs","bibliotheek"]']);
         $tasks=[];
         foreach (\App\Services\SchoolTaskPlan::TASKS as $key=>$task) {

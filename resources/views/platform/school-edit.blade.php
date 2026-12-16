@@ -118,6 +118,10 @@
                 <p><strong>Stap 1 · Haal de actuele structuur op</strong></p>
                 <p>Bewaar eerst de SOAP-accesscode bij Smartschool-instellingen. Haal daarna de beschikbare groepen en klassen op.</p>
                 <div class="platform-row-actions"><button type="button" class="library-button library-button-secondary" id="ss-discover">Groepen en klassen ophalen uit Smartschool</button><span id="ss-discover-status" role="status" aria-live="polite"></span></div>
+                @if($primary)
+                <p><label><input type="checkbox" id="ss-automatic" name="all_classes" value="1" @checked(!filled(old('student_class_codes',$sync->student_class_codes)))> Automatisch alle officiële klassen opnemen, ook nieuwe klassen.</label></p>
+                <small>Een handmatige selectie vervangt deze automatische keuze. Bij automatisch ophalen blijft het veld met klascodes leeg.</small>
+                @endif
                 <p id="ss-current-groups" class="platform-muted">Leerkrachten · {{ old('teacher_group',$sync->teacher_group??'') ?: 'Geen groep gekozen' }}<br>Administratie · {{ old('administration_group',$sync->administration_group??'') ?: 'Geen groep gekozen' }}</p>
                 <div id="ss-directory" hidden>
                     <div class="platform-grid">
@@ -147,8 +151,23 @@
             for(const input of [teacher,admin]) input.addEventListener('input',()=>{
                 summary.textContent='Leerkrachten · '+(teacher.value||'Geen groep gekozen')+' | Administratie · '+(admin.value||'Geen groep gekozen');
             });
+            const automatic=document.getElementById('ss-automatic');
             const fields=()=>[...list.querySelectorAll('input[type=checkbox]')];
-            const refresh=()=>{const checks=fields(),selected=checks.filter(c=>c.checked);codes.value=selected.map(c=>c.value).join('\n');all.checked=checks.length>0&&selected.length===checks.length;all.indeterminate=selected.length>0&&!all.checked;document.getElementById('ss-class-count').textContent=selected.length+' / '+checks.length+' geselecteerd';};
+            const refresh=(initial=false)=>{const checks=fields(),selected=checks.filter(c=>c.checked);
+                if(initial!==true && automatic) automatic.checked=false;
+                if(initial!==true) codes.value=selected.map(c=>c.value).join('\n');all.checked=checks.length>0&&selected.length===checks.length;all.indeterminate=selected.length>0&&!all.checked;document.getElementById('ss-class-count').textContent=selected.length+' / '+checks.length+' geselecteerd';};
+            if(automatic){
+                automatic.addEventListener('change',()=>{
+                    if(automatic.checked){codes.value='';fields().forEach(c=>c.checked=true);refresh(true);}
+                    else if(fields().length) refresh();
+                });
+            }
+            codes.addEventListener('input',()=>{
+                if(automatic) automatic.checked=false;
+                const keys=new Set(codes.value.split(/[\n,;]+/).map(x=>x.trim()));
+                fields().forEach(c=>c.checked=keys.has(c.value));
+                refresh(true);
+            });
             all.addEventListener('change',()=>{fields().forEach(c=>c.checked=all.checked);refresh();});
             btn.addEventListener('click',async()=>{btn.disabled=true;status.textContent='Smartschool wordt gecontroleerd...';
                 try{const response=await fetch(@json(route('platform.schools.discover',$record->id)),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':document.querySelector('input[name="_token"]').value},body:JSON.stringify({host:document.getElementById('smartschool_host').value.trim(),path:document.getElementById('soap_path').value.trim(),accesscode:document.getElementById('soap_accesscode').value||null})});const data=await response.json();if(!response.ok)throw Error(data.message||'Opvraag mislukt.');
@@ -158,7 +177,9 @@
                         data.groups.forEach(g=>select.add(new Option(g.name+' ('+g.code+')',g.code)));
                         const syncSelection=()=>{
                             select.querySelector('[data-custom]')?.remove();
-                            const value=target.value.trim();
+                            let value=target.value.trim();
+                            const names=data.groups.filter(g=>g.name===value);
+                            if(names.length===1 && !data.groups.some(g=>String(g.code)===value)) value=names[0].code;
                             if(value && !data.groups.some(g=>String(g.code)===value)){
                                 const custom=new Option(value+' (niet in de lijst)',value);
                                 custom.dataset.custom='1';
@@ -166,8 +187,6 @@
                             }
                             select.value=value;
                         };
-                        const names=data.groups.filter(g=>g.name===target.value);
-                        if(names.length===1 && !data.groups.some(g=>String(g.code)===target.value)) target.value=names[0].code;
                         syncSelection();
                         target.oninput=syncSelection;
                         select.onchange=()=>{target.value=select.value;syncSelection();};
@@ -176,7 +195,7 @@
                     populate('ss-admin',admin);
                     document.getElementById('ss-current-groups').hidden=true;
                     document.getElementById('ss-classes').hidden=false;
-                    const current=new Set(codes.value.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean));list.replaceChildren();data.classes.forEach(c=>{const label=document.createElement('label');label.className='platform-choice';const check=document.createElement('input');check.type='checkbox';check.value=c.code;check.checked=current.has(c.code);check.addEventListener('change',refresh);const text=document.createElement('span'),strong=document.createElement('strong'),small=document.createElement('small');strong.textContent=c.name;small.textContent=c.code;text.append(strong,small);label.append(check,text);list.append(label);});panel.hidden=false;const absent=[...current].filter(code=>!data.classes.some(c=>c.code===code));if(absent.length){document.getElementById('ss-class-count').textContent='Bestaande codes niet allemaal teruggevonden; controleer selectie.';}else refresh();status.textContent=data.groups.length+' groepen en '+data.classes.length+' officiële klassen gevonden.';
+                    const current=new Set(codes.value.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean));list.replaceChildren();data.classes.forEach(c=>{const label=document.createElement('label');label.className='platform-choice';const check=document.createElement('input');check.type='checkbox';check.value=c.code;check.checked=automatic?.checked || current.has(c.code);check.addEventListener('change',refresh);const text=document.createElement('span'),strong=document.createElement('strong'),small=document.createElement('small');strong.textContent=c.name;small.textContent=c.code;text.append(strong,small);label.append(check,text);list.append(label);});panel.hidden=false;const absent=[...current].filter(code=>!data.classes.some(c=>c.code===code));if(absent.length){document.getElementById('ss-class-count').textContent='Bestaande codes niet allemaal teruggevonden; controleer selectie.';}else refresh(true);status.textContent=data.groups.length+' groepen en '+data.classes.length+' officiële klassen gevonden.';
                 }catch(e){status.textContent=e.message||'Verbinding mislukt.';}finally{btn.disabled=false;}
             });});
             </script>
@@ -203,7 +222,6 @@
                 @if(count($activeGroups)>2)
                     <p>Er zijn meerdere groepen per rol. Beheer ze via Personeelssynchronisatie.</p>
                 @endif
-                <p><label><input type="checkbox" name="all_classes" value="1" @checked(!filled($sync->student_class_codes))> Gebruik alle officiële klassen als de lijst met klascodes leeg is.</label></p>
                 <p><label><input type="checkbox" name="apply_sync" value="1"> Ook de synchronisatie-instellingen bewaren. Ik heb de selectie gecontroleerd.</label></p>
                 <div class="platform-row-actions">
                     <a class="library-button library-button-secondary" href="{{ route('beheer.staff-sync.index') }}">Personeelssynchronisatie</a>
