@@ -1,6 +1,7 @@
 @php
-    $schoolChoices = \App\Services\CentralSchoolSession::choices(request());
+    $schoolChoices = \App\Services\CentralSchoolSession::choices(request())->filter(fn($item)=>$item->current || $item->role);
 @endphp
+@if($schoolChoices->count()>1)
 <details class="portal-preview-picker portal-school-picker">
     <summary class="portal-preview-trigger"><span class="portal-school-picker-title">{{ $schoolChoices->firstWhere('current',true)?->name??'Mijn school' }}</span><span aria-hidden="true">⌄</span></summary>
     <div class="portal-preview-menu">
@@ -10,16 +11,15 @@
             @foreach($schoolChoices as $choice)
                 @if($choice->current)
                     <div class="portal-school-current"><strong>{{ $choice->name }}</strong><small>Huidige school · {{ $choice->role }}</small></div>
-                @elseif($choice->account)
+                @else
                     <form method="post" action="{{ route('central.schools.select',$choice->id) }}">
                         @csrf
-                        <button type="submit"><strong>{{ $choice->name }}</strong><small>{{ $choice->role }} · Aangemeld</small></button>
+                        <input type="hidden" name="linked_switch" value="1">
+                        <button type="submit"><strong>{{ $choice->name }}</strong><small>{{ $choice->role }} · Wisselen</small></button>
                     </form>
-                @else
-                    <a class="portal-school-choice-link" href="{{ route('central.school.login',$choice->slug) }}"><strong>{{ $choice->name }}</strong><small>Aanmelden via Smartschool</small></a>
                 @endif
             @endforeach
         </div>
-        <a class="portal-school-menu-all" href="{{ route('central.schools.index') }}">Alle schoolportalen →</a>
     </div>
 </details>
+@endif

@@ -124,6 +124,11 @@ final class CentralSchoolSession
     {
         if (($identity['principal_type']??null)!=='staff' || !self::validIdentity($identity)
             || !is_int($identity['local_staff_id']??null) || $identity['local_staff_id']<1) return null;
+        if (isset($identity['link_uuid'])) {
+            $fresh=StaffSchoolLinks::resolve($identity['link_origin']??[],$identity['school_id']);
+            if (!$fresh || ($fresh['link_uuid']??null)!==$identity['link_uuid'] || $fresh['local_staff_id']!==$identity['local_staff_id']) return null;
+            $identity=$fresh;
+        }
         $user=DB::table('users as u')->join('groups as g','g.id','=','u.groupId')
             ->where('u.id',$identity['local_staff_id'])->where('u.schoolid',$identity['school_id'])
             ->where('u.smartschool_gebruikersnaam',$identity['gebruikersnaam'])->where('u.allowed_login',1)
@@ -139,6 +144,12 @@ final class CentralSchoolSession
 
     public static function account(Request $request,int $school): ?array
     {
+        if (StaffSchoolLinks::ready()) {
+            $current=$request->session()->get('ss_user');
+            if (!is_array($current) || !self::verifiedStaff($current)) return null;
+            $candidate=StaffSchoolLinks::resolve($current['link_origin']??$current,$school);
+            return $candidate ? self::verifiedStaff($candidate) : null;
+        }
         $identity=$request->session()->get(self::ACCOUNTS.'.'.$school);
         return is_array($identity) && ($identity['school_id']??null)===$school?self::verifiedStaff($identity):null;
     }
@@ -166,6 +177,7 @@ final class CentralSchoolSession
 
     private static function bank(Request $request): array
     {
+        if (StaffSchoolLinks::ready()) return [];
         $accounts=$request->session()->get(self::ACCOUNTS,[]);
         if (!is_array($accounts)) return [];
         $verified=[];
@@ -222,8 +234,14 @@ final class CentralSchoolSession
     public static function switchTo(Request $request,int $school): bool
     {
         $accounts=self::bank($request);
-        $identity=$accounts[$school]??null;
+        $linkedMode=StaffSchoolLinks::ready();
+        $identity=$linkedMode ? self::account($request,$school) : ($accounts[$school]??null);
         if (!$identity) return false;
+        if ($linkedMode) {
+            $current=$request->session()->get('ss_user');
+            StaffSchoolLinks::audit($school,$current['local_staff_id'],'school_switch',
+                ['from'=>$current['school_id'],'to'=>$school,'target_user'=>$identity['local_staff_id']]);
+        }
         $intent=self::intent($request,$school);
         self::reset($request,$accounts,$intent);
         $request->session()->put('ss_user',$identity);

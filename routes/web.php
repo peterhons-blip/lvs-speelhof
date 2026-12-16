@@ -31,6 +31,8 @@ Route::get('/beheer/active-directory/bulk-voortgang',[\App\Http\Controllers\AdSt
     ->withoutMiddleware('web')->middleware(['signed','throttle:60,1'])->name('beheer.ad.batchProgress');
 // ===== Protected (na SSO) =====
 Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\RecordManagementActivity::class])->group(function () {
+    Route::match(['get','post'],'/platform/scholen/accounts',[\App\Http\Controllers\PlatformSchoolsController::class,'staffLinks'])
+        ->middleware('throttle:30,1')->name('platform.schools.accounts');
     Route::get('/platform/scholen',[\App\Http\Controllers\PlatformSchoolsController::class,'index'])->name('platform.schools.index');
     Route::post('/platform/scholen/standaard',[\App\Http\Controllers\PlatformSchoolsController::class,'updateDefaultSchool'])->middleware('throttle:10,1')->name('platform.schools.default');
     Route::post('/platform/scholen/{school}/ict',[ \App\Http\Controllers\PlatformSchoolsController::class,'administrators'])

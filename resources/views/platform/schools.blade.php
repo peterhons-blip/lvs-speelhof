@@ -33,6 +33,9 @@
 <main class="library-page platform-page">
     <div class="library-page-head">
         <div class="platform-heading"><p class="portal-eyebrow">PLATFORMBEHEER</p><h1>Scholen</h1><p>Beheer schoolportalen, afzonderlijke koppelingen en schoolinstellingen.</p></div>
+        @if($ready && \App\Services\StaffSchoolLinks::ready())
+            <a class="library-button library-button-secondary" href="{{ route('platform.schools.accounts') }}">Personeelsaccounts koppelen</a>
+        @endif
         @if($ready)<a class="library-button library-button-primary" href="{{ route('platform.schools.create') }}">+ Nieuwe school</a>@endif
     </div>
     @if(session('success'))<div role="status" class="platform-notice">{{ session('success') }}</div>@endif
@@ -101,7 +104,7 @@
                 @if($schoolHost)<span class="campus-url">{{ $link?'Aanmeldadres':'Voorzien aanmeldadres (gesloten)' }} · {{ $schoolHost }}</span>@endif
                 <div class="campus-actions">
                     @if($link)<a class="library-button library-button-secondary" href="{{ $link }}" @unless($central) target="_blank" rel="noopener noreferrer" @endunless>Portaal openen</a>@endif
-                    @if($ready && ((int)$school->id>1 || ($central && $link)))<a class="library-button library-button-primary" href="{{ route('platform.schools.edit',$school->id) }}">Instellingen</a>
+                    @if($ready && ((int)$school->id>1 || ($central && $link)))<a class="library-button library-button-primary" href="{{ route('platform.schools.edit',$school->id) }}">School beheren</a>
                 @if(\Illuminate\Support\Facades\Schema::hasTable('school_connections'))
                     <a class="library-button library-button-secondary" href="{{ route('platform.connections',[$school->id,'smartschool']) }}">Smartschool-instellingen</a>
                     <a class="library-button library-button-secondary" href="{{ route('platform.connections',[$school->id,'smtp']) }}">E-mailinstellingen (SMTP)</a>

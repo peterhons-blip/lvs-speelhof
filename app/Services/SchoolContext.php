@@ -74,7 +74,7 @@ final class SchoolContext
 
     public static function mayManagePlatform(int $staffId): bool
     {
-        if (self::id()!==1 || $staffId<1) return false;
+        if (self::id()!==1 || $staffId<1 || (request()->hasSession() && request()->session()->has('ss_user.link_uuid'))) return false;
         $allowed=array_filter(array_map('trim',explode(',',(string)config('portal_tenancy.platform_admin_ids'))),fn($id)=>ctype_digit($id));
         return in_array((string)$staffId,$allowed,true);
     }

@@ -629,4 +629,62 @@ final class CentralSchoolLoginTest extends TestCase
             ->assertDontSee('portal-sidebar')->assertDontSee('portal-topbar')->assertSessionHas('ss_user.school_id',1);
         Http::assertNothingSent();
     }
+
+    private function installLinks(): array
+    {
+        (require database_path('migrations/2026_12_16_230000_create_staff_school_links.php'))->up();
+        $values=[];
+        foreach (DB::table('users')->get() as $user) {
+            $values[$user->schoolid]=$user->id.':'.\App\Services\StaffSchoolLinks::fingerprint($user);
+        }
+        return $values;
+    }
+
+    public function test_admin_can_link_and_revoke_accounts(): void
+    {
+        $values=$this->installLinks();
+        $url=self::ORIGIN.'/platform/scholen/accounts';
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf'])->get($url)->assertOk()->assertSee('Nieuwe koppeling');
+        $this->post($url,['_token'=>'csrf','confirmed'=>'1','accounts'=>$values])->assertRedirect();
+        $this->assertDatabaseCount('staff_school_links',2);
+        $uuid=DB::table('staff_school_links')->value('person_uuid');
+        $this->post($url,['_token'=>'csrf','confirmed'=>'1','remove'=>$uuid])->assertRedirect();
+        $this->assertDatabaseCount('staff_school_links',0);
+    }
+
+    public function test_linked_switch_uses_local_role_and_checks_revocation(): void
+    {
+        DB::table('users')->where('id',22)->update(['smartschool_gebruikersnaam'=>'different']);
+        \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf'])
+            ->post(self::ORIGIN.'/scholen-kiezen/2',['_token'=>'csrf','linked_switch'=>1])
+            ->assertRedirect(self::ORIGIN)->assertSessionHas('ss_user.school_id',2)
+            ->assertSessionHas('ss_user.local_staff_id',22)->assertSessionHas('ss_user.groupname','leerkracht')
+            ->assertSessionHas('ss_user.gebruikersnaam','different');
+        self::assertNotSame('csrf',session()->token());
+        $this->assertDatabaseHas('school_portal_audit',['event'=>'school_switch','actor_id'=>11,'school_id'=>2]);
+        $identity=session('ss_user');
+        self::assertSame(11,Central::account(request(),1)['local_staff_id']);
+        DB::table('users')->where('id',11)->update(['allowed_login'=>0]);
+        self::assertNull(Central::verifiedStaff($identity));
+        DB::table('users')->where('id',11)->update(['allowed_login'=>1]);
+        \App\Services\StaffSchoolLinks::unlink($identity['link_uuid'],11);
+        self::assertNull(Central::verifiedStaff($identity));
+        Http::assertNothingSent();
+    }
+
+    public function test_identical_names_and_old_bank_do_not_create_a_link(): void
+    {
+        $this->installLinks();
+        $this->withSession(['ss_user'=>$this->identity(1),Central::ACCOUNTS=>[2=>$this->identity(2)],'_token'=>'csrf'])
+            ->post(self::ORIGIN.'/scholen-kiezen/2',['_token'=>'csrf','linked_switch'=>1])->assertForbidden();
+    }
+
+    public function test_teacher_cannot_link_accounts(): void
+    {
+        $values=$this->installLinks();
+        $this->withSession(['ss_user'=>$this->identity(2),'_token'=>'csrf'])
+            ->post(self::ORIGIN.'/platform/scholen/accounts',['_token'=>'csrf','confirmed'=>'1','accounts'=>$values])->assertForbidden();
+        $this->assertDatabaseCount('staff_school_links',0);
+    }
 }

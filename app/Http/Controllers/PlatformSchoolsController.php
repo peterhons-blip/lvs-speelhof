@@ -6,6 +6,7 @@ use App\Services\LibraryAccess;
 use App\Services\SchoolConnections;
 use App\Services\SchoolContext;
 use App\Services\StaffSyncSources;
+use App\Services\StaffSchoolLinks;
 use App\Services\CentralSchoolSession as Central;
 use App\Services\SchoolPortalSlug;
 use App\Services\SchoolPortalSettings;
@@ -202,6 +203,28 @@ final class PlatformSchoolsController extends Controller
         \App\Services\SchoolRelease::save($school,$actor,$next,$request->boolean('sync_enabled'),
             $request->boolean('jobs_enabled'),$request->boolean('messages_enabled'));
         return $back->with('success','Schoolstatus opgeslagen · '.\App\Services\SchoolReadiness::STATES[$next]);
+    }
+
+    public function staffLinks(Request $request,LibraryAccess $access)
+    {
+        $actor=$this->authorizePlatform($request,$access);
+        abort_unless(StaffSchoolLinks::ready(),404);
+        if ($request->isMethod('post')) {
+            if ($request->has('remove')) {
+                $data=$request->validate(['remove'=>'required|uuid','confirmed'=>'accepted']);
+                StaffSchoolLinks::unlink($data['remove'],$actor);
+                return back()->with('success','Koppeling verwijderd. De afzonderlijke accounts blijven bestaan.');
+            }
+            $data=$request->validate(['accounts'=>'required|array','accounts.*'=>['nullable','string','regex:/^[1-9][0-9]*:[a-f0-9]{64}$/D'],'confirmed'=>'accepted']);
+            if (count(array_filter($data['accounts']))<2) return back()->withErrors(['accounts'=>'Kies minstens twee accounts.']);
+            StaffSchoolLinks::link($data['accounts'],$actor);
+            return back()->with('success','Accounts gekoppeld. Wisselen kan via de schoolnaam bovenaan.');
+        }
+        $schools=DB::table('scholen')->orderBy('schoolnaam')->pluck('schoolnaam','id');
+        $links=DB::table('staff_school_links')->get();
+        $staff=StaffSchoolLinks::candidates()->orderBy('u.name')->orderBy('u.voornaam')->get()->keyBy('id');
+        $available=$staff->except($links->pluck('user_id')->all())->groupBy('schoolid');
+        return view('platform.staff-links',compact('schools','links','staff','available'));
     }
 
     public function index(Request $request,LibraryAccess $access)

@@ -63,6 +63,7 @@ final class CentralSchoolController extends Controller
         if (!$request->boolean('reauth') && Central::switchTo($request,$school)) {
             return redirect(Central::destination($request,$school));
         }
+        abort_if($request->boolean('linked_switch'),403,'De koppeling is niet meer beschikbaar.');
         Central::begin($request,$school,$demoRole);
         return redirect()->route(LocalSchoolDemo::enabled()?'central.demo.login':'login');
     }
