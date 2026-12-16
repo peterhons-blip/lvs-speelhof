@@ -718,4 +718,61 @@ final class CentralSchoolLoginTest extends TestCase
         DB::table('users')->where('id',22)->update(['smartschool_active'=>0]);
         self::assertNull(Central::account(request(),2));
     }
+
+    public function test_direct_staff_search_and_add_without_group_membership(): void
+    {
+        $this->installLinks();
+        (require database_path('migrations/2026_12_16_234000_create_staff_direct_imports.php'))->up();
+        Schema::table('users',function(Blueprint $t){
+            $t->string('gebruikersnaam')->nullable()->unique();$t->string('email')->nullable();
+            $t->string('password')->nullable();$t->timestamps();
+        });
+        $person=['username'=>'extra.collega','first'=>'Test','last'=>'Medewerker','email'=>'extra@example.invalid'];
+        $service=\Mockery::mock(\App\Services\StaffDirectImports::class)->makePartial();
+        $service->shouldReceive('lookup')->twice()->with(2,'extra.collega')->andReturn($person);
+        $this->app->instance(\App\Services\StaffDirectImports::class,$service);
+        $url=self::ORIGIN.'/platform/scholen/accounts';
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf'])
+            ->post($url,['_token'=>'csrf','staff_lookup_action'=>'search','school'=>2,'username'=>'extra.collega'])
+            ->assertRedirect($url)->assertSessionHas('staff_lookup.person.username','extra.collega');
+        $this->assertDatabaseMissing('users',['smartschool_gebruikersnaam'=>'extra.collega']);
+        $this->post($url,['_token'=>'csrf','staff_lookup_action'=>'import','school'=>2,'username'=>'extra.collega',
+            'role'=>'ict_coordinator','confirm_import'=>'1','proof'=>$service->proof(2,$person)])->assertRedirect($url);
+        $this->assertDatabaseHas('users',['schoolid'=>2,'smartschool_gebruikersnaam'=>'extra.collega','groupId'=>1,'allowed_login'=>1]);
+        $this->assertDatabaseHas('staff_direct_imports',['school_id'=>2,'username'=>'extra.collega','host'=>'test-b.smartschool.be']);
+        $id=(int)DB::table('users')->where('smartschool_gebruikersnaam','extra.collega')->value('id');
+        self::assertTrue(\App\Services\StaffDirectImports::fresh(2,$id,'extra.collega','test-b.smartschool.be'));
+        DB::table('staff_direct_imports')->update(['last_verified_at'=>now()->subHours(37)]);
+        self::assertFalse(\App\Services\StaffDirectImports::fresh(2,$id,'extra.collega','test-b.smartschool.be'));
+        Http::assertNothingSent();
+    }
+
+    public function test_direct_lookup_requires_positive_staff_role_and_active_status(): void
+    {
+        $service=new \App\Services\StaffDirectImports;
+        $row=['gebruikersnaam'=>'extra','voornaam'=>'Test','naam'=>'Persoon','basisrol'=>'leerkracht','status'=>'actief'];
+        self::assertSame('extra',$service->parse(json_encode($row),'extra')['username']);
+        self::assertNull($service->parse(array_replace($row,['basisrol'=>'leerling']),'extra'));
+        self::assertNull($service->parse(array_replace($row,['status'=>'niet actief']),'extra'));
+        self::assertNull($service->parse($row,'extra',['extra']));
+        $this->expectException(\RuntimeException::class);
+        $service->parse(array_replace($row,['basisrol'=>'onbekend']),'extra');
+    }
+
+    public function test_direct_import_cannot_override_an_existing_role_or_manual_login_block(): void
+    {
+        $this->installLinks();
+        (require database_path('migrations/2026_12_16_234000_create_staff_direct_imports.php'))->up();
+        Schema::table('users',fn(Blueprint $t)=>$t->timestamps());
+        DB::table('users')->where('id',22)->update(['allowed_login'=>0,'smartschool_active'=>0]);
+        $person=['username'=>'collega','first'=>'Alex','last'=>'Test','email'=>''];
+        $service=\Mockery::mock(\App\Services\StaffDirectImports::class)->makePartial();
+        $service->shouldReceive('lookup')->once()->with(2,'collega')->andReturn($person);
+        $this->app->instance(\App\Services\StaffDirectImports::class,$service);
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf'])
+            ->post(self::ORIGIN.'/platform/scholen/accounts',['_token'=>'csrf','staff_lookup_action'=>'import','school'=>2,
+                'username'=>'collega','role'=>'ict_coordinator','confirm_import'=>'1','proof'=>$service->proof(2,$person)])->assertRedirect();
+        $this->assertDatabaseHas('users',['id'=>22,'groupId'=>2,'allowed_login'=>0,'smartschool_active'=>1]);
+        $this->assertDatabaseHas('staff_direct_imports',['user_id'=>22,'school_id'=>2]);
+    }
 }

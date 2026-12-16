@@ -139,6 +139,7 @@ final class CentralSchoolSession
             ->where('u.smartschool_gebruikersnaam',$identity['gebruikersnaam'])->where('u.allowed_login',1)
             ->where(fn($q)=>$q->whereNull('u.smartschool_active')->orWhere('u.smartschool_active',1))
             ->first(['u.id','u.groupId','g.groupname']);
+        if (!StaffDirectImports::fresh($identity['school_id'],$identity['local_staff_id'],$identity['gebruikersnaam'],self::platformHost($identity['platform'])??'')) return null;
         if (!$user || !in_array(mb_strtolower($user->groupname),array_map('mb_strtolower',array_values(LibraryAccess::ROLES)),true)) return null;
         if (SchoolRelease::ictOnly($identity['school_id']) && mb_strtolower($user->groupname)!==mb_strtolower(LibraryAccess::ROLES['ict_coordinator'])) return null;
         // Current permissions, not the role at the time of the old OAuth callback.

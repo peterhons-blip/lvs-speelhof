@@ -140,6 +140,33 @@ class SmartschoolSyncStaff extends Command
         if ($identities->contains(fn($group)=>$group->count()!==1)) { $this->error('Dubbele lokale personeelsidentiteit. Niets gewijzigd.'); return self::FAILURE; }
         $existing=$identities->map(fn($group)=>$group->first());
         $localSchool=$allUsers;
+        // Independently verify explicitly imported accounts; never treat group absence
+        // alone as departure. Keep group safety thresholds based on the original lists.
+        $directVerified=[];$directUnverified=[];
+        if (DB::getSchemaBuilder()->hasTable('staff_direct_imports')) {
+            $direct=app(\App\Services\StaffDirectImports::class);
+            foreach (DB::table('staff_direct_imports')->where('school_id',$schoolId)->get() as $import) {
+                $username=$import->username;
+                $local=$existing[$username]??null;
+                if (!$local || (int)$local->id!==(int)$import->user_id) continue;
+                try {
+                    if ($import->host!==\App\Services\StaffDirectImports::host($schoolId)) throw new \RuntimeException();
+                    $person=$direct->parse($soap->getUserDetails($username),$username,$serviceAccounts);
+                } catch (\Throwable) {
+                    $this->warn('Een afzonderlijk toegevoegd personeelsaccount kon niet gecontroleerd worden. De bestaande registratie vervalt na 36 uur zonder bevestiging.');
+                    $directUnverified[]=$username;
+                    unset($accounts[$username]);
+                    continue;
+                }
+                if (!$person) {
+                    unset($accounts[$username]);
+                    continue;
+                }
+                $directVerified[]=(int)$import->user_id;
+                $accounts[$username]=$person+['birthdate'=>null,'role'=>'leerkracht','direct'=>true];
+            }
+        }
+        if ($directVerified) $this->line('Afzonderlijk geverifieerde personeelsaccounts: '.count($directVerified));
         // Accounts with NULL schoolid need an explicit migration, never automatic adoption.
         $this->line('Bestaande users: '.$allUsers->count().' | schoolid='.$schoolId
             .': '.$allUsers->where('schoolid', $schoolId)->count()
@@ -164,7 +191,7 @@ class SmartschoolSyncStaff extends Command
         }
         $managed = array_values(array_unique($managed));
         foreach ($managed as $username) {
-            if (! isset($accounts[$username]) && isset($existing[$username])
+            if (! in_array($username,$directUnverified,true) && ! isset($accounts[$username]) && isset($existing[$username])
                 && ($existing[$username]->schoolid === null || (int) $existing[$username]->schoolid === $schoolId)
                 && ! in_array($username, $serviceAccounts, true)
                 && ($existing[$username]->smartschool_active === null
@@ -239,7 +266,7 @@ class SmartschoolSyncStaff extends Command
             return self::SUCCESS;
         }
 
-        DB::transaction(function () use ($schoolId, $accounts, $existing, $groupIds, $disable,$serviceAccounts) {
+        DB::transaction(function () use ($schoolId, $accounts, $existing, $groupIds, $disable,$serviceAccounts,$directVerified) {
             foreach ($accounts as $username => $row) {
                 if (in_array($username, $serviceAccounts, true)) continue;
                 $current = $existing[$username] ?? null;
@@ -272,6 +299,8 @@ class SmartschoolSyncStaff extends Command
                     ['last_seen_at' => now(), 'updated_at' => now()]
                 );
             }
+            if ($directVerified) DB::table('staff_direct_imports')->where('school_id',$schoolId)->whereIn('user_id',$directVerified)
+                ->update(['last_verified_at'=>now(),'updated_at'=>now()]);
             if ($disable) {
                 DB::table('users')->where('schoolid',$schoolId)->whereIn('id', collect($disable)
                     ->map(fn ($name) => (int) $existing[$name]->id)->all())
@@ -316,7 +345,7 @@ class SmartschoolSyncStaff extends Command
             $fields['geboortedatum'] = $row['birthdate'];
         }
         // Enkel twee door de sync beheerde standaardrollen mogen van groep veranderen.
-        if (in_array((int) $user->groupId, array_map('intval', array_values($groupIds)), true)
+        if (empty($row['direct']) && in_array((int) $user->groupId, array_map('intval', array_values($groupIds)), true)
             && (int) $user->groupId !== (int) $groupIds[$row['role']]) {
             $fields['groupId'] = (int) $groupIds[$row['role']];
         }

@@ -205,11 +205,36 @@ final class PlatformSchoolsController extends Controller
         return $back->with('success','Schoolstatus opgeslagen · '.\App\Services\SchoolReadiness::STATES[$next]);
     }
 
-    public function staffLinks(Request $request,LibraryAccess $access)
+    public function staffLinks(Request $request,LibraryAccess $access,\App\Services\StaffDirectImports $direct)
     {
         $actor=$this->authorizePlatform($request,$access);
         abort_unless(StaffSchoolLinks::ready(),404);
         if ($request->isMethod('post')) {
+            if ($request->has('staff_lookup_action')) {
+                abort_unless(\App\Services\StaffDirectImports::ready(),409,'Voer eerst de migratie voor afzonderlijke personeelsaccounts uit.');
+                $data=$request->validate(['staff_lookup_action'=>'required|in:search,import','school'=>'required|integer|exists:scholen,id',
+                    'username'=>'required|string|max:50','role'=>'required_if:staff_lookup_action,import|nullable|in:'.implode(',',array_keys(LibraryAccess::ROLES)),
+                    'proof'=>'required_if:staff_lookup_action,import|nullable|string|size:64','confirm_import'=>'required_if:staff_lookup_action,import|nullable|accepted']);
+                $school=(int)$data['school'];$username=mb_strtolower(trim($data['username']));
+                try {
+                    if ($data['staff_lookup_action']==='import') {
+                        $direct->add($school,$username,$data['role'],$data['proof'],$actor);
+                        return redirect()->route('platform.schools.accounts')->with('success','Personeelsaccount opgeslagen. Selecteer de accounts hieronder om te koppelen. Een bestaande rol en aanmeldblokkering blijven behouden.');
+                    }
+                    $person=$direct->lookup($school,$username);
+                    if (!$person) return back()->withErrors(['lookup'=>'Geen actief personeelsaccount gevonden voor deze gebruikersnaam.']);
+                    $local=DB::table('users as u')->leftJoin('groups as g','g.id','=','u.groupId')->where('u.schoolid',$school)
+                        ->whereRaw('LOWER(TRIM(u.smartschool_gebruikersnaam)) = ?',[$username])->first(['u.id','g.groupname','u.allowed_login']);
+                    return redirect()->route('platform.schools.accounts')->with('staff_lookup',[
+                        'school'=>$school,'person'=>array_intersect_key($person,array_flip(['username','first','last'])),
+                        'proof'=>$direct->proof($school,$person),'local'=>$local?(array)$local:null,
+                    ]);
+                } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e) {
+                    throw $e;
+                } catch (\Throwable) {
+                    return back()->withErrors(['lookup'=>'Account niet verifieerbaar. Controleer de exacte gebruikersnaam, het schoolplatform en de SOAP-toegang tot getUserDetails. Alleen herkenbare actieve personeelsaccounts kunnen worden toegevoegd.']);
+                }
+            }
             if ($request->has('remove')) {
                 $data=$request->validate(['remove'=>'required|uuid','confirmed'=>'accepted']);
                 StaffSchoolLinks::unlink($data['remove'],$actor);
