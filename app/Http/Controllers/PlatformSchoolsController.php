@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\LibraryAccess;
 use App\Services\SchoolConnections;
 use App\Services\SchoolContext;
+use App\Services\StaffSyncSources;
 use App\Services\CentralSchoolSession as Central;
 use App\Services\SchoolPortalSlug;
 use App\Services\SchoolPortalSettings;
@@ -152,7 +153,7 @@ final class PlatformSchoolsController extends Controller
     public function administrators(Request $request,LibraryAccess $access,int $school,\App\Services\CampusAdministrators $admins)
     {
         $actor=$this->authorizePlatform($request,$access);
-        abort_unless($school>1 && !SchoolContext::canRunSchool($school) && !\App\Services\LocalSchoolDemo::enabled()
+        abort_unless(($school>1 || ($school===1 && Central::enabled() && Central::school(1) && SchoolConnections::saved(1,'smartschool'))) && !\App\Services\LocalSchoolDemo::enabled()
             && Schema::hasTable('campus_admin_grants') && DB::table('scholen')->where('id',$school)->exists(),403);
         $action=$request->input('action');
         abort_unless(in_array($action,['list','add','remove'],true),422);
@@ -266,45 +267,50 @@ final class PlatformSchoolsController extends Controller
         abort_unless(($school>1 || ($school===1 && Central::enabled())) && Schema::hasTable('school_portal_settings') && Schema::hasTable('school_portal_audit'),409);
         $record=DB::table('scholen')->where('id',$school)->first(['id','schoolnaam','instellingsnummer']);
         abort_unless($record,404);
+        $modules=SchoolPortalSettings::MODULES;
+        $sync=Schema::hasTable('school_sync_settings')?DB::table('school_sync_settings')->where('school_id',$school)->first():null;
+        $activeGroups=[];
+        $brandLogo=null;
         if ($school===1) {
             $released=Central::school(1);
             abort_unless($released,409);
             $brand=app(SchoolPortalSettings::class)->loginBranding(1);
-            $sync=app(SchoolPortalSettings::class)->sync();
-            $tasks=\App\Services\SchoolTaskPlan::forSchool(1);
-            $link=\App\Services\SchoolPortalLink::forSchool(1,$record->schoolnaam,null);
-            $oauthReady=Central::oauthReady() && !\App\Services\LocalSchoolDemo::enabled();
-            $soapReady=filled(\App\Services\SchoolConnections::smart(1)['wsdl']??null) && filled(\App\Services\SchoolConnections::smart(1)['accesscode']??null) && !\App\Services\LocalSchoolDemo::enabled();
-            return response()->view('platform.primary-school-edit',compact('record','brand','released','sync','tasks','link','oauthReady','soapReady'))->header('Cache-Control','private, no-store');
+            $brandLogo=$brand['logo_url']??null;
+            $settings=(object)['school_name'=>$brand['school_name'],'portal_name'=>$brand['name'],'city'=>$brand['city'],
+                'campus'=>$brand['campus'],'smartschool_host'=>$released->host,'portal_slug'=>null];
+            $json=DB::table('school_portal_settings')->where('school_id',1)->value('modules');
+            $selected=$json===null?array_keys($modules):json_decode($json,true,512,JSON_THROW_ON_ERROR);
+            $current=app(SchoolPortalSettings::class)->sync();
+            $activeGroups=$current['groups'];
+            $sync=(object)($current+['teacher_group'=>array_search('leerkracht',$activeGroups,true),
+                'administration_group'=>array_search('administratie',$activeGroups,true),
+                'student_class_codes'=>implode("\n",$current['class_codes'])]);
+            $sync->service_accounts=implode("\n",$current['service_accounts']);
+        } else {
+            $columns=['portal_host','school_name','campus','city','portal_name','smartschool_host','oauth_client_id','soap_path','smartschool_sender','modules',
+                DB::raw('CASE WHEN oauth_client_secret IS NULL THEN 0 ELSE 1 END AS has_oauth_secret'),
+                DB::raw('CASE WHEN soap_accesscode IS NULL THEN 0 ELSE 1 END AS has_soap_secret')];
+            if (Schema::hasColumn('school_portal_settings','portal_slug')) $columns[]='portal_slug';
+            $settings=DB::table('school_portal_settings')->where('school_id',$school)->first($columns);
+            $selected=$settings?json_decode($settings->modules,true,512,JSON_THROW_ON_ERROR):[];
         }
-        // Never send stored secrets to the browser.
-        $columns=[
-            'portal_host','school_name','campus','city','portal_name','smartschool_host','oauth_client_id','soap_path','smartschool_sender','modules',
-            DB::raw('CASE WHEN oauth_client_secret IS NULL THEN 0 ELSE 1 END AS has_oauth_secret'),
-            DB::raw('CASE WHEN soap_accesscode IS NULL THEN 0 ELSE 1 END AS has_soap_secret'),
-        ];
-        if (Schema::hasColumn('school_portal_settings','portal_slug')) $columns[]='portal_slug';
-        $settings=DB::table('school_portal_settings')->where('school_id',$school)->first($columns);
-        $modules=SchoolPortalSettings::MODULES;
-        $selected=$settings?json_decode($settings->modules,true,512,JSON_THROW_ON_ERROR):[];
-        $sync=Schema::hasTable('school_sync_settings')?DB::table('school_sync_settings')->where('school_id',$school)->first():null;
         $syncReady=Schema::hasTable('school_sync_settings');
         $tasksReady=Schema::hasTable('school_task_settings');
         $tasks=$tasksReady?\App\Services\SchoolTaskPlan::forSchool($school):[];
         $admins=null;
-        if (!\App\Services\LocalSchoolDemo::enabled() && !SchoolContext::canRunSchool($school) && Schema::hasTable('campus_admin_grants')) {
+        if (!\App\Services\LocalSchoolDemo::enabled() && Schema::hasTable('campus_admin_grants')) {
             $admins=DB::table('users as u')->join('groups as g','g.id','=','u.groupId')
                 ->leftJoin('campus_admin_grants as a',fn($j)=>$j->on('a.user_id','=','u.id')->on('a.school_id','=','u.schoolid'))
                 ->where('u.schoolid',$school)->whereIn('g.groupname',['ICT-coördinator','ict_coordinator'])
                 ->orderBy('u.name')->get(['u.name','u.voornaam','u.smartschool_gebruikersnaam','u.allowed_login','u.smartschool_active','a.id as grant_id']);
         }
-        return response()->view('platform.school-edit',compact('admins','record','settings','modules','selected','sync','syncReady','tasksReady','tasks'))->header('Cache-Control','private, no-store');
+        return response()->view('platform.school-edit',compact('brandLogo','activeGroups','admins','record','settings','modules','selected','sync','syncReady','tasksReady','tasks'))->header('Cache-Control','private, no-store');
     }
 
     public function discoverSmartschool(Request $request,LibraryAccess $access,int $school,\App\Services\SchoolDirectoryDiscovery $discovery)
     {
         $actor=$this->authorizePlatform($request,$access);
-        abort_unless($school>1 && Schema::hasTable('school_portal_settings') && DB::table('scholen')->where('id',$school)->exists(),404);
+        abort_unless(($school>1 || ($school===1 && Central::enabled())) && Schema::hasTable('school_portal_settings') && DB::table('scholen')->where('id',$school)->exists(),404);
         abort_if(\App\Services\SchoolReadiness::state($school)==='blocked',403);
         $data=$request->validate(['host'=>'required|string|max:253','path'=>'required|string|max:200','accesscode'=>'nullable|string|max:2000']);
         try {
@@ -317,12 +323,17 @@ final class PlatformSchoolsController extends Controller
     public function updateTasks(Request $request,LibraryAccess $access,int $school)
     {
         $actor=$this->authorizePlatform($request,$access);
-        abort_unless($school>1 && Schema::hasTable('school_task_settings') && Schema::hasTable('school_portal_audit') && DB::table('scholen')->where('id',$school)->exists(),409);
+        abort_unless(($school>1 || ($school===1 && Central::enabled() && Central::school(1) && !\App\Services\LocalSchoolDemo::enabled())) && Schema::hasTable('school_task_settings') && Schema::hasTable('school_portal_audit') && DB::table('scholen')->where('id',$school)->exists(),409);
         $data=$request->validate(['tasks'=>'required|array','tasks.*.enabled'=>'nullable|in:1','tasks.*.time'=>'nullable|date_format:H:i']);
         abort_unless(!array_diff(array_keys($data['tasks']),array_keys(\App\Services\SchoolTaskPlan::TASKS)),422);
         DB::transaction(function()use($data,$school,$actor){
             DB::table('scholen')->where('id',$school)->lockForUpdate()->first();
+            if ($school===1) {
+                $required=array_diff(array_keys(\App\Services\SchoolTaskPlan::TASKS),['ad_sync','nightly_report']);
+                abort_if(array_diff($required,array_keys($data['tasks'])),422);
+            }
             foreach (\App\Services\SchoolTaskPlan::TASKS as $key=>$task) {
+                if ($school===1 && in_array($key,['ad_sync','nightly_report'],true)) continue;
                 $values=$data['tasks'][$key]??[];
                 DB::table('school_task_settings')->upsert([[
                     'school_id'=>$school,'task_key'=>$key,'enabled'=>!empty($values['enabled']),
@@ -332,7 +343,7 @@ final class PlatformSchoolsController extends Controller
             }
             DB::table('school_portal_audit')->insert(['school_id'=>$school,'actor_id'=>$actor,'event'=>'task_plan_saved','changed_fields'=>'["task_plan"]','created_at'=>now()]);
         });
-        return redirect()->route('platform.schools.edit',$school)->with('success','Taakplanning opgeslagen. Uitvoering blijft geblokkeerd tot vrijgave.');
+        return redirect()->route('platform.schools.edit',$school)->with('success',$school===1?'Planning opgeslagen voor de actieve school.':'Taakplanning opgeslagen. Uitvoering blijft geblokkeerd tot vrijgave.');
     }
 
     public function logo(Request $request,LibraryAccess $access,int $school)
@@ -438,7 +449,27 @@ final class PlatformSchoolsController extends Controller
     {
         $school=Central::school(1);
         abort_unless($school,409);
-        // Never accept credentials, module flags, school IDs, release state or sync values on this endpoint.
+        // Older identity-only requests cannot change operational settings.
+        $full=$request->input('platform_form')==='settings';
+        $sync=null;
+        if ($full) {
+            $request->validate(['modules'=>'nullable|array','modules.*'=>['string','distinct',Rule::in(array_keys(SchoolPortalSettings::MODULES))]]);
+            if ($request->boolean('apply_sync')) {
+                abort_unless(Schema::hasTable('school_sync_settings'),409);
+                $sync=$request->validate([
+                    'teacher_group'=>'required|string|max:200','administration_group'=>'required|string|max:200|different:teacher_group',
+                    'min_teachers'=>'required|integer|between:1,100000','min_administration'=>'required|integer|between:1,100000',
+                    'min_total'=>'required|integer|between:1,200000','service_accounts'=>'nullable|string|max:3000',
+                    'student_email_domain'=>['nullable','string','max:253',fn($a,$v,$fail)=>SchoolPortalSettings::validPortalHost($v)?:$fail('Ongeldig e-maildomein.')],
+                    'student_class_codes'=>'nullable|string|max:30000',
+                ]);
+                $codes=SchoolPortalSettings::splitIdentifiers($sync['student_class_codes']??'');
+                foreach ($codes as $code) if (mb_strlen($code)>200 || preg_match('/[\x00-\x1f\x7f]/',$code)) return back()->withInput()->withErrors(['student_class_codes'=>'Ongeldige klascode.']);
+                if (!$codes && !$request->boolean('all_classes')) return back()->withInput()->withErrors(['student_class_codes'=>'Selecteer klassen of bevestig dat alle officiële klassen worden gebruikt.']);
+                $sync['student_class_codes']=implode("\n",$codes);
+                $sync['service_accounts']=$sync['service_accounts']??'';
+            }
+        }
         $input=$request->only(['school_name','campus','city','portal_name']);
         $validator=Validator::make($input,[
             'school_name'=>'required|string|max:180','campus'=>'nullable|string|max:120',
@@ -446,10 +477,31 @@ final class PlatformSchoolsController extends Controller
         ]);
         if ($validator->fails()) return back()->withErrors($validator)->withInput($input);
         $values=$validator->validated()+['campus'=>null];
-        DB::transaction(function()use($values,$school,$actor){
+        if ($full) $values['modules']=json_encode(array_values($request->input('modules',[])??[]),JSON_THROW_ON_ERROR);
+        DB::transaction(function()use($values,$school,$actor,$sync){
             abort_unless(DB::table('scholen')->where('id',1)->lockForUpdate()->first(['id']),404);
-            $old=DB::table('school_portal_settings')->where('school_id',1)->lockForUpdate()->first(['school_id','school_name','campus','city','portal_name']);
+            $old=DB::table('school_portal_settings')->where('school_id',1)->lockForUpdate()->first(['school_id','school_name','campus','city','portal_name','modules']);
             $changed=[];
+            if ($sync!==null) {
+                $active=app(SchoolPortalSettings::class)->sync()['groups'];
+                $proposed=[$sync['teacher_group']=>'leerkracht',$sync['administration_group']=>'administratie'];
+                $pair=[array_search('leerkracht',$active,true)=>'leerkracht',array_search('administratie',$active,true)=>'administratie'];
+                if ($proposed!=$pair) {
+                    if (count($active)!==2 || !StaffSyncSources::ready()) {
+                        throw \Illuminate\Validation\ValidationException::withMessages(['teacher_group'=>'Beheer deze bronnen via Personeelssynchronisatie.']);
+                    }
+                    $groups=StaffSyncSources::normalize([
+                        ['name'=>$sync['teacher_group'],'role'=>'leerkracht'],['name'=>$sync['administration_group'],'role'=>'administratie'],
+                    ]);
+                    StaffSyncSources::stage($groups);
+                    $sync['teacher_group']=array_search('leerkracht',$active,true);
+                    $sync['administration_group']=array_search('administratie',$active,true);
+                    session()->flash('groups_staged',true);
+                }
+                DB::table('school_sync_settings')->upsert([['school_id'=>1,'created_at'=>now(),'updated_at'=>now()]+$sync],
+                    ['school_id'],[...array_keys($sync),'updated_at']);
+                $changed[]='sync_settings';
+            }
             foreach ($values as $key=>$value) if (!$old || $old->$key!==$value) $changed[]=$key;
             $values+=['updated_by'=>$actor,'updated_at'=>now()];
             if ($old) {
@@ -466,7 +518,7 @@ final class PlatformSchoolsController extends Controller
                 'changed_fields'=>json_encode($changed,JSON_THROW_ON_ERROR),'created_at'=>now(),
             ]);
         },3);
-        return redirect()->route('platform.schools.edit',1)->with('success','Schoolidentiteit en vormgeving opgeslagen. De technische koppelingen zijn ongewijzigd.');
+        return redirect()->route('platform.schools.edit',1)->with('success',session('groups_staged')?'Personeelsgroepen voorgesteld. Test en activeer ze via Personeelssynchronisatie. Andere wijzigingen zijn opgeslagen.':($full && !$sync?'Schoolidentiteit en modules opgeslagen. Synchronisatie ongewijzigd.':'Schoolinstellingen opgeslagen.'));
     }
 
 }

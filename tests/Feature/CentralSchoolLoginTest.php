@@ -480,4 +480,43 @@ final class CentralSchoolLoginTest extends TestCase
         $this->assertDatabaseHas('users',['schoolid'=>2,'smartschool_gebruikersnaam'=>'nieuw','groupId'=>2,'allowed_login'=>0]);
         self::assertFalse(SchoolContext::canRunSchool(2));
     }
+
+    public function test_primary_campus_uses_shared_form_and_school_scoped_operational_settings(): void
+    {
+        (require database_path('migrations/2026_12_08_050000_create_school_sync_settings.php'))->up();
+        (require database_path('migrations/2026_12_08_000004_create_school_task_settings.php'))->up();
+        (require database_path('migrations/2026_12_16_210000_create_campus_admin_grants.php'))->up();
+        $base=self::ORIGIN.'/platform/scholen/1/';
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf']);
+        $this->get($base.'instellen')->assertOk()->assertViewIs('platform.school-edit')
+            ->assertSee('Synchronisatiebronnen')->assertSee('ICT-beheerders')->assertSee('Planning bewaren')
+            ->assertSee('Administratie Campus Speelhof')->assertDontSee('synthetic-secret');
+        $post=['_token'=>'csrf','platform_form'=>'settings','school_name'=>'Testschool A','city'=>'Teststad',
+            'portal_name'=>'Testportaal A','modules'=>['lvs','bibliotheek'],'teacher_group'=>'Leerkrachten Atheneum Sint-Truiden',
+            'administration_group'=>'Administratie Campus Speelhof','min_teachers'=>75,'min_administration'=>10,'min_total'=>90,
+            'student_class_codes'=>'A1','service_accounts'=>'ict','student_email_domain'=>'example.be'];
+        $this->post($base.'instellen',$post)->assertRedirect($base.'instellen');
+        $this->assertDatabaseCount('school_sync_settings',0);
+        $this->post($base.'instellen',$post+['apply_sync'=>1])->assertRedirect($base.'instellen');
+        $settings=new \App\Services\SchoolPortalSettings();
+        self::assertSame(75,$settings->sync()['min_teachers']);
+        self::assertSame(['A1'],$settings->sync()['class_codes']);
+        self::assertFalse($settings->moduleEnabled('ema'));
+        self::assertTrue($settings->moduleEnabled('beheer'));
+        self::assertTrue($settings->moduleEnabled('lvs'));
+        $this->assertDatabaseMissing('school_sync_settings',['school_id'=>2]);
+        $this->assertDatabaseHas('school_portal_settings',['school_id'=>2,'modules'=>'["lvs","bibliotheek"]']);
+        $tasks=[];
+        foreach (\App\Services\SchoolTaskPlan::TASKS as $key=>$task) {
+            if (!in_array($key,['ad_sync','nightly_report'],true)) $tasks[$key]=['time'=>$task['time'],'enabled'=>1];
+        }
+        $tasks['birthdays']['time']='02:25';
+        unset($tasks['library_reminders']['enabled']);
+        $this->post(route('platform.schools.tasks.update',1),['_token'=>'csrf','tasks'=>$tasks])->assertRedirect($base.'instellen');
+        $plan=\App\Services\SchoolTaskPlan::forSchool(1);
+        self::assertSame('02:25',$plan['birthdays']['time']);
+        self::assertFalse($plan['library_reminders']['enabled']);
+        $this->assertDatabaseMissing('school_task_settings',['school_id'=>2]);
+        self::assertFalse(SchoolContext::canRunSchool(2));
+    }
 }

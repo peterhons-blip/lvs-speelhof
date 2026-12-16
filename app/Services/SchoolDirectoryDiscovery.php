@@ -9,12 +9,13 @@ final class SchoolDirectoryDiscovery
 {
     public function discover(int $school,int $actor,array $input): array
     {
-        if (!SchoolContext::mayManagePlatform($actor) || $school<=1 || LocalSchoolDemo::enabled() || !app()->environment('production')) throw new \RuntimeException('Discovery not permitted');
-        $row=DB::table('school_portal_settings')->where('school_id',$school)->first();
-        if (!$row || $row->smartschool_host!==$input['host'] || !SchoolPortalSettings::validSmartschoolHost($row->smartschool_host) || !SchoolPortalSettings::validSoapPath($input['path'])) throw new \RuntimeException('Save the platform first');
+        if (!SchoolContext::mayManagePlatform($actor) || $school<1 || LocalSchoolDemo::enabled() || !app()->environment('production')) throw new \RuntimeException('Discovery not permitted');
         $saved=SchoolConnections::saved($school,'smartschool');
-        if ($saved && ($saved['wsdl']!=='https://'.$input['host'].$input['path'])) throw new \RuntimeException('Platform mismatch');
-        $secret=$saved['accesscode']??$input['accesscode']??null;
+        $row=$school===1 ? (object)['smartschool_host'=>parse_url($saved['url']??'',PHP_URL_HOST)] : DB::table('school_portal_settings')->where('school_id',$school)->first();
+        if ($school===1 && !$saved) throw new \RuntimeException('Save Smartschool first');
+        if (!$row || !$row->smartschool_host || $row->smartschool_host!==$input['host'] || !SchoolPortalSettings::validSmartschoolHost($row->smartschool_host) || !SchoolPortalSettings::validSoapPath($input['path'])) throw new \RuntimeException('Save the platform first');
+        if ($saved && (($saved['sync_wsdl']??$saved['wsdl'])!=='https://'.$input['host'].$input['path'])) throw new \RuntimeException('Platform mismatch');
+        $secret=$saved['sync_accesscode']??$saved['accesscode']??$input['accesscode']??null;
         if (!$secret && $row->soap_accesscode) $secret=Crypt::decryptString($row->soap_accesscode);
         if (!$secret) throw new \RuntimeException('Missing accesscode');
         $client=new \SoapClient('https://'.$row->smartschool_host.$input['path'],[

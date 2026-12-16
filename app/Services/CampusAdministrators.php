@@ -9,11 +9,11 @@ class CampusAdministrators
 {
     public function candidates(int $school): array
     {
-        if (!app()->environment('production') || LocalSchoolDemo::enabled() || $school<=1) throw new \RuntimeException();
+        if (!app()->environment('production') || LocalSchoolDemo::enabled() || $school<1) throw new \RuntimeException();
         [$client,$code,$sync]=SchoolReadiness::syncSource($school);
         $exclude=array_map('mb_strtolower',SchoolPortalSettings::splitIdentifiers($sync->service_accounts??null));
         $people=[];
-        foreach ([$sync->teacher_group=>'leerkracht',$sync->administration_group=>'administratie'] as $group=>$role) {
+        foreach (($sync->groups??[$sync->teacher_group=>'leerkracht',$sync->administration_group=>'administratie']) as $group=>$role) {
             $raw=$client->getAllAccountsExtended($code,(string)$group,'1');
             $rows=is_array($raw)?$raw:json_decode(str_replace(':"""',':""',(string)$raw),true,512,JSON_THROW_ON_ERROR);
             if (!is_array($rows) || !array_is_list($rows) || !$rows) throw new \RuntimeException();
@@ -47,8 +47,8 @@ class CampusAdministrators
         $entry=$selection!==null?($this->candidates($school)[$selection]??null):null;
         abort_unless($grant || $entry,422);
         DB::transaction(function() use($school,$actor,$entry,$grant){
-            abort_unless($school>1 && SchoolContext::mayManagePlatform($actor) && !SchoolContext::canRunSchool($school)
-                && DB::table('school_portal_settings')->where('school_id',$school)->lockForUpdate()->first(),403);
+            abort_unless($school>=1 && SchoolContext::mayManagePlatform($actor)
+                && DB::table('scholen')->where('id',$school)->lockForUpdate()->first(),403);
             $ict=DB::table('groups')->whereIn('groupname',['ICT-coördinator','ict_coordinator'])->sole()->id;
             $users=DB::table('users')->where('schoolid',$school);
             $grants=DB::table('campus_admin_grants')->where('school_id',$school);
@@ -58,6 +58,11 @@ class CampusAdministrators
                 $id=$link->user_id;
                 $user=$users->where('id',$id)->lockForUpdate()->first();
                 abort_unless($user && (int)$user->groupId===(int)$ict,409);
+                if (SchoolContext::canRunSchool($school)) {
+                    abort_if((int)$id===$actor || SchoolContext::mayManagePlatform((int)$id),403);
+                    abort_unless(DB::table('users')->where('schoolid',$school)->where('id','<>',$id)->where('groupId',$ict)
+                        ->where('allowed_login',1)->where('smartschool_active',1)->exists(),409);
+                }
                 $users->update(['groupId'=>$link->previous_group,'allowed_login'=>($user->allowed_login && $user->smartschool_active && $link->previous_login)?1:0,'updated_at'=>now()]);
                 $grants->delete();
             } else {
@@ -71,6 +76,7 @@ class CampusAdministrators
                 if ($user) {
                     abort_unless((int)$user->smartschool_active===1 && (int)$user->groupId!==(int)$ict,409);
                     $id=$user->id;
+                    if (SchoolContext::canRunSchool($school)) abort_if(SchoolContext::mayManagePlatform((int)$id) || !(int)$user->allowed_login,403);
                     $previous=$user->groupId;
                     $users->where('id',$id)->update($fields);
                 } else {
@@ -80,6 +86,7 @@ class CampusAdministrators
                         'voornaam'=>$p['first'],'name'=>$p['last'],'email'=>StaffAccountIdentity::emailForNewAccount($school,$username,$p['email']),
                         'password'=>Hash::make(Str::random(64)),'created_at'=>now()]);
                 }
+                if (SchoolContext::canRunSchool($school)) abort_if(SchoolContext::mayManagePlatform((int)$id),403);
                 DB::table('campus_admin_grants')->insert(['school_id'=>$school,'user_id'=>$id,'actor_id'=>$actor,
                     'previous_group'=>$previous,'previous_login'=>(int)($user->allowed_login??0),'created_at'=>now()]);
             }

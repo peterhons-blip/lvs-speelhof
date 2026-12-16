@@ -24,6 +24,7 @@ final class SchoolPortalSettings
     ];
 
     private ?object $loaded=null;
+    private ?array $primaryModules=null;
 
     /** Presentation only: keep administrative name and campus editable separately. */
     public static function displayName(?string $name,?string $campus): string
@@ -145,7 +146,16 @@ final class SchoolPortalSettings
 
     public function moduleEnabled(string $module): bool
     {
-        if (SchoolContext::id()===1) return true;
+        if (SchoolContext::id()===1) {
+            if (!isset(self::MODULES[$module]) || !CentralSchoolSession::enabled()) return true;
+            if ($this->primaryModules===null) {
+                $json=Schema::hasColumn('school_portal_settings','modules')
+                    ?DB::table('school_portal_settings')->where('school_id',1)->value('modules'):null;
+                $this->primaryModules=$json===null?array_keys(self::MODULES):json_decode($json,true,512,JSON_THROW_ON_ERROR);
+            }
+            $enabled=$this->primaryModules;
+            return in_array($module,$enabled,true) && ($module!=='persoonlijke_bibliotheek'||in_array('bibliotheek',$enabled,true));
+        }
         if (in_array($module,['dashboard','beheer'],true)) return true;
         if (!array_key_exists($module,self::MODULES)) return false;
         $enabled=json_decode($this->row()->modules,true,512,JSON_THROW_ON_ERROR);
@@ -176,15 +186,15 @@ final class SchoolPortalSettings
 
     public function sync(): array
     {
-        if (SchoolContext::id()===1) return [
+        $row=Schema::hasTable('school_sync_settings')?DB::table('school_sync_settings')->where('school_id',SchoolContext::id())->first():null;
+        if (!$row && SchoolContext::id()===1) return [
             'groups'=>StaffSyncSources::active(['Leerkrachten Atheneum Sint-Truiden'=>'leerkracht','Administratie Campus Speelhof'=>'administratie']),
             'min_teachers'=>80,'min_administration'=>10,'min_total'=>100,'class_codes'=>[],
             'student_email_domain'=>'atheneumsinttruiden.be','service_accounts'=>['ict','lvs','bib','beleid'],
         ];
-        $row=DB::table('school_sync_settings')->where('school_id',SchoolContext::id())->first();
         if (!$row || !$row->teacher_group || !$row->administration_group || $row->teacher_group===$row->administration_group) throw new RuntimeException('Personeelsgroepen zijn niet eenduidig geconfigureerd.');
         $classes=self::splitIdentifiers($row->student_class_codes);
-        if (!$classes) throw new RuntimeException('Geen gecontroleerde lijst met leerlingklassen voor deze school.');
+        if (!$classes && SchoolContext::id()!==1) throw new RuntimeException('Geen gecontroleerde lijst met leerlingklassen voor deze school.');
         return [
             'groups'=>StaffSyncSources::active([$row->teacher_group=>'leerkracht',$row->administration_group=>'administratie']),
             'min_teachers'=>(int)$row->min_teachers,'min_administration'=>(int)$row->min_administration,'min_total'=>(int)$row->min_total,

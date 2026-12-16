@@ -42,7 +42,14 @@ final class SchoolReadiness
     {
         $cfg=SchoolConnections::saved($id,'smartschool');
         $sync=Schema::hasTable('school_sync_settings')?DB::table('school_sync_settings')->where('school_id',$id)->first():null;
-        $host=DB::table('school_portal_settings')->where('school_id',$id)->value('smartschool_host');
+        if ($id===1) {
+            $active=app(SchoolPortalSettings::class)->sync();
+            $sync=(object)['teacher_group'=>array_search('leerkracht',$active['groups'],true),
+                'administration_group'=>array_search('administratie',$active['groups'],true),
+                'service_accounts'=>implode("\n",$active['service_accounts']),'student_class_codes'=>'',
+                'groups'=>$active['groups']];
+        }
+        $host=$id===1?CentralSchoolSession::school(1)?->host:DB::table('school_portal_settings')->where('school_id',$id)->value('smartschool_host');
         $wsdl=$cfg['sync_wsdl']??$cfg['wsdl']??'';
         $url='https://'.$host;
         if (!$sync || !$cfg || !$host || !SchoolPortalSettings::validSmartschoolHost($host)
@@ -50,7 +57,7 @@ final class SchoolReadiness
             throw new \RuntimeException('Controleer de schoolkoppeling.');
         }
         $classes=SchoolPortalSettings::splitIdentifiers($sync->student_class_codes);
-        if (!$classes || !$sync->teacher_group || !$sync->administration_group || $sync->teacher_group===$sync->administration_group) throw new \RuntimeException();
+        if ((!$classes && $id!==1) || !$sync->teacher_group || !$sync->administration_group || $sync->teacher_group===$sync->administration_group) throw new \RuntimeException();
         $client=new \SoapClient($wsdl,['trace'=>false,'exceptions'=>true,'connection_timeout'=>8,
             'stream_context'=>stream_context_create(['http'=>['timeout'=>12,'follow_location'=>0]])]);
         $code=$cfg['sync_accesscode']??$cfg['accesscode'];

@@ -8,6 +8,8 @@
 @endsection
 @section('content')
 @php
+    $primary = (int)$record->id===1;
+    $live = \App\Services\SchoolContext::canRunSchool((int)$record->id);
     $demo = \App\Services\LocalSchoolDemo::enabled();
     $schoolName = \App\Services\SchoolPortalSettings::displayName($settings->school_name??$record->schoolnaam,$settings->campus??null);
     $selectedModules = (array)old('modules',old('platform_form')==='settings'?[]:$selected);
@@ -18,7 +20,7 @@
     $portalSlug = \App\Services\SchoolPortalSlug::forSchool((int)$record->id,$settings->portal_slug??null);
     $profile = \App\Services\SchoolConnections::saved((int)$record->id,'smartschool');
     $oauthReady = $central?\App\Services\CentralSchoolSession::oauthReady((int)$record->id):(!empty($settings->oauth_client_id) && !empty($settings->has_oauth_secret));
-    $soapReady = $profile!==null || (!empty($settings->has_soap_secret) && !empty($settings->soap_path));
+    $soapReady = ($primary && filled(config('services.smartschool.accesscode')) && filled(config('services.smartschool.wsdl'))) || $profile!==null || (!empty($settings->has_soap_secret) && !empty($settings->soap_path));
     $portalHost = $settings->portal_host??'';
     $portalLink = \App\Services\SchoolPortalLink::forSchool((int)$record->id,$record->schoolnaam,$portalHost);
     $future = ['bestellingen','edbi','onboarding','nascholingen'];
@@ -55,7 +57,7 @@
     <div class="platform-overview">
         <div class="platform-metric"><span>Smartschool-configuratie</span><strong>{{ $oauthReady&&$soapReady?'Ingevuld':'Nog niet volledig' }}</strong><span>OAuth: {{ $oauthReady?'ingevuld':'ontbreekt' }} · SOAP: {{ $soapReady?'ingevuld':'ontbreekt' }}</span></div>
         <div class="platform-metric"><span>Geselecteerde modules</span><strong>{{ $activeModules }} van {{ count($modules) }}</strong><span>Toegang blijft afhankelijk van vrijgave en rechten.</span></div>
-        <div class="platform-metric"><span>Ingeplande taken</span><strong>{{ $activeTasks }} van {{ count($tasks) }}</strong><span>Uitvoering momenteel {{ $demo?'uitgeschakeld in testmodus':'geblokkeerd tot vrijgave' }}.</span></div>
+        <div class="platform-metric"><span>Ingeplande taken</span><strong>{{ $activeTasks }} van {{ count($tasks) }}</strong><span>Uitvoering momenteel {{ $demo?'uitgeschakeld in testmodus':($live?'vrijgegeven':'geblokkeerd tot vrijgave') }}.</span></div>
     </div>
     <nav class="platform-jump" aria-label="Schoolinstellingen">
         <a href="#identiteit">Schoolidentiteit</a><a href="#smartschool">Smartschool</a>
@@ -82,8 +84,8 @@
                 @if($central)
                     <div class="platform-field is-wide">
                         <label for="portal_slug">Unieke schoolcode</label>
-                        <input id="portal_slug" name="portal_slug" value="{{ old('portal_slug',$portalSlug) }}" class="platform-mono" maxlength="80" pattern="[a-z0-9]+(-[a-z0-9]+)*" required autocapitalize="off" spellcheck="false">
-                        <small>Gebruik kleine letters, cijfers en koppeltekens. Een wijziging verandert de vaste aanmeldlink.</small>
+                        <input id="portal_slug" @readonly($primary) name="portal_slug" value="{{ old('portal_slug',$portalSlug) }}" class="platform-mono" maxlength="80" pattern="[a-z0-9]+(-[a-z0-9]+)*" required autocapitalize="off" spellcheck="false">
+                        <small>{{ $primary?'De bestaande aanmeldlink blijft behouden.':'Gebruik kleine letters, cijfers en koppeltekens. Een wijziging verandert de vaste aanmeldlink.' }}</small>
                     </div>
                     <div class="platform-field is-wide">
                         <label for="school-login-url">Aanmeldlink (opgeslagen schoolcode)</label>
@@ -101,12 +103,12 @@
                     <a class="library-button library-button-secondary" href="{{ route('platform.connections',[$record->id,'smtp']) }}">E-mailinstellingen (SMTP)</a>
                 @endif
             <div class="platform-field"><label for="smartschool_host">Smartschool-host</label>
-            <input id="smartschool_host" name="smartschool_host" value="{{ $settings->smartschool_host??'' }}" required @readonly($profile!==null)></div>
-            <input type="hidden" id="soap_path" name="soap_path" value="{{ $profile ? substr($profile['wsdl'],strlen($profile['url'])) : ($settings->soap_path??'/Webservices/V3?wsdl') }}">
+            <input id="smartschool_host" name="smartschool_host" value="{{ $settings->smartschool_host??'' }}" required @readonly($primary || $profile!==null)></div>
+            <input type="hidden" id="soap_path" name="soap_path" value="{{ $profile ? substr($profile['sync_wsdl']??$profile['wsdl'],strlen($profile['url'])) : ($settings->soap_path??'/Webservices/V3?wsdl') }}">
             <input type="hidden" id="soap_accesscode" value="">
             <input type="hidden" name="smartschool_sender" value="{{ $settings->smartschool_sender??'' }}">
             <p>Callback-URL voor Smartschool <code>{{ ($central?$centralOrigin:'https://'.$portalHost).'/auth/smartschool/callback' }}</code></p>
-            <div class="platform-info"><p><strong>Beveiliging en teststatus</strong></p><p>Geheime waarden worden versleuteld opgeslagen en nooit opnieuw getoond. Wijzig de Smartschool-host alleen wanneer je zeker bent dat dit het juiste platform is.</p><p>Een ingevulde OAuth- of SOAP-configuratie betekent nog niet dat de koppeling getest of door Smartschool vrijgegeven is. Externe berichten voor deze tweede school blijven voorlopig geblokkeerd.</p></div>
+            <div class="platform-info"><p><strong>Beveiliging en teststatus</strong></p><p>Geheime waarden worden versleuteld opgeslagen en nooit opnieuw getoond. Wijzig de Smartschool-host alleen wanneer je zeker bent dat dit het juiste platform is.</p><p>Een ingevulde OAuth- of SOAP-configuratie betekent nog niet dat de koppeling getest of door Smartschool vrijgegeven is. @unless($live) Externe berichten blijven geblokkeerd tot de vrijgave. @endunless</p></div>
         </section>
 
         @if($syncReady)
@@ -133,7 +135,7 @@
                 </details>
                 <div id="ss-classes" hidden>
                     <h3>Officiële leerlingklassen</h3>
-                    <p class="platform-muted">Vink alleen de officiële klassen aan die bij deze campus horen. Voor Tichelrij selecteer je dus de klassen van het 1ste en 2de jaar. Alleen deze klascodes worden gebruikt bij de leerlingenimport.</p>
+                    <p class="platform-muted">Vink alleen de officiële klassen aan die bij deze campus horen. Alleen deze klascodes worden gebruikt bij de leerlingenimport.</p>
                     <div class="platform-row-actions"><label><input id="ss-all-classes" type="checkbox"> Alle officiële klassen selecteren</label><span id="ss-class-count"></span></div>
                     <div id="ss-class-list" class="platform-choice-grid" style="max-height:360px;overflow:auto;margin-top:12px"></div>
                     <p class="platform-muted">De groepscodes worden automatisch overgenomen. Controleer de selectie en klik daarna op <strong>Schoolinstellingen bewaren</strong>.</p>
@@ -195,8 +197,22 @@
                 </div>
             </div>
             <div class="platform-info">
+                @if($primary)
+                <p><strong>Actieve school · wijzigingen aan synchronisaties</strong></p>
+                <p>Nieuwe personeelsgroepen moet je eerst testen en activeren via Personeelssynchronisatie. Drempels en de klasselectie gelden vanaf de volgende synchronisatie.</p>
+                @if(count($activeGroups)>2)
+                    <p>Er zijn meerdere groepen per rol. Beheer ze via Personeelssynchronisatie.</p>
+                @endif
+                <p><label><input type="checkbox" name="all_classes" value="1" @checked(!filled($sync->student_class_codes))> Gebruik alle officiële klassen als de lijst met klascodes leeg is.</label></p>
+                <p><label><input type="checkbox" name="apply_sync" value="1"> Ook de synchronisatie-instellingen bewaren. Ik heb de selectie gecontroleerd.</label></p>
+                <div class="platform-row-actions">
+                    <a class="library-button library-button-secondary" href="{{ route('beheer.staff-sync.index') }}">Personeelssynchronisatie</a>
+                    <a class="library-button library-button-secondary" href="{{ route('beheer.smartschool-sync.index') }}">Leerlingensynchronisatie</a>
+                </div>
+                @else
                 <p><strong>Stap 2 · Bewaar en test vóór vrijgave</strong></p>
                 <p>Bewaar de geselecteerde groepen, klascodes en veiligheidsdrempels. Voer daarna eerst een testsynchronisatie uit en controleer de aantallen. De geplande taken voeren niets uit zolang de school niet technisch is vrijgegeven.</p>
+                @endif
             </div>
         </section>
         @endif
@@ -220,7 +236,7 @@
             </div>
         </section>
         <div class="platform-save-bar">
-            <div class="platform-actions"><span class="platform-muted">Bewaar schoolidentiteit, koppelingen, synchronisaties en modules samen.</span><button type="submit" class="library-button library-button-primary">Schoolinstellingen bewaren</button></div>
+            <div class="platform-actions"><span class="platform-muted">{{ $primary?'Schoolidentiteit en modules worden bewaard. Vink wijzigingen aan synchronisaties apart aan.':'Bewaar schoolidentiteit, synchronisaties en modules samen.' }}</span><button type="submit" class="library-button library-button-primary">Schoolinstellingen bewaren</button></div>
         </div>
     </form>
 
@@ -253,7 +269,7 @@
         @if(\App\Services\SchoolReadiness::state((int)$record->id)==='blocked')
             <p>Deblokkeer eerst deze school om een beheerder toe te voegen.</p>
         @else
-        <p class="platform-muted">De lijst gebruikt de opgeslagen personeelsgroepen van deze campus.</p>
+        <p class="platform-muted">De lijst gebruikt de actieve personeelsgroepen van deze campus.</p>
         <form id="campus-ict-form" method="post" action="{{ route('platform.schools.ict',$record->id) }}">
             @csrf
             <button type="button" class="library-button library-button-primary" id="ict-fetch">Personeel ophalen uit Smartschool</button>
@@ -291,17 +307,31 @@
     @if($tasksReady)
     <section id="taken" class="platform-section">
         <div class="platform-section-head"><span class="platform-section-number" aria-hidden="true">{{ isset($admins)?'06':'05' }}</span><div><h2>Geplande taken</h2><p>Stel per taak het gewenste tijdstip voor deze school in (Europe/Brussels).</p></div></div>
-        <div class="platform-info"><p>De planning is schoolspecifiek. Een tijdstip instellen of een taak aanvinken geeft nog geen toestemming om uit te voeren: de automatische uitvoering blijft geblokkeerd tot de school afzonderlijk is getest en vrijgegeven.</p></div>
+        @if($live)
+        <div class="platform-info"><p>De planning geldt voor deze campus. Active Directory en het dagrapport beheer je samen met de uitvoeringsopties.</p>
+            <div class="platform-row-actions">
+                <a class="library-button library-button-secondary" href="{{ route('beheer.scheduled-tasks.index') }}">Geplande taken en historiek</a>
+                <a class="library-button library-button-secondary" href="{{ route('beheer.birthdays.index') }}">Verjaardagen en 18-jarigen</a>
+            </div>
+        </div>
+        @else
+        <div class="platform-info"><p>De planning wordt bewaard. De taken starten pas na vrijgave van deze school.</p></div>
+        @endif
         <form method="post" action="{{ route('platform.schools.tasks.update',$record->id) }}">
             @csrf
             <div class="platform-task-grid">
-                @foreach($tasks as $key=>$task)
+                @foreach(collect($tasks)->sortBy(fn($item)=>$item['time']??'99:99') as $key=>$task)
+                @if($live && in_array($key,['ad_sync','nightly_report'],true))
+                    <div class="platform-task"><strong>{{ $task['label'] }}</strong><span>{{ $task['time'] }} · {{ $task['enabled']?'Aan':'Uit' }}</span>
+                        <a href="{{ route('beheer.scheduled-tasks.index') }}">Instellingen wijzigen</a></div>
+                    @continue
+                @endif
                 <div class="platform-task">
                     <label class="platform-task-toggle"><input type="checkbox" name="tasks[{{ $key }}][enabled]" value="1" @checked($task['enabled'])><strong>{{ $task['label'] }}</strong></label>
                     @if($task['time']!==null)
                         <div class="platform-task-time"><label for="task-time-{{ $key }}">Dagelijks om</label><input id="task-time-{{ $key }}" type="time" name="tasks[{{ $key }}][time]" value="{{ old('tasks.'.$key.'.time',$task['time']) }}" required></div>
                     @else
-                        <input type="hidden" name="tasks[{{ $key }}][time]" value=""><span class="platform-muted">Elke minuut, uitsluitend na vrijgave.</span>
+                        <input type="hidden" name="tasks[{{ $key }}][time]" value=""><span class="platform-muted">Elke minuut.</span>
                     @endif
                 </div>
                 @endforeach
@@ -316,7 +346,7 @@
         <div class="platform-section-head"><span class="platform-section-number" aria-hidden="true">{{ isset($admins)?'07':'06' }}</span><div><h2>Schoollogo</h2><p>Het logo wordt getoond in het eigen schoolportaal en op de aanmeldpagina.</p></div></div>
         <div class="platform-logo-grid">
             <div class="platform-logo-preview">
-                @if(\App\Services\SchoolBrand::hasLogo((int)$record->id))<img src="{{ route('platform.schools.logo',$record->id) }}" alt="Huidig schoollogo">@else<span>Nog geen schoollogo ingesteld</span>@endif
+                @if(\App\Services\SchoolBrand::hasLogo((int)$record->id))<img src="{{ route('platform.schools.logo',$record->id) }}" alt="Huidig schoollogo">@elseif($primary && !empty($brandLogo))<img src="{{ $brandLogo }}" alt="Huidig schoollogo">@else<span>Nog geen schoollogo ingesteld</span>@endif
             </div>
             <form method="post" enctype="multipart/form-data" action="{{ route('platform.schools.logo.upload',$record->id) }}">
                 @csrf

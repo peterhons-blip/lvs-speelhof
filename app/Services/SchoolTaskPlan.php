@@ -23,17 +23,18 @@ final class SchoolTaskPlan
     public static function forSchool(int $school): array
     {
         if ($school<1) throw new \LogicException('Invalid school ID.');
-        $rows=$school!==1 && Schema::hasTable('school_task_settings')?DB::table('school_task_settings')->where('school_id',$school)->get()->keyBy('task_key'):collect();
+        $rows=Schema::hasTable('school_task_settings')?DB::table('school_task_settings')->where('school_id',$school)->get()->keyBy('task_key'):collect();
         $result=[];
         foreach (self::TASKS as $key=>$task) {
             $row=$rows->get($key);
             $result[$key]=$task+['key'=>$key];
-            $result[$key]['time']=$school===1?$task['time']:($row?->run_at??$task['time']);
-            $result[$key]['enabled']=$school===1 || (bool)($row?->enabled??false);
+            $result[$key]['time']=$row?->run_at??$task['time'];
+            $result[$key]['enabled']=$row?(bool)$row->enabled:$school===1;
             $result[$key]['released']=SchoolContext::canRunSchool($school);
         }
         $night=NightlyReport::settings($school);
         foreach (['ad_sync'=>['ad_enabled','ad_time'],'nightly_report'=>['mail_enabled','mail_time']] as $key=>[$enabled,$time]) {
+            if ($school!==1 && $rows->has($key)) continue;
             $result[$key]['enabled']=$school===1 && app()->environment('production') && (bool)$night[$enabled];
             $result[$key]['time']=$night[$time];
         }
