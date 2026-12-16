@@ -55,6 +55,11 @@ class SmartschoolController extends Controller
             'state' => $state,
         ]);
 
+        \Illuminate\Support\Facades\Log::info('Smartschool OAuth redirect', [
+            'school_id' => SchoolContext::id(),
+            'pending_school_id' => $request->session()->get(Central::PENDING),
+            'destination_host' => parse_url($this->oauthUrl, PHP_URL_HOST),
+        ]);
         return redirect("{$this->oauthUrl}/OAuth?{$query}");
     }
 
