@@ -44,7 +44,7 @@
                     @include('partials.portal-preview-picker')
                 @endif
                 @if(!session('portal_preview') && app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && \App\Services\SchoolContext::mayManagePlatform(app(\App\Services\LibraryAccess::class)->staffId(request())??0))
-                    <a href="{{ route('platform.schools.index') }}" class="portal-logout portal-platform-link" @if(request()->routeIs('platform.*')) aria-current="page" @endif>Platformbeheer</a>
+                    <a href="{{ route('platform.schools.index') }}" class="portal-logout portal-platform-link" @if(request()->routeIs('platform.*') && !request()->routeIs('platform.connections')) aria-current="page" @endif>Platformbeheer</a>
                 @endif
                 <a href="{{ route('logout') }}" class="portal-logout">Uitloggen</a>
             </div>
@@ -236,8 +236,8 @@
                     @endif
                     @if(app(\App\Services\LibraryAccess::class)->isManager(request()))
                     <div class="portal-nav-module">
-                        <a href="{{ route('beheer.dashboard') }}" class="portal-nav-link {{ request()->routeIs('beheer.*') ? 'is-current' : '' }}" @if(request()->routeIs('beheer.*')) aria-expanded="true" @endif><span class="portal-nav-icon" aria-hidden="true">⚙</span> Beheer</a>
-                        @if(request()->routeIs('beheer.*'))
+                        <a href="{{ route('beheer.dashboard') }}" class="portal-nav-link {{ request()->routeIs('beheer.*','platform.connections') ? 'is-current' : '' }}" @if(request()->routeIs('beheer.*','platform.connections')) aria-expanded="true" @endif><span class="portal-nav-icon" aria-hidden="true">⚙</span> Beheer</a>
+                        @if(request()->routeIs('beheer.*','platform.connections'))
                         <nav class="portal-nav-submenu" aria-label="Portaalbeheer">
                                 <a href="{{ route('beheer.dashboard') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.dashboard') ? 'is-active' : '' }}">Overzicht</a>
                                 @if((app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.classes.manage')) || (app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.students.manage')) || (Route::has('beheer.coaccounts.index') && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.view')) || (app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.student_sync.manage')) || (app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.ad.manage')))
@@ -302,6 +302,13 @@
                                     @endif
                                     @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.scheduled_tasks.view'))
                                     <a href="{{ route('beheer.scheduled-tasks.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.scheduled-tasks.*') ? 'is-active' : '' }}">Geplande taken</a>
+                                    @endif
+                                    @if(!session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && \App\Services\SchoolContext::mayManagePlatform(app(\App\Services\LibraryAccess::class)->staffId(request())??0) && \Illuminate\Support\Facades\Schema::hasTable('school_connections'))
+                                        @php($connectionSchool = request()->routeIs('platform.connections') ? (int)request()->route('school') : \App\Services\SchoolContext::id())
+                                        @foreach(['smartschool'=>'Smartschool-instellingen','smtp'=>'E-mailinstellingen (SMTP)'] as $connectionKind=>$connectionLabel)
+                                            @php($connectionActive = request()->routeIs('platform.connections') && request()->route('kind')===$connectionKind)
+                                            <a href="{{ route('platform.connections',[$connectionSchool,$connectionKind]) }}" class="portal-nav-subitem {{ $connectionActive ? 'is-active' : '' }}" @if($connectionActive) aria-current="page" @endif>{{ $connectionLabel }}</a>
+                                        @endforeach
                                     @endif
                                 </div>
                                 @endif

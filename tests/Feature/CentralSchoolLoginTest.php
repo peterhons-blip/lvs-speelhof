@@ -399,7 +399,9 @@ final class CentralSchoolLoginTest extends TestCase
         $smtp=['_token'=>'csrf','host'=>'smtp.example.be','port'=>587,'scheme'=>'smtp',
             'username'=>'school','password'=>'synthetic-mail-password','from_name'=>'School','from_address'=>'school@example.be'];
         $this->post($base.'smtp',$smtp)->assertRedirect($base.'smtp');
-        $this->get($base.'smtp')->assertOk()->assertDontSee('synthetic-mail-password');
+        $this->get($base.'smtp')->assertOk()->assertDontSee('synthetic-mail-password')
+            ->assertSeeInOrder(['Portaalbeheer','Smartschool-instellingen','E-mailinstellingen (SMTP)'])
+            ->assertSee('href="'.$base.'smartschool"',false);
         $smtp['password']='';
         $this->post($base.'smtp',$smtp)->assertRedirect($base.'smtp');
         $smtp['host']='other.example.be';
