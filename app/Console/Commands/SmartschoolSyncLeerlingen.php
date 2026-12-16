@@ -25,7 +25,7 @@ class SmartschoolSyncLeerlingen extends Command
     public function handle(): int
     {
         $schoolId = (int) ($this->option('schoolid') ?? 1);
-        if (!\App\Services\SchoolContext::canRunSchool($schoolId)) { $this->error('School niet vrijgegeven voor synchronisatie.'); return self::FAILURE; }
+        if (!\App\Services\SchoolRelease::permits($schoolId,'sync')) { $this->error('School niet vrijgegeven voor synchronisatie.'); return self::FAILURE; }
         app(\App\Services\SchoolContext::class)->bind($schoolId);
         $lock = \Illuminate\Support\Facades\Cache::lock('smartschool:sync-leerlingen:school:'.$schoolId, 3600);
         if (! $lock->get()) {

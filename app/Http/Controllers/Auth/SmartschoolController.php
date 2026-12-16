@@ -127,7 +127,9 @@ class SmartschoolController extends Controller
         $accounts=$main?User::where('smartschool_gebruikersnaam',$username)->where('schoolid',\App\Services\SchoolContext::id())->limit(2)->get():collect();
         if ($accounts->count()>1) return $this->centralFailure($request,'Je account kan niet uniek aan deze school worden gekoppeld. Contacteer de beheerder.');
         $baseUser=$accounts->first();
+        $ictOnly=\App\Services\SchoolRelease::ictOnly(\App\Services\SchoolContext::id());
         if ($co || !$baseUser) {
+            if ($ictOnly) return $this->centralFailure($request,'Voor deze campus kunnen momenteel alleen ICT-beheerders aanmelden.');
             $role=$co?'coaccount':'leerling';
             $access=app(\App\Services\ExternalPortalAccess::class);
             $student=$access->student($username,$role);
@@ -180,6 +182,9 @@ class SmartschoolController extends Controller
                 'groups.groupname as groupname',
             ]);
 
+        if ($ictOnly && mb_strtolower((string)($dbUser->groupname??''))!==mb_strtolower(\App\Services\LibraryAccess::ROLES['ict_coordinator'])) {
+            return $this->centralFailure($request,'Voor deze campus kunnen momenteel alleen ICT-beheerders aanmelden.');
+        }
         // Only reconstruct known internal EMA destinations. Never redirect to a supplied host.
         $emaIntended = (string) $request->session()->get('intended_url','');
         // 4. Sla de info op in de sessie

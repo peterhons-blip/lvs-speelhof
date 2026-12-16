@@ -9,11 +9,13 @@
 @section('content')
 @php
     $primary = (int)$record->id===1;
-    $live = \App\Services\SchoolContext::canRunSchool((int)$record->id);
+    $live = \App\Services\SchoolRelease::permits((int)$record->id,'jobs');
+    $messages = \App\Services\SchoolRelease::permits((int)$record->id,'messages');
     $demo = \App\Services\LocalSchoolDemo::enabled();
     $schoolName = \App\Services\SchoolPortalSettings::displayName($settings->school_name??$record->schoolnaam,$settings->campus??null);
     $selectedModules = (array)old('modules',old('platform_form')==='settings'?[]:$selected);
     $activeModules = count(array_intersect($selected,array_keys($modules)));
+    if (!$primary) unset($tasks['ad_sync'],$tasks['nightly_report']);
     $activeTasks = collect($tasks)->where('enabled',true)->count();
     $central = \App\Services\CentralSchoolSession::enabled();
     $centralOrigin = $central?\App\Services\CentralSchoolSession::origin():null;
@@ -40,7 +42,7 @@
             <p class="portal-eyebrow">PLATFORMBEHEER / SCHOLEN</p>
             <h1>{{ $schoolName }}</h1>
             <div class="platform-status-line">
-                <span class="platform-status {{ $portalLink?'':'is-pending' }}">{{ $portalLink?($demo?'Lokale testomgeving':'Beschikbaar'):\App\Services\SchoolReadiness::STATES[\App\Services\SchoolReadiness::state((int)$record->id)].' · niet vrijgegeven' }}</span>
+                <span class="platform-status {{ $portalLink?'':'is-pending' }}">{{ $portalLink?($demo?'Lokale testomgeving':\App\Services\SchoolReadiness::STATES[\App\Services\SchoolReadiness::state((int)$record->id)]):\App\Services\SchoolReadiness::STATES[\App\Services\SchoolReadiness::state((int)$record->id)].' · niet vrijgegeven' }}</span>
                 <span class="platform-muted">School-ID {{ $record->id }} · Instellingsnummer {{ $record->instellingsnummer }}</span>
             </div>
         </div>
@@ -108,7 +110,7 @@
             <input type="hidden" id="soap_accesscode" value="">
             <input type="hidden" name="smartschool_sender" value="{{ $settings->smartschool_sender??'' }}">
             <p>Callback-URL voor Smartschool <code>{{ ($central?$centralOrigin:'https://'.$portalHost).'/auth/smartschool/callback' }}</code></p>
-            <div class="platform-info"><p><strong>Beveiliging en teststatus</strong></p><p>Geheime waarden worden versleuteld opgeslagen en nooit opnieuw getoond. Wijzig de Smartschool-host alleen wanneer je zeker bent dat dit het juiste platform is.</p><p>Een ingevulde OAuth- of SOAP-configuratie betekent nog niet dat de koppeling getest of door Smartschool vrijgegeven is. @unless($live) Externe berichten blijven geblokkeerd tot de vrijgave. @endunless</p></div>
+            <div class="platform-info"><p><strong>Beveiliging en teststatus</strong></p><p>Geheime waarden worden versleuteld opgeslagen en nooit opnieuw getoond. Wijzig de Smartschool-host alleen wanneer je zeker bent dat dit het juiste platform is.</p><p>Een ingevulde OAuth- of SOAP-configuratie betekent nog niet dat de koppeling getest of door Smartschool vrijgegeven is. @unless($messages) Externe berichten zijn uitgeschakeld. @endunless</p></div>
         </section>
 
         @if($syncReady)
@@ -228,8 +230,8 @@
                     <a class="library-button library-button-secondary" href="{{ route('beheer.smartschool-sync.index') }}">Leerlingensynchronisatie</a>
                 </div>
                 @else
-                <p><strong>Stap 2 · Bewaar en test vóór vrijgave</strong></p>
-                <p>Bewaar de geselecteerde groepen, klascodes en veiligheidsdrempels. Voer daarna eerst een testsynchronisatie uit en controleer de aantallen. De geplande taken voeren niets uit zolang de school niet technisch is vrijgegeven.</p>
+                <p><strong>Stap 2 · Bewaar en controleer de selectie</strong></p>
+                <p>Bewaar de geselecteerde groepen, klascodes en veiligheidsdrempels. Voer daarna eerst een testsynchronisatie uit en controleer de aantallen. De schoolstatus bepaalt of synchronisaties mogen starten.</p>
                 @endif
             </div>
         </section>
@@ -325,7 +327,7 @@
     @if($tasksReady)
     <section id="taken" class="platform-section">
         <div class="platform-section-head"><span class="platform-section-number" aria-hidden="true">{{ isset($admins)?'06':'05' }}</span><div><h2>Geplande taken</h2><p>Stel per taak het gewenste tijdstip voor deze school in (Europe/Brussels).</p></div></div>
-        @if($live)
+        @if($primary)
         <div class="platform-info"><p>De planning geldt voor deze campus. Active Directory en het dagrapport beheer je samen met de uitvoeringsopties.</p>
             <div class="platform-row-actions">
                 <a class="library-button library-button-secondary" href="{{ route('beheer.scheduled-tasks.index') }}">Geplande taken en historiek</a>
@@ -333,13 +335,14 @@
             </div>
         </div>
         @else
-        <div class="platform-info"><p>De planning wordt bewaard. De taken starten pas na vrijgave van deze school.</p></div>
+        <div class="platform-info"><p>Automatische taken zijn {{ $live?'ingeschakeld':'uitgeschakeld' }}. Synchronisaties en berichten volgen hun eigen toestemming in de schoolstatus. Active Directory en het dagrapport zijn voor deze campus niet beschikbaar.</p></div>
         @endif
         <form method="post" action="{{ route('platform.schools.tasks.update',$record->id) }}">
             @csrf
             <div class="platform-task-grid">
                 @foreach(collect($tasks)->sortBy(fn($item)=>$item['time']??'99:99') as $key=>$task)
-                @if($live && in_array($key,['ad_sync','nightly_report'],true))
+                @continue(!$primary && in_array($key,['ad_sync','nightly_report'],true))
+                @if($primary && in_array($key,['ad_sync','nightly_report'],true))
                     <div class="platform-task"><strong>{{ $task['label'] }}</strong><span>{{ $task['time'] }} · {{ $task['enabled']?'Aan':'Uit' }}</span>
                         <a href="{{ route('beheer.scheduled-tasks.index') }}">Instellingen wijzigen</a></div>
                     @continue

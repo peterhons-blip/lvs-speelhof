@@ -14,7 +14,7 @@ class SmartschoolSyncClassStaff extends Command
     public function handle(ClassStaffLinks $links): int
     {
         $school=(int)$this->option('schoolid');
-        if (!\App\Services\SchoolContext::canRunSchool($school)) { $this->error('School niet vrijgegeven voor synchronisatie.'); return self::FAILURE; }
+        if (!\App\Services\SchoolRelease::permits($school,'sync')) { $this->error('School niet vrijgegeven voor synchronisatie.'); return self::FAILURE; }
         app(\App\Services\SchoolContext::class)->bind($school);
         if(!Schema::hasTable('class_staff_links')){
             $this->error('Migratie class_staff_links ontbreekt.');

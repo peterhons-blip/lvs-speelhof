@@ -96,7 +96,7 @@ class MeldingController extends Controller
     public function store(Request $request, $id)
     {
         try {
-            $leerling = Leerling::where('schoolid',1)->where('active', 1)->findOrFail($id);
+            $leerling = Leerling::where('schoolid',\App\Services\SchoolContext::id())->where('active', 1)->findOrFail($id);
         } catch (ModelNotFoundException $e) {
             abort(404, 'Leerling niet gevonden');
         }

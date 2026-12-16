@@ -27,7 +27,7 @@ class SmartschoolSyncStaff extends Command
     public function handle(): int
     {
         $schoolId = (int) $this->option('schoolid');
-        if (!\App\Services\SchoolContext::canRunSchool($schoolId)) { $this->error('School niet vrijgegeven voor synchronisatie.'); return self::FAILURE; }
+        if (!\App\Services\SchoolRelease::permits($schoolId,'sync')) { $this->error('School niet vrijgegeven voor synchronisatie.'); return self::FAILURE; }
         app(\App\Services\SchoolContext::class)->bind($schoolId);
         $apply = (bool) $this->option('apply');
         if ($apply && $this->option('pending')) { $this->error('Voorgestelde instellingen kunnen uitsluitend getest worden.'); return self::FAILURE; }

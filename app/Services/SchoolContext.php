@@ -56,14 +56,14 @@ final class SchoolContext
     public static function canRunSchool(int $school): bool
     {
         // Release gate applies to both web and command entry points.
-        return in_array($school,self::releasedSchools(),true);
+        return !LocalSchoolDemo::enabled() && ($school===1 || SchoolRelease::policy($school)!==null);
     }
 
-    /** Explicit code-level release list; configuration alone cannot add schools. */
+    /** Portal access only. Background work has separate opt-in gates. */
     public static function releasedSchools(): array
     {
         // Demo browser access is handled separately; no school is released for jobs.
-        return LocalSchoolDemo::enabled()?[]:[1];
+        return LocalSchoolDemo::enabled()?[]:[1,...SchoolRelease::rows()->keys()->map(fn($id)=>(int)$id)->all()];
     }
 
     public static function mayViewPlatformOperations(int $staffId): bool

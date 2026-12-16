@@ -25,12 +25,18 @@ final class SchoolTaskPlan
         if ($school<1) throw new \LogicException('Invalid school ID.');
         $rows=Schema::hasTable('school_task_settings')?DB::table('school_task_settings')->where('school_id',$school)->get()->keyBy('task_key'):collect();
         $result=[];
+        $release=SchoolRelease::policy($school);
+        $jobs=$school===1?SchoolContext::canRunSchool(1):($release && $release->mode==='active' && $release->jobs_enabled);
         foreach (self::TASKS as $key=>$task) {
             $row=$rows->get($key);
             $result[$key]=$task+['key'=>$key];
             $result[$key]['time']=$row?->run_at??$task['time'];
             $result[$key]['enabled']=$row?(bool)$row->enabled:$school===1;
-            $result[$key]['released']=SchoolContext::canRunSchool($school);
+            $result[$key]['released']=$jobs && ($school===1 || match($key) {
+                'ad_sync','nightly_report'=>false,
+                'student_sync','staff_sync','class_staff_sync'=>(bool)$release->sync_enabled,
+                default=>(bool)$release->messages_enabled,
+            });
         }
         $night=NightlyReport::settings($school);
         foreach (['ad_sync'=>['ad_enabled','ad_time'],'nightly_report'=>['mail_enabled','mail_time']] as $key=>[$enabled,$time]) {
@@ -58,6 +64,7 @@ final class SchoolTaskPlan
     public static function mayExecute(int $school,string $key): bool
     {
         if (!isset(self::TASKS[$key]) || !SchoolContext::canRunSchool($school)) return false;
-        return self::forSchool($school)[$key]['enabled'];
+        $task=self::forSchool($school)[$key];
+        return $task['enabled'] && $task['released'];
     }
 }

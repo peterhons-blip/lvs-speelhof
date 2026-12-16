@@ -525,4 +525,52 @@ final class CentralSchoolLoginTest extends TestCase
         $this->assertDatabaseMissing('school_task_settings',['school_id'=>2]);
         self::assertFalse(SchoolContext::canRunSchool(2));
     }
+
+    public function test_campus_access_can_be_limited_opened_and_revoked_independently_of_jobs(): void
+    {
+        foreach (['2026_12_16_190000_create_school_connections','2026_12_16_220000_create_school_releases',
+            '2026_12_08_000004_create_school_task_settings','2026_12_08_050000_create_school_sync_settings'] as $name) {
+            (require database_path("migrations/$name.php"))->up();
+        }
+        $this->app->instance(CentralSchoolDirectory::class,new CentralSchoolDirectory());
+        DB::table('users')->where('id',22)->update(['groupId'=>1]);
+        DB::table('users')->insert(['id'=>23,'schoolid'=>2,'groupId'=>2,'smartschool_gebruikersnaam'=>'other','voornaam'=>'A','name'=>'B']);
+        $teacher=array_replace($this->identity(2),['local_staff_id'=>23,'gebruikersnaam'=>'other']);
+        $url=self::ORIGIN.'/platform/scholen/2/status';
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf']);
+        $request=['_token'=>'csrf','stage'=>'ict','confirm_release'=>1,'sync_enabled'=>1,'jobs_enabled'=>1,'messages_enabled'=>1];
+        $this->post($url,$request)->assertSessionHasErrors('stage');
+        self::assertFalse(SchoolContext::canRunSchool(2));
+        \App\Services\SchoolConnections::store(2,'smartschool',[
+            'url'=>'https://test-b.smartschool.be','client_id'=>'client-b','client_secret'=>'test-only','redirect_uri'=>self::CALLBACK,
+            'wsdl'=>'https://test-b.smartschool.be/Webservices/V3?wsdl','accesscode'=>'test-only'],11);
+        \App\Services\SchoolConnections::store(2,'smtp',['host'=>'mail.example.be'],11);
+        DB::table('school_sync_settings')->insert(['school_id'=>2,'teacher_group'=>'staff','administration_group'=>'office',
+            'student_class_codes'=>'A1','min_teachers'=>1,'min_administration'=>1,'min_total'=>2,'service_accounts'=>'ict']);
+        foreach (['staff_sync','birthdays','ad_sync'] as $key) {
+            DB::table('school_task_settings')->insert(['school_id'=>2,'task_key'=>$key,'enabled'=>true,'run_at'=>'03:04']);
+        }
+        $this->post($url,$request)->assertSessionHas('success');
+        self::assertSame([1,2],SchoolContext::releasedSchools());
+        self::assertTrue(\App\Services\SchoolRelease::permits(2,'sync'));
+        self::assertFalse(\App\Services\SchoolRelease::permits(2,'messages'));
+        self::assertFalse(\App\Services\SchoolTaskPlan::mayExecute(2,'staff_sync'));
+        self::assertNull(Central::verifiedStaff($teacher));
+        self::assertNotNull(Central::verifiedStaff($this->identity(2)));
+        self::assertFalse(Central::validIdentity(array_replace($teacher,['principal_type'=>'leerling'])));
+        $request['stage']='active';
+        $this->post($url,$request)->assertSessionHas('success');
+        self::assertNotNull(Central::verifiedStaff($teacher));
+        self::assertTrue(\App\Services\SchoolTaskPlan::mayExecute(2,'staff_sync'));
+        self::assertTrue(\App\Services\SchoolTaskPlan::mayExecute(2,'birthdays'));
+        self::assertFalse(\App\Services\SchoolTaskPlan::mayExecute(2,'ad_sync'));
+        $this->post($url,['_token'=>'csrf','stage'=>'active','confirm_release'=>1])->assertSessionHas('success');
+        self::assertTrue(SchoolContext::canRunSchool(2));
+        self::assertFalse(\App\Services\SchoolTaskPlan::mayExecute(2,'staff_sync'));
+        self::assertFalse(\App\Services\SchoolRelease::permits(2,'messages'));
+        $this->post($url,['_token'=>'csrf','stage'=>'blocked'])->assertSessionHas('success');
+        self::assertNull(Central::verifiedStaff($this->identity(2)));
+        self::assertSame([1],SchoolContext::releasedSchools());
+        self::assertTrue(\App\Services\SchoolTaskPlan::mayExecute(1,'staff_sync'));
+    }
 }

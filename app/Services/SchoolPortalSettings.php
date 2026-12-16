@@ -225,9 +225,6 @@ final class SchoolPortalSettings
 
     public function externalMessagesAllowed(): bool
     {
-        if (LocalSchoolDemo::enabled()) return false;
-        if (SchoolContext::id()===1) return true; // Existing module-specific switches continue to apply.
-        // Secondary-school sending remains blocked during the isolation audit.
-        return false;
+        return SchoolRelease::permits(SchoolContext::id(),'messages');
     }
 }

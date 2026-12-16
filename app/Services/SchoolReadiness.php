@@ -7,11 +7,12 @@ use Illuminate\Support\Facades\Schema;
 
 final class SchoolReadiness
 {
-    public const STATES=['preparation'=>'Voorbereiding','test'=>'Testfase','blocked'=>'Geblokkeerd','active'=>'Actief'];
+    public const STATES=['preparation'=>'Voorbereiding','test'=>'Testfase','blocked'=>'Geblokkeerd','ict'=>'Alleen ICT','active'=>'Actief'];
 
     public static function state(int $id): string
     {
-        if (SchoolContext::canRunSchool($id)) return 'active';
+        if ($id===1 && SchoolContext::canRunSchool(1)) return 'active';
+        if ($release=SchoolRelease::policy($id)) return $release->mode;
         if (!Schema::hasTable('school_portal_audit')) return 'preparation';
         $event=DB::table('school_portal_audit')->where('school_id',$id)
             ->whereIn('event',['stage_preparation','stage_test','stage_blocked'])->orderByDesc('id')->value('event');
@@ -26,7 +27,7 @@ final class SchoolReadiness
             && Schema::hasColumn('groups','groupname') && DB::table('users as u')->join('groups as g','g.id','=','u.groupId')
                 ->where('u.schoolid',$id)->where('u.allowed_login',1)->where('u.smartschool_active',1)
                 ->whereNotNull('u.smartschool_gebruikersnaam')->where('u.smartschool_gebruikersnaam','<>','')
-                ->whereIn('g.groupname',['ICT-coördinator','ict_coordinator'])->exists();
+                ->where('g.groupname',LibraryAccess::ROLES['ict_coordinator'])->exists();
         return [
             'OAuth ingesteld'=>filled($smart['client_id']??null) && filled($smart['client_secret']??null) && filled($smart['redirect_uri']??null),
             'SOAP ingesteld'=>filled($smart['accesscode']??null) && filled($smart['wsdl']??null),

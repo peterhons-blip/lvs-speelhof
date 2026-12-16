@@ -9,7 +9,7 @@ class SendAdultSecretariatReminders extends Command {
     protected $description='Herinner actieve meerderjarige leerlingen aan hun openstaand secretariaatsbezoek';
     public function handle(AdultSecretariatVisits $visits,BirthdaySettings $birthday,SchoolCalendar $calendar,Birthday18Actions $actions): int {
         $schoolId=(int)$this->option('schoolid');
-        if (!\App\Services\SchoolContext::canRunSchool($schoolId)) { $this->error('School niet vrijgegeven voor deze taak.'); return self::FAILURE; }
+        if (!\App\Services\SchoolRelease::permits($schoolId,'messages')) { $this->error('School niet vrijgegeven voor deze taak.'); return self::FAILURE; }
         app(\App\Services\SchoolContext::class)->bind($schoolId);
         foreach(['adult_secretariat_visits','school_calendar_closures','birthday_18_actions'] as $table) if(!Schema::hasTable($table)){ $this->error('Migratie ontbreekt: '.$table); return self::FAILURE; }
         $settings=$birthday->all();

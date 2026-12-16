@@ -106,6 +106,9 @@ class SmartschoolStaffSyncController extends Controller
 
     public function start(Request $request, LibraryAccess $access): RedirectResponse
     {
+        if (!\App\Services\SchoolRelease::permits(\App\Services\SchoolContext::id(),'sync')) {
+            return back()->withErrors(['sync'=>'Schakel synchronisaties in bij de schoolstatus in Platformbeheer.']);
+        }
         $access->requirePermission($request, 'beheer.staff_sync.manage');
         $data = $request->validate([
             'confirm_sync' => ['accepted'],

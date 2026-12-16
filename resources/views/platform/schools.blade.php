@@ -9,7 +9,7 @@
 .campus-card h2{font-size:18px;margin:0 0 5px;line-height:1.35}
 .campus-card small,.campus-hint{color:#516779;font-size:13px;line-height:1.55}
 .campus-pill{font-weight:700;font-size:13px;border-radius:20px;padding:7px 14px;background:#fff2d6;color:#80520b}
-.campus-pill.active{color:#10614e;background:#def6ec}.campus-pill.test{background:#e2edff;color:#214e92}.campus-pill.blocked{background:#fee8eb;color:#982439}
+.campus-pill.active{color:#10614e;background:#def6ec}.campus-pill.ict,.campus-pill.test{background:#e2edff;color:#214e92}.campus-pill.blocked{background:#fee8eb;color:#982439}
 .campus-actions{padding:8px 24px 17px}.campus-actions .library-button{min-height:38px}
 .campus-url{display:block;overflow-wrap:anywhere;padding:0 24px 14px;font-size:13px;color:#516779}
 .campus-card details{background:#f6fafb;border-top:1px solid #e1eaec;padding:14px 24px}
@@ -84,7 +84,9 @@
             @php
                 $id=(int)$school->id;
                 $stage=\App\Services\SchoolReadiness::state($id);
-                $editable=$ready && !$demo && $id>1 && $configured->has($id) && $stage!=='active';
+                $editable=$ready && !$demo && $id>1 && $configured->has($id);
+                $policy=\App\Services\SchoolRelease::policy($id);
+                $canRelease=\App\Services\SchoolRelease::ready();
                 $checks=$editable?\App\Services\SchoolReadiness::checks($id):[];
                 $report=session('stage_report');
             @endphp
@@ -123,12 +125,22 @@
                         <label for="stage-{{ $id }}">Schoolstatus</label>
                         <select id="stage-{{ $id }}" name="stage">
                             @foreach(\App\Services\SchoolReadiness::STATES as $key=>$label)
-                            <option value="{{ $key }}" @selected($stage===$key) @disabled($key==='active')>{{ $label }}{{ $key==='active'?' · technische vrijgave vereist':'' }}</option>
+                            <option value="{{ $key }}" @selected($stage===$key) @disabled(!$canRelease && in_array($key,['active','ict'],true))>{{ $label }}</option>
                             @endforeach
                         </select>
+                        @if($canRelease)
+                        <div style="flex:1 0 100%;display:grid;gap:10px">
+                            <label><input type="checkbox" name="sync_enabled" value="1" @checked($policy?->sync_enabled)> Synchronisaties toestaan</label>
+                            <label><input type="checkbox" name="jobs_enabled" value="1" @checked($policy?->jobs_enabled)> Ingeschakelde taken automatisch uitvoeren</label>
+                            <label><input type="checkbox" name="messages_enabled" value="1" @checked($policy?->messages_enabled)> E-mail, Smartschool-berichten en co-accountwijzigingen toestaan</label>
+                            <p class="campus-hint"><strong>Alleen ICT</strong> laat campusbeheerders aanmelden en op verzoek synchroniseren. Automatische taken en berichten blijven uit. <strong>Actief</strong> geeft toegang volgens de ingestelde gebruikersrechten. Voorbereiding, testfase en blokkeren sluiten het portaal en zetten alle drie de opties uit.</p>
+                            <label><input type="checkbox" name="confirm_release" value="1"> Ik bevestig het openen of wijzigen van de toegang voor <strong>{{ $configured->get($id)->campus ?: $school->schoolnaam }}</strong> (school {{ $id }}).</label>
+                        </div>
+                        @else
+                        <p>Vrijgave vereist de centrale aanmelding en de migratie voor schoolstatussen.</p>
+                        @endif
                         <button class="library-button library-button-primary">Status bewaren</button>
                     </form>
-                    <p class="campus-hint">In voorbereiding kun je koppelingen instellen. In de testfase kan alleen de platformbeheerder de aantallen controleren. Blokkeren stopt ook de verbindingstests. Aanmelden, importeren, berichten en geplande taken blijven uit tot de technische vrijgave.</p>
                     @if($stage==='test')
                         <form class="campus-tools" method="post" action="{{ route('platform.schools.stage',$id) }}">
                             @csrf
@@ -145,7 +157,7 @@
     </div>
     <div class="platform-info">
         <p><strong>Toegang per school.</strong> {{ $central?'Alle scholen delen één domein. Iedere school heeft haar eigen aanmeldlink; wisselen gebeurt via de actieve sessie.':'Een portaal opent in een nieuw tabblad.' }} Je meldt je aan met het account en de rechten van die school. Platformbeheer verleent geen automatische toegang tot andere schoolportalen.</p>
-        <p>{{ $demo?'Lokale testomgeving: uitsluitend de twee fictieve schoolportalen zijn toegankelijk. Externe koppelingen en geplande taken zijn geblokkeerd.':'Nieuwe scholen worden pas vrijgegeven na controle van modules, rechten en achtergrondtaken.' }}</p>
+        <p>{{ $demo?'Lokale testomgeving: uitsluitend de twee fictieve schoolportalen zijn toegankelijk. Externe koppelingen en geplande taken zijn geblokkeerd.':'Je beheert de toegang en automatische taken per campus via Schoolstatus en controles.' }}</p>
     </div>
 </main>
 @endsection

@@ -178,7 +178,7 @@ final class PlatformSchoolsController extends Controller
     public function stage(Request $request,LibraryAccess $access,int $school)
     {
         $actor=$this->authorizePlatform($request,$access);
-        abort_unless($school>1 && !SchoolContext::canRunSchool($school) && !\App\Services\LocalSchoolDemo::enabled(),403);
+        abort_unless($school>1 && !\App\Services\LocalSchoolDemo::enabled(),403);
         abort_unless(Schema::hasTable('school_portal_audit') && Schema::hasTable('school_portal_settings')
             && DB::table('scholen')->where('id',$school)->exists()
             && DB::table('school_portal_settings')->where('school_id',$school)->exists(),404);
@@ -193,10 +193,15 @@ final class PlatformSchoolsController extends Controller
                 return $back->with('stage_report',[$school,'Controle mislukt. Controleer de SOAP-rechten, groepscodes en klassen. Er is niets geïmporteerd.']);
             }
         }
-        abort_unless(in_array($next,['preparation','test','blocked'],true),422);
-        DB::table('school_portal_audit')->insert(['school_id'=>$school,'actor_id'=>$actor,'event'=>'stage_'.$next,
-            'changed_fields'=>'["stage"]','created_at'=>now()]);
-        return $back->with('success','Schoolstatus bijgewerkt. Het portaal blijft gesloten voor gebruikers.');
+        abort_unless(is_string($next) && isset(\App\Services\SchoolReadiness::STATES[$next]),422);
+        if (in_array($next,['ict','active'],true)) {
+            abort_unless(\App\Services\SchoolRelease::ready(),422);
+            $request->validate(['confirm_release'=>'accepted','sync_enabled'=>'nullable|in:1',
+                'jobs_enabled'=>'nullable|in:1','messages_enabled'=>'nullable|in:1']);
+        }
+        \App\Services\SchoolRelease::save($school,$actor,$next,$request->boolean('sync_enabled'),
+            $request->boolean('jobs_enabled'),$request->boolean('messages_enabled'));
+        return $back->with('success','Schoolstatus opgeslagen · '.\App\Services\SchoolReadiness::STATES[$next]);
     }
 
     public function index(Request $request,LibraryAccess $access)
@@ -333,7 +338,7 @@ final class PlatformSchoolsController extends Controller
                 abort_if(array_diff($required,array_keys($data['tasks'])),422);
             }
             foreach (\App\Services\SchoolTaskPlan::TASKS as $key=>$task) {
-                if ($school===1 && in_array($key,['ad_sync','nightly_report'],true)) continue;
+                if (in_array($key,['ad_sync','nightly_report'],true)) continue;
                 $values=$data['tasks'][$key]??[];
                 DB::table('school_task_settings')->upsert([[
                     'school_id'=>$school,'task_key'=>$key,'enabled'=>!empty($values['enabled']),
@@ -343,7 +348,7 @@ final class PlatformSchoolsController extends Controller
             }
             DB::table('school_portal_audit')->insert(['school_id'=>$school,'actor_id'=>$actor,'event'=>'task_plan_saved','changed_fields'=>'["task_plan"]','created_at'=>now()]);
         });
-        return redirect()->route('platform.schools.edit',$school)->with('success',$school===1?'Planning opgeslagen voor de actieve school.':'Taakplanning opgeslagen. Uitvoering blijft geblokkeerd tot vrijgave.');
+        return redirect()->route('platform.schools.edit',$school)->with('success',$school===1?'Planning opgeslagen voor de actieve school.':'Planning opgeslagen. De schoolstatus bepaalt welke taken mogen starten.');
     }
 
     public function logo(Request $request,LibraryAccess $access,int $school)
@@ -443,7 +448,7 @@ final class PlatformSchoolsController extends Controller
             else DB::table('school_portal_settings')->insert($values+['school_id'=>$school,'created_at'=>now()]);
             DB::table('school_portal_audit')->insert(['school_id'=>$school,'actor_id'=>$actor,'event'=>'configuration_saved','changed_fields'=>json_encode(array_unique($changed),JSON_THROW_ON_ERROR),'created_at'=>now()]);
         },3);
-        return redirect()->route('platform.schools.edit',$school)->with('success','Schoolinstellingen opgeslagen. Externe koppelingen en automatische taken blijven geblokkeerd.');
+        return redirect()->route('platform.schools.edit',$school)->with('success','Schoolinstellingen opgeslagen. De schoolstatus blijft behouden.');
     }
     private function updatePrimaryIdentity(Request $request,int $actor)
     {

@@ -114,7 +114,7 @@ final class CentralSchoolSession
         $verified=$identity['central_verified_at']??null;
         if (!is_int($school) || !is_int($verified) || $verified>time() || $verified<time()-self::MAX_AGE) return false;
         $record=self::school($school);
-        return $record && is_string($identity['platform']??null) && self::platformHost($identity['platform'])===$record->host
+        return $record && (($identity['principal_type']??null)==='staff' || !SchoolRelease::ictOnly($school)) && is_string($identity['platform']??null) && self::platformHost($identity['platform'])===$record->host
             && is_string($identity['gebruikersnaam']??null) && trim($identity['gebruikersnaam'])!==''
             && is_scalar($identity['id']??null) && trim((string)$identity['id'])!==''
             && in_array($identity['principal_type']??null,['staff','leerling','coaccount'],true);
@@ -130,6 +130,7 @@ final class CentralSchoolSession
             ->where(fn($q)=>$q->whereNull('u.smartschool_active')->orWhere('u.smartschool_active',1))
             ->first(['u.id','u.groupId','g.groupname']);
         if (!$user || !in_array(mb_strtolower($user->groupname),array_map('mb_strtolower',array_values(LibraryAccess::ROLES)),true)) return null;
+        if (SchoolRelease::ictOnly($identity['school_id']) && mb_strtolower($user->groupname)!==mb_strtolower(LibraryAccess::ROLES['ict_coordinator'])) return null;
         // Current permissions, not the role at the time of the old OAuth callback.
         $identity['groupId']=$user->groupId;
         $identity['groupname']=$user->groupname;
