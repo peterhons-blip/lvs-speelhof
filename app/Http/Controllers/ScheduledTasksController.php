@@ -29,34 +29,111 @@ class ScheduledTasksController extends Controller
 
         // These are all tasks currently registered in routes/console.php.
         $scheduledTasks = [
-            'secretariat_reminders' => ['title'=>'Secretariaatsherinneringen 18-jarigen','type'=>'Leerlingen','time'=>'08.15','description'=>'Herinnert aan openstaande secretariaatsbezoeken op schooldagen.'],
-            'becoming_18' => ['title' => '18-jarigen en co-accounts', 'type' => 'Leerlingen', 'time' => '01.00',
+            'secretariat_reminders' => ['title'=>'Secretariaatsherinneringen 18-jarigen','type'=>'Leerlingen','description'=>'Herinnert aan openstaande secretariaatsbezoeken op schooldagen.'],
+            'becoming_18' => ['title' => '18-jarigen en co-accounts', 'type' => 'Leerlingen',
                 'description' => 'Controleert welke leerlingen binnenkort 18 jaar worden of vandaag 18 worden. Verwerkt de voorziene Smartschoolmeldingen en opvolging rond co-accounts bij meerderjarigheid.'],
-            'birthdays' => ['title' => 'Verjaardagsberichten', 'type' => 'Leerlingen en personeel', 'time' => '02.00',
+            'birthdays' => ['title' => 'Verjaardagsberichten', 'type' => 'Leerlingen en personeel',
                 'description' => 'Controleert dagelijks de geboortedatums van leerlingen en personeelsleden. Verstuurt de ingestelde verjaardagsberichten via Smartschool naar de betrokken personen.'],
-            'student_sync' => ['title' => 'Leerlingensynchronisatie', 'type' => 'Leerlingen', 'time' => '03.00',
+            'student_sync' => ['title' => 'Leerlingensynchronisatie', 'type' => 'Leerlingen',
                 'description' => 'Haalt de actuele leerlingen en klassen uit Smartschool op, verwerkt nieuwe of gewijzigde gegevens, actualiseert de actieve status en vult beschikbare QR-scancodes aan.'],
-            'class_staff_sync' => ['title'=>'Klaskoppelingen synchroniseren','type'=>'Klassen en personeel','time'=>'05.00','description'=>'Haalt vakleerkrachten uit Skore en titularissen uit getClassTeachers op. Behoudt bestaande koppelingen bij onbetrouwbare opvragingen.'],
-            'staff_sync' => ['title' => 'Personeelssynchronisatie', 'type' => 'Personeel', 'time' => '04.00',
+            'class_staff_sync' => ['title'=>'Klaskoppelingen synchroniseren','type'=>'Klassen en personeel','description'=>'Haalt vakleerkrachten uit Skore en titularissen uit getClassTeachers op. Behoudt bestaande koppelingen bij onbetrouwbare opvragingen.'],
+            'staff_sync' => ['title' => 'Personeelssynchronisatie', 'type' => 'Personeel',
                 'description' => 'Haalt leerkrachten en administratieve medewerkers uit de Smartschool-groepen op. Maakt ontbrekende accounts aan, werkt bestaande gegevens en standaardrollen bij en markeert verdwenen medewerkers als inactief.'],
-            'library_reminders' => ['title' => 'Bibliotheekherinneringen', 'type' => 'Bibliotheek / leerlingen', 'time' => '08.00',
+            'library_reminders' => ['title' => 'Bibliotheekherinneringen', 'type' => 'Bibliotheek / leerlingen',
                 'description' => 'Controleert welke bibliotheekboeken binnenkort moeten worden ingeleverd of al vervallen zijn. Verstuurt alleen Smartschoolherinneringen wanneer die functie in de bibliotheekinstellingen is ingeschakeld.'],
         ];
 
-        $nightly=\App\Services\NightlyReport::settings(\App\Services\SchoolContext::id());
-        $canConfigure=$access->role($request)==='ict_coordinator' && !session()->has('portal_preview') && \App\Services\SchoolContext::id()===1 && !\App\Services\LocalSchoolDemo::enabled();
-        $scheduledTasks['ad_sync']=['title'=>'Active Directory','type'=>$nightly['ad_apply']?'Synchronisatie':'Testsynchronisatie','time'=>$nightly['ad_enabled']?$nightly['ad_time']:'Uitgeschakeld','description'=>$nightly['ad_apply']?'Begrensde wijzigingen volgens instellingen.':'Uitsluitend vergelijken; geen AD-wijzigingen.'];
-        $scheduledTasks['nightly_report']=['title'=>'Dagelijks taakrapport','type'=>'E-mail','time'=>$nightly['mail_enabled']?$nightly['mail_time']:'Uitgeschakeld','description'=>'Samenvatting van de geregistreerde taken en synchronisaties.'];
+        $school = \App\Services\SchoolContext::id();
+        $nightly = \App\Services\NightlyReport::settings($school);
+        $canConfigure = $access->role($request)==='ict_coordinator' && !session()->has('portal_preview') && $school===1 && !\App\Services\LocalSchoolDemo::enabled();
+        $canViewLogs = \App\Services\SchoolContext::mayViewPlatformOperations($access->staffId($request) ?? 0);
+        $scheduledTasks['ad_sync']=['title'=>'Active Directory','type'=>$nightly['ad_apply']?'Synchronisatie':'Testsynchronisatie','description'=>$nightly['ad_apply']?'Begrensde wijzigingen volgens instellingen.':'Uitsluitend vergelijken; geen AD-wijzigingen.'];
+        $scheduledTasks['nightly_report']=['title'=>'Dagelijks taakrapport','type'=>'E-mail','description'=>'Samenvatting van de geregistreerde taken en synchronisaties.'];
+
+        // Use the same school-specific planning as the actual Laravel scheduler.
+        $plan = \App\Services\SchoolTaskPlan::forSchool($school);
+        foreach ($scheduledTasks as $key => &$task) {
+            $task['time'] = $plan[$key]['time'];
+            $task['active'] = $plan[$key]['enabled'] && $plan[$key]['released']
+                && preg_match('/\A(?:[01]\d|2[0-3]):[0-5]\d\z/D', (string) $task['time']) === 1;
+        }
+        unset($task);
+        uasort($scheduledTasks, fn ($a, $b) => strcmp((string) $a['time'], (string) $b['time']));
+
+        $now = now('Europe/Brussels');
+        $today = $now->copy()->startOfDay();
+        $day = $today->copy();
+        $requestedDate = $request->query('date');
+        if (is_string($requestedDate) && preg_match('/\A(\d{4})-(\d{2})-(\d{2})\z/D', $requestedDate, $parts)
+            && checkdate((int) $parts[2], (int) $parts[3], (int) $parts[1])
+            && $requestedDate <= $today->toDateString()) {
+            $day = \Illuminate\Support\Carbon::createFromFormat('!Y-m-d', $requestedDate, 'Europe/Brussels');
+        }
+
         $taskMonitoringEnabled = Schema::hasTable('scheduled_task_runs');
+        // A run on an earlier day must never be shown as today's successful execution.
+        // Timestamps are written in the application's timezone, which is not necessarily Belgian time.
         $taskHistory = $taskMonitoringEnabled
-            ? \App\Services\SchoolAudit::table('scheduled_task_runs')->orderByDesc('id')->limit(50)->get()
+            ? \App\Services\SchoolAudit::table('scheduled_task_runs')
+                ->where('started_at', '>=', $day->copy()->setTimezone(config('app.timezone')))
+                ->where('started_at', '<', $day->copy()->addDay()->setTimezone(config('app.timezone')))
+                ->orderBy('started_at')->orderBy('id')->get()
             : collect();
-        $lastTaskRuns = $taskHistory->unique('task_key')->keyBy('task_key');
+        $statusLabels = [
+            'completed'=>'Gelukt', 'warning'=>'Aandacht nodig', 'failed'=>'Mislukt',
+            'running'=>'Gestart', 'unfinished'=>'Geen eindstatus', 'missing'=>'Geen registratie',
+            'upcoming'=>'Nog gepland', 'starting'=>'Start verwacht', 'disabled'=>'Niet ingepland',
+            'unknown'=>'Onbekend',
+        ];
+        foreach ($taskHistory as $run) {
+            $run->started_local = \Illuminate\Support\Carbon::parse($run->started_at, config('app.timezone'))->setTimezone('Europe/Brussels');
+            $run->finished_local = $run->finished_at ? \Illuminate\Support\Carbon::parse($run->finished_at, config('app.timezone'))->setTimezone('Europe/Brussels') : null;
+            $run->display_status = in_array($run->status, ['completed', 'warning', 'failed', 'running'], true) ? $run->status : 'unknown';
+            // A stale "running" record does not prove a PHP process is still alive.
+            if ($run->display_status === 'running' && ($day->lt($today) || $run->started_local->lt($now->copy()->subHour()))) {
+                $run->display_status = 'unfinished';
+            }
+        }
+        $runsByTask = $taskHistory->groupBy('task_key');
+        $counts = ['completed'=>0, 'attention'=>0, 'missing'=>0, 'upcoming'=>0, 'disabled'=>0];
+        foreach ($scheduledTasks as $key => &$task) {
+            $runs = $runsByTask->get($key, collect());
+            $run = $runs->last();
+            $task['run'] = $run;
+            $task['attempts'] = $runs->count();
+            if ($run) {
+                $status = $run->display_status;
+            } elseif (!$task['active']) {
+                $status = 'disabled';
+            } elseif (!$taskMonitoringEnabled) {
+                $status = 'unknown';
+            } else {
+                [$hour, $minute] = explode(':', $task['time']);
+                $planned = $day->copy()->setTime((int) $hour, (int) $minute);
+                $status = $now->lt($planned) ? 'upcoming' : ($now->lt($planned->copy()->addMinutes(5)) ? 'starting' : 'missing');
+            }
+            $task['status'] = $status;
+            $counts[match ($status) {
+                'completed' => 'completed',
+                'upcoming', 'starting', 'running' => 'upcoming',
+                'disabled' => 'disabled',
+                'missing' => 'missing',
+                default => 'attention',
+            }]++;
+        }
+        unset($task);
+
+        $missingCount = $counts['missing'];
+        $emaActive = $plan['ema_outbox']['enabled'] && $plan['ema_outbox']['released'];
+        $selectedDate = $day->toDateString();
+        $todayDate = $today->toDateString();
 
         return view('beheer.scheduled-tasks', compact(
-            'scheduledTasks', 'taskMonitoringEnabled', 'taskHistory', 'lastTaskRuns','nightly','canConfigure'
+            'scheduledTasks', 'taskMonitoringEnabled', 'taskHistory', 'nightly', 'canConfigure',
+            'canViewLogs', 'statusLabels', 'counts', 'missingCount', 'emaActive', 'selectedDate', 'todayDate'
         ));
     }
+
     public function saveNightly(Request $request,LibraryAccess $access)
     {
         $access->requirePermission($request,'beheer.scheduled_tasks.view');

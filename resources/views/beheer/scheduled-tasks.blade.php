@@ -13,7 +13,7 @@
         <div>
             <p class="portal-eyebrow">PORTAALBEHEER / AUTOMATISERING</p>
             <h1>Geplande taken</h1>
-            <p>Alle geplande taken met hun type, uitvoering, status en geregistreerde resultaten.</p>
+            <p>Controleer per dag wat automatisch ingepland is en welke resultaten geregistreerd zijn.</p>
         </div>
     </div>
     <style>
@@ -43,10 +43,160 @@
     .night-save p{font-size:.82rem;color:var(--night-muted)}
     @media(max-width:1050px){.night-settings-grid{grid-template-columns:1fr}}
     @media(max-width:560px){.night-fields,.night-modes{grid-template-columns:1fr}.night-section{padding:14px}.night-save .library-button{width:100%}}
+    .night-overview{--night-muted:#596b7d;--night-border:#dce4ec}
+    .night-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:16px 0}
+    .night-controls .library-field{margin:0}.night-controls label{display:block;font-size:.8rem;font-weight:600;margin-bottom:4px}
+    .night-controls input[type=date]{min-height:38px;box-sizing:border-box}
+    .night-controls .library-button{margin:0}
+    .night-metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin:18px 0}
+    .night-metric{border:1px solid var(--night-border);border-top:3px solid #8797a8;border-radius:10px;padding:14px;background:#fff;min-width:0}
+    .night-metric strong{display:block;font-size:1.75rem;line-height:1.2;font-variant-numeric:tabular-nums}
+    .night-metric span{display:block;font-size:.85rem;color:var(--night-muted);margin-top:5px}
+    .night-metric.ok{border-top-color:#238159}.night-metric.alert{border-top-color:#b84b38}.night-metric.wait{border-top-color:#4b88b4}
+    .night-alert{padding:12px 15px;border:1px solid #edcda9;background:#fff7ec;color:#81501b;border-radius:8px;margin:14px 0;font-size:.86rem;line-height:1.55}
+    .night-alert strong{display:block}
+    .night-day-table{min-width:760px}.night-day-table th,.night-day-table td{vertical-align:top;line-height:1.5}
+    .night-day-table td:first-child{width:7%;font-weight:700;font-variant-numeric:tabular-nums}
+    .night-day-table .night-task-name{min-width:170px}.night-day-table .night-task-name small,.night-run-detail{display:block;color:var(--night-muted);font-size:.8rem;margin-top:3px}
+    .night-day-table .night-run-time{white-space:nowrap;min-width:102px;font-variant-numeric:tabular-nums}
+    .night-day-table .night-result{min-width:210px;overflow-wrap:anywhere}
+    .night-day-table .night-result .library-button{display:inline-flex;margin:5px 0 0;padding:4px 10px;font-size:.75rem}
+    .night-day-table tr.night-missing td:first-child{border-left:3px solid #b84b38;padding-left:9px}
+    .portal-sync-status-missing,.portal-sync-status-unfinished{background:#fff0f0;color:#a23343}
+    .portal-sync-status-starting,.portal-sync-status-upcoming{background:#e6f4ff;color:#27638e}
+    .portal-sync-status-disabled{background:#f1f4f6;color:#596b7d}
+    .night-details{margin-top:18px}.night-details>summary{cursor:pointer;font-size:1.04rem;font-weight:700;padding:4px 0}
+    .night-details>summary small{display:inline-block;margin-left:12px;color:#596b7d;font-size:.78rem;font-weight:400}
+    .night-details[open]>summary{margin-bottom:14px}
+    .night-recurring{display:flex;gap:12px;justify-content:space-between;align-items:flex-start;padding:12px 0 0;margin-top:12px;border-top:1px solid var(--night-border)}
+    .night-recurring strong{font-size:.9rem}.night-recurring p{font-size:.8rem;color:var(--night-muted);margin:4px 0 0}
+    @media(max-width:720px){.night-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.night-details>summary small{display:block;margin-left:0}.night-controls{align-items:flex-end}}
     </style>
+    <section class="library-form-card night-overview">
+        <div class="portal-users-table-heading">
+            <div>
+                <h2>{{ $selectedDate === $todayDate ? 'Vannacht en vandaag' : 'Dagoverzicht' }} · {{ \Illuminate\Support\Carbon::parse($selectedDate)->format('d/m/Y') }}</h2>
+                <p>Dagelijkse taken in volgorde van hun geplande starttijd.</p>
+            </div>
+            <a class="library-button library-button-secondary" href="{{ route('beheer.scheduled-tasks.index', ['date'=>$selectedDate]) }}">Verversen</a>
+        </div>
+
+        <form class="night-controls" method="get" action="{{ route('beheer.scheduled-tasks.index') }}">
+            <div class="library-field">
+                <label for="night-date">Uitvoeringsdatum</label>
+                <input type="date" id="night-date" name="date" value="{{ $selectedDate }}" max="{{ $todayDate }}" required>
+            </div>
+            <button type="submit" class="library-button library-button-secondary">Bekijk dag</button>
+            @if($selectedDate !== $todayDate)
+                <a class="library-button library-button-secondary" href="{{ route('beheer.scheduled-tasks.index') }}">Vandaag</a>
+            @endif
+        </form>
+
+        <div class="night-metrics">
+            <div class="night-metric ok"><strong>{{ $counts['completed'] }}</strong><span>Gelukt</span></div>
+            <div class="night-metric alert"><strong>{{ $counts['attention'] }}</strong><span>Fout of aandacht nodig</span></div>
+            <div class="night-metric alert"><strong>{{ $counts['missing'] }}</strong><span>Geen registratie</span></div>
+            <div class="night-metric wait"><strong>{{ $counts['upcoming'] }}</strong><span>Gepland of gestart</span></div>
+            <div class="night-metric"><strong>{{ $counts['disabled'] }}</strong><span>Niet ingepland</span></div>
+        </div>
+
+        @if(!$taskMonitoringEnabled)
+            <div class="night-alert" role="status"><strong>Uitvoeringshistoriek niet beschikbaar</strong>De monitoringtabel ontbreekt. De planning is zichtbaar, maar uitvoeringen kunnen niet worden bevestigd.</div>
+        @elseif($missingCount > 0)
+            <div class="night-alert" role="status">
+                <strong>{{ $missingCount }} {{ $missingCount === 1 ? 'voorziene taak zonder registratie' : 'voorziene taken zonder registratie' }}</strong>
+                @if($taskHistory->isEmpty()) Geen enkele taakuitvoering geregistreerd op deze datum. @endif
+                Controleer de Laravel-scheduler en Windows Taakplanner. Zonder registratie weten we niet of de taak daadwerkelijk is gestart.
+            </div>
+        @endif
+        @if($selectedDate !== $todayDate)
+            <p class="portal-night-footnote">De tijden en ingeschakelde taken zijn gebaseerd op de huidige instellingen. Eerdere wijzigingen in de planning zijn niet bekend.</p>
+        @endif
+
+        <div class="library-table-wrap">
+            <table class="library-table night-day-table">
+                <thead><tr><th>Gepland</th><th>Taak</th><th>Status</th><th>Uitvoering</th><th>Resultaat</th></tr></thead>
+                <tbody>
+                @foreach($scheduledTasks as $taskKey => $task)
+                    @php($run = $task['run'])
+                    <tr class="{{ $task['status']==='missing'?'night-missing':'' }}">
+                        <td>{{ $task['time'] ?: '—' }} @if(!$task['active'])<small class="night-run-detail">Niet actief</small>@endif</td>
+                        <td class="night-task-name"><strong>{{ $task['title'] }}</strong><small>{{ $task['type'] }}</small></td>
+                        <td><span class="portal-sync-status portal-sync-status-{{ $task['status'] }}">{{ $statusLabels[$task['status']] }}</span></td>
+                        <td class="night-run-time">
+                            @if($run)
+                                <strong>{{ $run->started_local->format('H:i:s') }}</strong>
+                                @if($run->finished_local)<span class="night-run-detail">Einde {{ $run->finished_local->isSameDay($run->started_local) ? $run->finished_local->format('H:i:s') : $run->finished_local->format('d/m H:i:s') }}</span><span class="night-run-detail">{{ $run->started_local->locale('nl')->diffForHumans($run->finished_local, \Carbon\CarbonInterface::DIFF_ABSOLUTE, true, 2) }}</span>@endif
+                                @if($task['attempts']>1)<span class="night-run-detail">{{ $task['attempts'] }} uitvoeringen</span>@endif
+                            @else
+                                —
+                            @endif
+                        </td>
+                        <td class="night-result">
+                            @if($run)
+                                {{ $run->summary ?: ($task['status']==='running' || $task['status']==='unfinished' ? 'Gestart, nog geen eindresultaat geregistreerd.' : 'Geen samenvatting geregistreerd.') }}
+                            @else
+                                {{ ['missing'=>'Geen start of resultaat geregistreerd op deze datum.','upcoming'=>'Wacht op het geplande tijdstip.','starting'=>'Gepland tijdstip bereikt; wacht op registratie.','disabled'=>'Niet actief volgens de huidige planning.','unknown'=>'Uitvoering niet te controleren.'][$task['status']] ?? 'Geen resultaat geregistreerd.' }}
+                            @endif
+                            @if($canViewLogs)
+                                <div><a class="library-button library-button-secondary" href="{{ route('beheer.scheduled-tasks.log', $taskKey) }}" target="_blank" rel="noopener noreferrer">Technisch log</a></div>
+                            @endif
+                        </td>
+                    </tr>
+                @endforeach
+                </tbody>
+            </table>
+        </div>
+        <div class="night-recurring">
+            <div><strong>EMA Smartschool-wachtrij</strong><p>Elke minuut; geen afzonderlijke dagregistratie in dit overzicht.</p></div>
+            <span class="portal-sync-status portal-sync-status-{{ $emaActive?'upcoming':'disabled' }}">{{ $emaActive?'Ingepland':'Niet ingepland' }}</span>
+        </div>
+        <p class="portal-night-footnote">Belgische tijd. Per taak zie je de laatste geregistreerde uitvoering van de gekozen dag (ook een eventuele handmatige uitvoering). Na vijf minuten zonder registratie verschijnt ‘Geen registratie’. Een start zonder eindstatus ouder dan één uur vraagt controle. ‘Gelukt’ betekent dat de opdracht zonder gemelde fout eindigde; dit garandeert geen ontvangst van e-mail of Smartschool-berichten. Technische logs zijn niet beperkt tot de gekozen dag.</p>
+    </section>
+
+    @if($taskMonitoringEnabled)
+    <details class="library-form-card night-details">
+        <summary>Alle geregistreerde uitvoeringen <small>{{ $taskHistory->count() }} op deze dag · chronologisch</small></summary>
+        @if($taskHistory->isEmpty())
+            <p class="portal-users-card-intro">Geen uitvoeringen geregistreerd op deze datum.</p>
+        @else
+        <div class="library-table-wrap">
+            <table class="library-table portal-night-history">
+                <thead><tr><th>Start</th><th>Taak</th><th>Einde</th><th>Status</th><th>Resultaat</th></tr></thead>
+                <tbody>
+                @foreach($taskHistory as $run)
+                    <tr>
+                        <td class="portal-night-nowrap">{{ $run->started_local->format('H:i:s') }}</td>
+                        <td><strong>{{ $scheduledTasks[$run->task_key]['title'] ?? $run->task_key }}</strong></td>
+                        <td class="portal-night-nowrap">{{ $run->finished_local?->format('d/m H:i:s') ?? '—' }}</td>
+                        <td><span class="portal-sync-status portal-sync-status-{{ $run->display_status }}">{{ $statusLabels[$run->display_status] }}</span></td>
+                        <td class="portal-sync-result">{{ $run->summary ?: 'Geen samenvatting geregistreerd.' }}</td>
+                    </tr>
+                @endforeach
+                </tbody>
+            </table>
+        </div>
+        @endif
+    </details>
+    @endif
+
+    <details class="library-form-card night-details">
+        <summary>Wat doet elke taak?</summary>
+        <div class="library-table-wrap">
+            <table class="library-table">
+                <thead><tr><th>Tijdstip</th><th>Taak</th><th>Omschrijving</th></tr></thead>
+                <tbody>
+                @foreach($scheduledTasks as $task)
+                    <tr><td class="portal-night-nowrap">{{ $task['time'] ?: '—' }}</td><td><strong>{{ $task['title'] }}</strong></td><td>{{ $task['description'] }}</td></tr>
+                @endforeach
+                </tbody>
+            </table>
+        </div>
+    </details>
+
     @if($canConfigure && \Illuminate\Support\Facades\Schema::hasTable('nightly_report_settings'))
-    <section class="library-form-card night-settings">
-        <h2>Automatisering en rapportmail</h2>
+    <details class="library-form-card night-settings night-details" @if(session('success') || $errors->any() || session('night_ad_test')) open @endif>
+        <summary><span>Instellingen voor AD en rapportmail</span><small>Configureren en verbindingen testen</small></summary>
         <p class="night-intro">Beheer de nachtelijke AD-synchronisatie en de rapportage op één plaats. Uitvoering uitsluitend in productie.</p>
         @if(session('success'))<div class="night-note" role="status">{{ session('success') }}</div>@endif
         @if($errors->any())<div class="night-note" role="alert">{{ $errors->first() }}</div>@endif
@@ -107,74 +257,7 @@
                 <form method="post" action="{{ route('beheer.scheduled-tasks.test') }}">@csrf<input type="hidden" name="test" value="mail"><button type="submit" class="library-button library-button-secondary" @disabled(!app()->environment('production'))>Testmail versturen</button></form>
             </section>
         </div>
-    </section>
-    @endif
-    <section class="library-form-card portal-night-jobs">
-        <div class="portal-users-table-heading">
-            <div>
-                <h2>Geplande taken</h2>
-                <p>Alle geregistreerde Laravel-schedulertaken. Laatste uitvoering, status en logbestanden op één plaats.</p>
-            </div>
-            <a class="library-button library-button-secondary" href="{{ route('beheer.scheduled-tasks.index') }}">Verversen</a>
-        </div>
-        @if(!$taskMonitoringEnabled)
-            <div class="portal-sync-feedback">Nog geen uitvoeringshistoriek beschikbaar: de monitoringtabel ontbreekt. De geplande taken blijven hieronder zichtbaar.</div>
-        @endif
-            <div class="library-table-wrap">
-                <table class="library-table portal-night-table">
-                    <thead>
-                    <tr><th>Taak en type</th><th>Planning</th><th>Laatste uitvoering</th><th>Status</th><th>Resultaat</th><th>Log</th></tr>
-                    </thead>
-                    <tbody>
-                    @foreach($scheduledTasks as $taskKey => $task)
-                        @php($last = $lastTaskRuns->get($taskKey))
-                        @php($lastStatus = $last?->status ?? 'unknown')
-                        @php($lastStatusText = ['running' => 'Bezig', 'completed' => 'Gelukt', 'warning' => 'Aandacht nodig', 'failed' => 'Mislukt', 'unknown' => 'Nog geen registratie'][$lastStatus] ?? 'Onbekend')
-                        <tr>
-                            <td>
-                                <strong>{{ $task['title'] }}</strong>
-                                <div class="portal-night-description">{{ $task['type'] }} · {{ $task['description'] }}</div>
-                            </td>
-                            <td class="portal-night-nowrap">{{ $task['time'] }}{{ $task['time']==='Uitgeschakeld'?'':' uur' }}</td>
-                            <td class="portal-night-nowrap">{{ $last ? \Illuminate\Support\Carbon::parse($last->started_at)->timezone('Europe/Brussels')->format('d/m/Y H:i') : '—' }}</td>
-                            <td><span class="portal-sync-status portal-sync-status-{{ $lastStatus }}">{{ $lastStatusText }}</span></td>
-                            <td class="portal-sync-result">{{ $last?->summary ?: 'Nog geen gemonitorde uitvoering.' }}</td>
-                            <td><a class="library-button library-button-secondary" href="{{ route('beheer.scheduled-tasks.log', $taskKey) }}" target="_blank" rel="noopener noreferrer">Bekijk log</a></td>
-                        </tr>
-                    @endforeach
-                    </tbody>
-                </table>
-            </div>
-            <p class="portal-night-footnote">Alle tijden zijn Belgische tijd. Een taak zonder registratie is niet automatisch mislukt: historische uitvoeringen van vóór deze wijziging zijn niet beschikbaar. ‘Gelukt’ betekent dat de opdracht zonder gemelde uitvoerfout eindigde; afzonderlijke Smartschool-acties kunnen aanvullende controle vereisen.</p>
-    </section>
-
-    @if($taskMonitoringEnabled && $taskHistory->isNotEmpty())
-    <section class="library-form-card portal-night-jobs">
-        <h2>Historiek nachtelijke taken</h2>
-        <p class="portal-users-card-intro">De laatste {{ $taskHistory->count() }} geregistreerde uitvoeringen en hun samengevatte logs. Technische details zijn beschikbaar in de beveiligde serverlogs.</p>
-        <div class="library-table-wrap">
-            <table class="library-table portal-night-history">
-                <thead><tr><th>Taak</th><th>Uitgevoerd</th><th>Duur</th><th>Status</th><th>Wat is er gebeurd?</th></tr></thead>
-                <tbody>
-                @foreach($taskHistory as $run)
-                    @php($task = $scheduledTasks[$run->task_key] ?? null)
-                    @php($started = \Illuminate\Support\Carbon::parse($run->started_at)->timezone('Europe/Brussels'))
-                    @php($finished = $run->finished_at ? \Illuminate\Support\Carbon::parse($run->finished_at)->timezone('Europe/Brussels') : null)
-                    <tr>
-                        <td><strong>{{ $task['title'] ?? $run->task_key }} ({{ $task['type'] ?? 'Overig' }})</strong></td>
-                        <td class="portal-night-nowrap">{{ $started->format('d/m/Y H:i') }}</td>
-                        <td>{{ $finished ? $started->diffForHumans($finished, true) : '—' }}</td>
-                        <td><span class="portal-sync-status portal-sync-status-{{ $run->status }}">{{ [
-                            'completed' => 'Gelukt', 'warning' => 'Aandacht nodig',
-                            'failed' => 'Mislukt', 'running' => 'Bezig'
-                        ][$run->status] ?? $run->status }}</span></td>
-                        <td class="portal-sync-result">{{ $run->summary ?: 'Wordt verwerkt.' }}</td>
-                    </tr>
-                @endforeach
-                </tbody>
-            </table>
-        </div>
-    </section>
+    </details>
     @endif
 </main>
 @endsection

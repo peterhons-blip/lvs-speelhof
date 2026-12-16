@@ -211,4 +211,92 @@ final class SchoolOperationsIsolationTest extends TestCase
             $this->artisan($command,$parameters)->assertFailed();
         }
     }
+
+    private function scheduledOverviewFixture(): void
+    {
+        config(['app.timezone'=>'UTC', 'portal_tenancy.platform_admin_ids'=>'', 'portal_tenancy.local_demo'=>false]);
+        Schema::create('scheduled_task_runs', function (Blueprint $t) {
+            $t->id();
+            $t->unsignedBigInteger('school_id')->nullable();
+            $t->string('task_key');
+            $t->string('status');
+            $t->dateTime('started_at');
+            $t->dateTime('finished_at')->nullable();
+            $t->string('summary')->nullable();
+        });
+        Schema::create('nightly_report_settings', function (Blueprint $t) {
+            $t->unsignedBigInteger('school_id')->primary();
+            $t->string('mail_time');
+        });
+        DB::table('nightly_report_settings')->insert(['school_id'=>1, 'mail_time'=>'06:45']);
+    }
+
+    private function overviewData(?string $date = null): array
+    {
+        $request = \Illuminate\Http\Request::create('/beheer/geplande-taken', 'GET', $date ? ['date'=>$date] : []);
+        $access = \Mockery::mock(\App\Services\LibraryAccess::class);
+        $access->shouldReceive('requirePermission')->once()->with($request, 'beheer.scheduled_tasks.view');
+        $access->shouldReceive('role')->with($request)->andReturn('leerkracht');
+        $access->shouldReceive('staffId')->with($request)->andReturn(5);
+        return (new \App\Http\Controllers\ScheduledTasksController())->index($request, $access)->getData();
+    }
+
+    public function test_task_overview_orders_the_actual_plan_and_distinguishes_daily_statuses(): void
+    {
+        $this->scheduledOverviewFixture();
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-16 08:02:00', 'Europe/Brussels'));
+        $rows = [
+            [1, 'birthdays', 'completed', '2026-12-15 01:00:00', '2026-12-15 01:01:00'],
+            [1, 'becoming_18', 'completed', '2026-12-15 23:30:00', '2026-12-15 23:31:00'],
+            [1, 'student_sync', 'failed', '2026-12-16 02:00:00', '2026-12-16 02:01:00'],
+            [1, 'student_sync', 'completed', '2026-12-16 02:10:00', '2026-12-16 02:11:00'],
+            [1, 'staff_sync', 'running', '2026-12-16 03:00:00', null],
+            [1, 'class_staff_sync', 'warning', '2026-12-16 04:00:00', '2026-12-16 04:01:00'],
+            [2, 'birthdays', 'completed', '2026-12-16 01:00:00', '2026-12-16 01:01:00'],
+            [null, 'birthdays', 'completed', '2026-12-16 01:01:00', '2026-12-16 01:02:00'],
+        ];
+        foreach ($rows as [$school, $task, $status, $start, $finish]) {
+            DB::table('scheduled_task_runs')->insert(['school_id'=>$school, 'task_key'=>$task, 'status'=>$status, 'started_at'=>$start, 'finished_at'=>$finish]);
+        }
+        $data = $this->overviewData();
+        $tasks = $data['scheduledTasks'];
+        self::assertSame('2026-12-16', $data['selectedDate']);
+        self::assertSame(['becoming_18','birthdays','student_sync','staff_sync','class_staff_sync','ad_sync','nightly_report','library_reminders','secretariat_reminders'], array_keys($tasks));
+        self::assertSame('06:45', $tasks['nightly_report']['time']);
+        self::assertSame('disabled', $tasks['nightly_report']['status']);
+        self::assertSame('completed', $tasks['becoming_18']['status']);
+        self::assertSame('00:30', $tasks['becoming_18']['run']->started_local->format('H:i'));
+        self::assertSame('missing', $tasks['birthdays']['status']);
+        self::assertSame('completed', $tasks['student_sync']['status']);
+        self::assertSame(2, $tasks['student_sync']['attempts']);
+        self::assertSame('unfinished', $tasks['staff_sync']['status']);
+        self::assertSame('warning', $tasks['class_staff_sync']['status']);
+        self::assertSame('starting', $tasks['library_reminders']['status']);
+        self::assertSame('upcoming', $tasks['secretariat_reminders']['status']);
+        self::assertSame(['completed'=>2,'attention'=>2,'missing'=>1,'upcoming'=>2,'disabled'=>2], $data['counts']);
+        self::assertSame(['becoming_18','student_sync','student_sync','staff_sync','class_staff_sync'], $data['taskHistory']->pluck('task_key')->all());
+
+        $yesterday = $this->overviewData('2026-12-15');
+        self::assertSame('completed', $yesterday['scheduledTasks']['birthdays']['status']);
+        self::assertCount(1, $yesterday['taskHistory']);
+        self::assertSame('2026-12-16', $this->overviewData('2026-12-32')['selectedDate']);
+
+        $this->school(2);
+        $other = $this->overviewData();
+        self::assertCount(1, $other['taskHistory']);
+        self::assertSame(2, (int) $other['taskHistory']->first()->school_id);
+        self::assertSame('disabled', $other['scheduledTasks']['student_sync']['status']);
+        self::assertFalse($other['canViewLogs']);
+        self::assertFalse($other['emaActive']);
+    }
+
+    public function test_task_overview_does_not_report_missing_runs_without_monitoring(): void
+    {
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-16 09:00:00', 'Europe/Brussels'));
+        $data = $this->overviewData();
+        self::assertFalse($data['taskMonitoringEnabled']);
+        self::assertSame('unknown', $data['scheduledTasks']['birthdays']['status']);
+        self::assertSame(0, $data['missingCount']);
+        self::assertCount(0, $data['taskHistory']);
+    }
 }
