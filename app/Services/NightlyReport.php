@@ -73,7 +73,7 @@ final class NightlyReport
         if (!$lock->get()) return false;
         try {
             if (Cache::has($key)) return true;
-            Mail::html($html,function($message) use ($recipients,$subject,$lines) {
+            \App\Services\SchoolConnections::mailer()->html($html,function($message) use ($recipients,$subject,$lines) {
                 $message->bcc($recipients)->subject($subject);
                 $message->getSymfonyMessage()->text(implode("\n\n",$lines));
             });

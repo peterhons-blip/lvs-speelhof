@@ -1,0 +1,93 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Facades\{Crypt, DB, Mail, Schema};
+
+final class SchoolConnections
+{
+    public static function saved(int $id, string $kind): ?array
+    {
+        if (!Schema::hasTable('school_connections')) return null;
+        $payload=DB::table('school_connections')->where(['school_id'=>$id,'kind'=>$kind])->value('payload');
+        if ($payload===null) return null;
+        $row=json_decode(Crypt::decryptString($payload),true,512,JSON_THROW_ON_ERROR);
+        if ($row['school']!==$id || $row['kind']!==$kind) throw new \RuntimeException('Ongeldige schoolkoppeling.');
+        return $row['values'];
+    }
+
+    public static function store(int $id,string $kind,array $values,int $actor): void
+    {
+        DB::transaction(function () use ($id,$kind,$values,$actor) {
+            $payload=Crypt::encryptString(json_encode(['school'=>$id,'kind'=>$kind,'values'=>$values],JSON_THROW_ON_ERROR));
+            DB::table('school_connections')->upsert([[
+                'school_id'=>$id,'kind'=>$kind,'payload'=>$payload,'updated_by'=>$actor,
+                'created_at'=>now(),'updated_at'=>now(),
+            ]],['school_id','kind'],['payload','updated_by','updated_at']);
+            DB::table('school_portal_audit')->insert(['school_id'=>$id,'actor_id'=>$actor,'event'=>$kind.'_saved',
+                'changed_fields'=>json_encode(array_keys($values),JSON_THROW_ON_ERROR),'created_at'=>now()]);
+        });
+    }
+
+    public static function smart(int $id): array
+    {
+        $saved=self::saved($id,'smartschool');
+        if ($saved!==null) return $saved;
+        if ($id===1) return config('services.smartschool',[]);
+        $row=DB::table('school_portal_settings')->where('school_id',$id)->first();
+        $url='https://'.($row->smartschool_host??'');
+        return ['url'=>$url,'wsdl'=>$url.($row->soap_path??'/Webservices/V3?wsdl'),
+            'sender'=>$row->smartschool_sender??null,'identifier'=>'username',
+            'client_id'=>$row->oauth_client_id??null,
+            'client_secret'=>empty($row->oauth_client_secret)?null:Crypt::decryptString($row->oauth_client_secret),
+            'accesscode'=>empty($row->soap_accesscode)?null:Crypt::decryptString($row->soap_accesscode),
+            'redirect_uri'=>(CentralSchoolSession::enabled()?CentralSchoolSession::origin():'https://'.($row->portal_host??'')).'/auth/smartschool/callback'];
+    }
+
+    public static function central(int $id): array
+    {
+        // Preserve the original central flow only on installations before migration.
+        if ($id!==1 && !Schema::hasTable('school_connections')) return config('services.smartschool',[]);
+        return self::smart($id);
+    }
+
+    public static function sender(): ?string
+    {
+        return self::smart(SchoolContext::id())['sender']??null;
+    }
+
+    public static function smtp(int $id): array
+    {
+        if ($saved=self::saved($id,'smtp')) return $saved;
+        if ($id!==1) return [];
+        $smtp=config('mail.mailers.smtp',[]);
+        return ['host'=>$smtp['host']??null,'port'=>$smtp['port']??587,
+            'username'=>$smtp['username']??null,'password'=>$smtp['password']??null,
+            'scheme'=>($smtp['scheme']??null) ?: ((int)($smtp['port']??587)===465?'smtps':'smtp'),
+            'from_address'=>config('mail.from.address'),'from_name'=>config('mail.from.name')];
+    }
+
+    public static function transport(): ?string
+    {
+        $id=SchoolContext::id();
+        if (self::saved($id,'smtp')) return 'smtp';
+        return $id===1 ? config('mail.default') : null;
+    }
+
+    public static function mailer()
+    {
+        $id=SchoolContext::id();
+        if (LocalSchoolDemo::enabled() || !app(SchoolPortalSettings::class)->externalMessagesAllowed()) {
+            throw new \RuntimeException('Mail niet vrijgegeven voor deze school.');
+        }
+        $cfg=self::saved($id,'smtp');
+        if (!$cfg && $id!==1) throw new \RuntimeException('SMTP ontbreekt voor deze school.');
+        if (!$cfg || !app()->environment('production')) return Mail::getFacadeRoot();
+        // Build a fresh transport. Never mutate the default mailer or global configuration.
+        $mailer=Mail::build(['transport'=>'smtp','scheme'=>$cfg['scheme'],'host'=>$cfg['host'],
+            'port'=>(int)$cfg['port'],'username'=>$cfg['username'],'password'=>$cfg['password'],
+            'require_tls'=>true,'timeout'=>20]);
+        $mailer->alwaysFrom($cfg['from_address'],$cfg['from_name']);
+        return $mailer;
+    }
+}

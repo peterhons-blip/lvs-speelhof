@@ -35,7 +35,7 @@ class LibraryEscalationNotifier
         if ((int)$schoolId!==\App\Services\SchoolContext::id() || ! DB::table('users')->where('schoolid', $schoolId)
             ->where('smartschool_gebruikersnaam', $recipient)->where('smartschool_active', 1)->exists()) return false;
         $school = DB::table('scholen')->where('id', $schoolId)->first();
-        if (! $school || empty($school->smartschool_wsdl) || empty($school->smartschool_accesscode)) return false;
+        if (! $school) return false;
 
         // Reuse the existing unique notification key with the fixed escalation date.
         // No second escalation table and no automatic retry after an uncertain delivery.
@@ -51,7 +51,8 @@ class LibraryEscalationNotifier
             ."Ontlener: {$first} {$last}\nBoek: {$loan->title}\nExemplaarcode: {$loan->barcode}\n"
             ."Inleverdatum: {$loan->due_date}\n\nGelieve dit op te volgen via de bibliotheekmodule.\n\nDe schoolbibliotheek"));
         try {
-            $ss = new SmartschoolSoap($school->smartschool_wsdl, $school->smartschool_accesscode);
+            $connection=app(SchoolPortalSettings::class)->syncSoap($school);
+            $ss = new SmartschoolSoap($connection['wsdl'], $connection['accesscode']);
             $ss->sendMessage($recipient, 'Bibliotheek: opvolging niet-ingeleverd boek', $body, 'bib', false, 0);
             \App\Services\SchoolData::table('library_loan_notifications')->where($key)->update([
                 'status' => 'sent', 'sent_at' => now(), 'updated_at' => now(),

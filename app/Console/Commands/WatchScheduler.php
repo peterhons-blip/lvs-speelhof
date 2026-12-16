@@ -21,7 +21,7 @@ final class WatchScheduler extends Command
         $this->line('Laatste schedulercontrole: '.($state['last'] ?? 'onbekend'));
         if (!$settings['mail_enabled'] || !$addresses || count($addresses)>10
             || array_filter($addresses,fn($a)=>!filter_var($a,FILTER_VALIDATE_EMAIL))
-            || in_array(config('mail.default'),[null,'','array','log'],true)
+            || in_array(\App\Services\SchoolConnections::transport(),[null,'','array','log'],true)
             || in_array(config('cache.default'),[null,'','array','null'],true)) {
             $this->error('Controleer rapportmail, ontvangers, mailtransport en gedeelde cache.');
             return self::FAILURE;
@@ -32,7 +32,7 @@ final class WatchScheduler extends Command
         }
         try {
             SchedulerHealth::check(function ($last) use ($addresses) {
-                Mail::raw("LVS heeft meer dan vijf minuten geen schedulercontrole geregistreerd.\nLaatste controle: ".($last ?? 'onbekend')."\nControleer PHP Cronjob Laravel LVS op SRV-WEB en de lopende taken vóór een herstart.",
+                \App\Services\SchoolConnections::mailer()->raw("LVS heeft meer dan vijf minuten geen schedulercontrole geregistreerd.\nLaatste controle: ".($last ?? 'onbekend')."\nControleer PHP Cronjob Laravel LVS op SRV-WEB en de lopende taken vóór een herstart.",
                     fn($mail)=>$mail->bcc($addresses)->subject('LVS – scheduler controleren'));
             });
         } catch (\Throwable $e) {

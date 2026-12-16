@@ -116,7 +116,7 @@ class CheckVerjaardagen extends Command
         $sender = trim($settings['sender']);
         if ($sender === '') $sender = trim((string) ($school->smartschool_verzender_beleid ?? ''));
         if ($sender === '') $sender = trim((string) ($school->smartschool_verzender ?? ''));
-        if ($sender === '') $sender = config('services.smartschool.sender') ?: 'lvs';
+        if ($sender === '') $sender = \App\Services\SchoolConnections::sender() ?: 'lvs';
 
         foreach (['smartschool', 'email'] as $channel) {
             if ($settings[$channel.'_'.$suffix] !== '1') continue;
@@ -130,7 +130,7 @@ class CheckVerjaardagen extends Command
                 $this->info('TEST: '.$type.' #'.$id.' via '.$channel.' (er is niets verstuurd).');
                 continue;
             }
-            if ($channel === 'email' && in_array(config('mail.default'), ['log', 'array'], true)) {
+            if ($channel === 'email' && in_array(\App\Services\SchoolConnections::transport(), ['log', 'array'], true)) {
                 $this->warn('E-mail uitgeschakeld: configureer eerst een echte mailtransport.');
                 continue;
             }
@@ -143,7 +143,7 @@ class CheckVerjaardagen extends Command
                     app(SmartschoolSoap::class)->sendMessage($recipient, $subject,
                         nl2br(e($bodyText)), $sender, false, 0);
                 } else {
-                    Mail::raw($bodyText, static function ($message) use ($recipient, $subject) {
+                    \App\Services\SchoolConnections::mailer()->raw($bodyText, static function ($message) use ($recipient, $subject) {
                         $message->to($recipient)->subject($subject);
                     });
                 }

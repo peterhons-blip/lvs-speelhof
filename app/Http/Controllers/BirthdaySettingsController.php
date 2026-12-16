@@ -26,7 +26,7 @@ class BirthdaySettingsController extends Controller
         $birthdaySenders = $schools->mapWithKeys(static function ($school) {
             $resolved = trim((string) ($school->smartschool_verzender_beleid ?? ''))
                 ?: trim((string) ($school->smartschool_verzender ?? ''))
-                ?: config('services.smartschool.sender')
+                ?: \App\Services\SchoolConnections::sender()
                 ?: 'lvs';
             return [$school->id => $resolved];
         });
@@ -38,7 +38,7 @@ class BirthdaySettingsController extends Controller
         $warningSenderFallback = $warningPreviewSchool
             ? (trim((string) $warningPreviewSchool->smartschool_verzender_secretariaat)
                 ?: trim((string) $warningPreviewSchool->smartschool_verzender)
-                ?: config('services.smartschool.sender')
+                ?: \App\Services\SchoolConnections::sender()
                 ?: 'lvs')
             : null;
         $warningStudentDefault = "Beste {voornaam} {naam},\n\n"
@@ -127,7 +127,7 @@ class BirthdaySettingsController extends Controller
         ];
         // Display each school's real fallback without turning it into a global override.
         $adultSenderDefaults = $schools->map(function ($school) {
-            $general = trim((string) $school->smartschool_verzender) ?: (config('services.smartschool.sender') ?: 'lvs');
+            $general = trim((string) $school->smartschool_verzender) ?: (\App\Services\SchoolConnections::sender() ?: 'lvs');
             return ['school'=>$school->schoolnaam, 'general'=>$general,
                 'secretariat'=>trim((string) $school->smartschool_verzender_secretariaat) ?: $general];
         });
@@ -393,7 +393,7 @@ class BirthdaySettingsController extends Controller
             return back()->withErrors(['school_id' => 'Deze school bestaat niet.'])->withInput();
         }
         if (($data['email_students'] === '1' || $data['email_staff'] === '1')
-            && in_array(config('mail.default'), ['log', 'array'], true)) {
+            && in_array(\App\Services\SchoolConnections::transport(), ['log', 'array'], true)) {
             return back()->withErrors(['email_students' => 'Configureer eerst een echte Laravel-mailer voordat e-mail wordt ingeschakeld.'])->withInput();
         }
 

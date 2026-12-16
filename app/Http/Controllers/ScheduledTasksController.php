@@ -222,7 +222,7 @@ class ScheduledTasksController extends Controller
                     $ok = $settings['mail_enabled'] && $addresses && count($addresses)<=10
                         && !array_filter($addresses, fn($email)=>!filter_var($email,FILTER_VALIDATE_EMAIL))
                         && app()->environment('production') && Schema::hasTable('scheduled_task_runs')
-                        && !in_array(config('mail.default'), [null,'','array','log'], true);
+                        && !in_array(\App\Services\SchoolConnections::transport(), [null,'','array','log'], true);
                     $message = $ok ? 'Rapportage actief voor '.count($addresses).' ontvanger(s). Mailverbinding en bezorging niet getest.'
                         : 'Controleer productieomgeving, rapportage, ontvangers, monitoring en mailtransport.';
                 } else {
@@ -271,7 +271,7 @@ class ScheduledTasksController extends Controller
             $recipients=array_values(array_unique(array_filter(array_map('trim',explode(',',(string)$settings['recipients'])))));
             if (!$recipients || count($recipients)>10 || array_filter($recipients,fn($r)=>!filter_var($r,FILTER_VALIDATE_EMAIL))) return $redirect()->withErrors(['test'=>'Sla eerst geldige ontvangers op bij de rapportinstellingen.']);
             try {
-                \Illuminate\Support\Facades\Mail::raw("Dit is een testbericht van LVS – Geplande taken.\n\nDe mailverbinding is getest. Er zijn geen synchronisaties uitgevoerd en geen leerlinggegevens opgenomen.\n\nTijdstip: ".now('Europe/Brussels')->format('d/m/Y H:i'),function($message) use ($recipients) {
+                \App\Services\SchoolConnections::mailer()->raw("Dit is een testbericht van LVS – Geplande taken.\n\nDe mailverbinding is getest. Er zijn geen synchronisaties uitgevoerd en geen leerlinggegevens opgenomen.\n\nTijdstip: ".now('Europe/Brussels')->format('d/m/Y H:i'),function($message) use ($recipients) {
                     $message->bcc($recipients)->subject('LVS – Testmail geplande taken');
                 });
                 \Illuminate\Support\Facades\Log::notice('Nightly test mail submitted',['school_id'=>1,'actor'=>$access->staffId($request),'recipients'=>count($recipients)]);

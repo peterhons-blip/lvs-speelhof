@@ -119,7 +119,7 @@ class CheckLeeftijdLeerlingen extends Command
                 $senderSecretariaat = trim((string)($school->smartschool_verzender ?? ''));
             }
             if ($senderSecretariaat === '') {
-                $senderSecretariaat = config('services.smartschool.sender') ?: 'lvs';
+                $senderSecretariaat = \App\Services\SchoolConnections::sender() ?: 'lvs';
             }
             if (trim((string) ($warningSettings['warning_sender'] ?? '')) !== '') {
                 $senderSecretariaat = trim((string) $warningSettings['warning_sender']);
@@ -211,7 +211,7 @@ class CheckLeeftijdLeerlingen extends Command
             // senders per school
             $senderCoAccounts = trim((string)($school->smartschool_verzender ?? ''));
             if ($senderCoAccounts === '') {
-                $senderCoAccounts = config('services.smartschool.sender') ?: 'lvs';
+                $senderCoAccounts = \App\Services\SchoolConnections::sender() ?: 'lvs';
             }
 
             $senderSecretariaat = trim((string)($school->smartschool_verzender_secretariaat ?? ''));
@@ -394,7 +394,7 @@ class CheckLeeftijdLeerlingen extends Command
                     $actionKey = 'overview_email_'.substr(hash('sha256', mb_strtolower($ontvanger)), 0, 30);
                     $ok = $actionLog->run((int) $school->id, 0, $mailDate,
                         $actionKey, $ontvanger, function () use ($ontvanger, $payload, $subjectEmail) {
-                            Mail::to($ontvanger)->send(new LeerlingenWorden18($payload, $subjectEmail));
+                            \App\Services\SchoolConnections::mailer()->to($ontvanger)->send(new LeerlingenWorden18($payload, $subjectEmail));
                         });
                     if (! $ok) $this->warn('E-mailoverzicht niet bevestigd: '.$ontvanger);
                 }
@@ -455,7 +455,7 @@ class CheckLeeftijdLeerlingen extends Command
             // Afzender: zelfde logica als 'vandaag 18' → co-accounts verzender
             $sender = trim((string)($school->smartschool_verzender ?? ''));
             if ($sender === '') {
-                $sender = config('services.smartschool.sender') ?: 'lvs';
+                $sender = \App\Services\SchoolConnections::sender() ?: 'lvs';
             }
 
             $viewOverzicht = $this->pickView(

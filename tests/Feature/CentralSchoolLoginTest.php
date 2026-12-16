@@ -390,4 +390,29 @@ final class CentralSchoolLoginTest extends TestCase
         self::assertTrue(SchoolPortalSlug::available('testschool-b',2));
         self::assertTrue(SchoolPortalSlug::available('new-school',3));
     }
+
+    public function test_school_connections_are_isolated_and_passwords_never_render(): void
+    {
+        (require base_path('database/migrations/2026_12_16_190000_create_school_connections.php'))->up();
+        $base=self::ORIGIN.'/platform/scholen/1/koppeling/';
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf']);
+        $smtp=['_token'=>'csrf','host'=>'smtp.example.be','port'=>587,'scheme'=>'smtp',
+            'username'=>'school','password'=>'synthetic-mail-password','from_name'=>'School','from_address'=>'school@example.be'];
+        $this->post($base.'smtp',$smtp)->assertRedirect($base.'smtp');
+        $this->get($base.'smtp')->assertOk()->assertDontSee('synthetic-mail-password');
+        $smtp['password']='';
+        $this->post($base.'smtp',$smtp)->assertRedirect($base.'smtp');
+        $smtp['host']='other.example.be';
+        $this->post($base.'smtp',$smtp)->assertSessionHasErrors('password');
+        self::assertSame('smtp.example.be',\App\Services\SchoolConnections::smtp(1)['host']);
+        self::assertSame([],\App\Services\SchoolConnections::smtp(2));
+        self::assertStringNotContainsString('synthetic-mail-password',DB::table('school_connections')->value('payload'));
+        $this->post($base.'smartschool',['_token'=>'csrf','url'=>'https://test-a.smartschool.be',
+            'redirect_uri'=>self::CALLBACK,'client_id'=>'client-a','client_secret'=>'synthetic-client-secret',
+            'wsdl'=>'https://test-a.smartschool.be/Webservices/V3?wsdl','accesscode'=>'synthetic-soap','identifier'=>'username'])
+            ->assertRedirect($base.'smartschool');
+        $this->get($base.'smartschool')->assertOk()->assertDontSee('synthetic-client-secret')->assertDontSee('synthetic-soap');
+        self::assertSame('client-a',Central::oauth(1)['client_id']);
+        self::assertFalse(Central::oauthReady(2));
+    }
 }

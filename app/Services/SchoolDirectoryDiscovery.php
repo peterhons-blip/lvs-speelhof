@@ -12,7 +12,9 @@ final class SchoolDirectoryDiscovery
         if (!SchoolContext::mayManagePlatform($actor) || $school<=1 || LocalSchoolDemo::enabled() || !app()->environment('production')) throw new \RuntimeException('Discovery not permitted');
         $row=DB::table('school_portal_settings')->where('school_id',$school)->first();
         if (!$row || $row->smartschool_host!==$input['host'] || !SchoolPortalSettings::validSmartschoolHost($row->smartschool_host) || !SchoolPortalSettings::validSoapPath($input['path'])) throw new \RuntimeException('Save the platform first');
-        $secret=$input['accesscode']??null;
+        $saved=SchoolConnections::saved($school,'smartschool');
+        if ($saved && ($saved['wsdl']!=='https://'.$input['host'].$input['path'])) throw new \RuntimeException('Platform mismatch');
+        $secret=$saved['accesscode']??$input['accesscode']??null;
         if (!$secret && $row->soap_accesscode) $secret=Crypt::decryptString($row->soap_accesscode);
         if (!$secret) throw new \RuntimeException('Missing accesscode');
         $client=new \SoapClient('https://'.$row->smartschool_host.$input['path'],[

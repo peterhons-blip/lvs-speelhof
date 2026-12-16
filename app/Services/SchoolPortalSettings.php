@@ -114,6 +114,7 @@ final class SchoolPortalSettings
     {
         if (LocalSchoolDemo::enabled()) throw new RuntimeException('Smartschool is uitgeschakeld in de lokale testomgeving.');
         if (CentralSchoolSession::enabled()) return CentralSchoolSession::oauth(SchoolContext::id());
+        if ($saved=SchoolConnections::saved(SchoolContext::id(),'smartschool')) return array_intersect_key($saved,array_flip(['client_id','client_secret','redirect_uri','url']));
         if (SchoolContext::id()===1) return [
             'client_id'=>config('services.smartschool.client_id'),
             'client_secret'=>config('services.smartschool.client_secret'),
@@ -130,9 +131,10 @@ final class SchoolPortalSettings
     public function soap(): array
     {
         if (LocalSchoolDemo::enabled()) throw new RuntimeException('Smartschool is uitgeschakeld in de lokale testomgeving.');
+        if ($saved=SchoolConnections::saved(SchoolContext::id(),'smartschool')) return array_intersect_key($saved,array_flip(['wsdl','accesscode','sender','identifier']));
         if (SchoolContext::id()===1) return [
             'wsdl'=>config('services.smartschool.wsdl'),'accesscode'=>config('services.smartschool.accesscode'),
-            'sender'=>config('services.smartschool.sender'),
+            'sender'=>\App\Services\SchoolConnections::sender(),
         ];
         $row=$this->row();
         if (!self::validSmartschoolHost($row->smartschool_host) || !self::validSoapPath((string)$row->soap_path)
@@ -156,11 +158,14 @@ final class SchoolPortalSettings
     {
         if (LocalSchoolDemo::enabled()) throw new RuntimeException('Smartschool is uitgeschakeld in de lokale testomgeving.');
         if ((int)$school->id!==SchoolContext::id()) throw new RuntimeException('Schoolcontext komt niet overeen.');
+        if ($saved=SchoolConnections::saved(SchoolContext::id(),'smartschool')) {
+            return ['wsdl'=>$saved['sync_wsdl']??$saved['wsdl'],'accesscode'=>$saved['sync_accesscode']??$saved['accesscode'],'sender'=>$saved['sender']??null,'identifier'=>$saved['identifier']];
+        }
         if (SchoolContext::id()!==1) return $this->soap();
         $wsdl=trim((string)$school->smartschool_wsdl);
         $accesscode=trim((string)$school->smartschool_accesscode);
         if ($wsdl==='' || $accesscode==='') throw new RuntimeException('Smartschool-configuratie ontbreekt.');
-        return ['wsdl'=>$wsdl,'accesscode'=>$accesscode,'sender'=>config('services.smartschool.sender')];
+        return ['wsdl'=>$wsdl,'accesscode'=>$accesscode,'sender'=>\App\Services\SchoolConnections::sender()];
     }
 
     public static function splitIdentifiers(?string $value): array

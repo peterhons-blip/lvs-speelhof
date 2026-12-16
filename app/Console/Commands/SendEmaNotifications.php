@@ -65,7 +65,7 @@ class SendEmaNotifications extends Command
                     $safeLinks=[];
                     foreach ($links as $url) $safeLinks[e($url)]='<a href="'.e($url).'">'.e($url).'</a>';
                     $body=strtr($body,$safeLinks);
-                    $reply=$soap->sendMessage($item->username,$item->subject,$body,(string)($school->smartschool_verzender?:config('services.smartschool.sender')),false,0);
+                    $reply=$soap->sendMessage($item->username,$item->subject,$body,(string)($school->smartschool_verzender?:\App\Services\SchoolConnections::sender()),false,0);
                     if (is_numeric($reply) && (int)$reply!==0) throw new \RuntimeException('Smartschool error code');
                     if ($reply===false) throw new \RuntimeException('Smartschool rejected');
                     DB::table('ema_notifications')->where('school_id',\App\Services\SchoolContext::id())->where('id',$item->id)->update(['status'=>'sent','sent_at'=>now(),'updated_at'=>now()]);

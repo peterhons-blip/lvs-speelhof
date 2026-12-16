@@ -139,7 +139,7 @@ class CoAccountController extends Controller
             if($action==='reset'){
                 if(!filter_var($target['email'],FILTER_VALIDATE_EMAIL) || !$access->has($request,'beheer.coaccounts.recovery.send') || $target['email']!==$data['recipient']) return $redirect()->withErrors(['action'=>'Geen geldig of ongewijzigd adres of verzendrecht. Reset niet uitgevoerd.']);
                 // Never route credentials through a log/array mailer or a failover to a log transport.
-                if(config('mail.mailers.'.config('mail.default').'.transport')!=='smtp') return $redirect()->withErrors(['action'=>'Voor resetmails moet een echte SMTP-mailer ingesteld zijn. Reset niet uitgevoerd.']);
+                if(config('mail.mailers.'.\App\Services\SchoolConnections::transport().'.transport')!=='smtp') return $redirect()->withErrors(['action'=>'Voor resetmails moet een echte SMTP-mailer ingesteld zijn. Reset niet uitgevoerd.']);
             }
             $source='Co-account beheer '.$student->id;
             $id=\App\Services\SchoolAudit::insertGetId('portal_sent_items',['channel'=>'smartschool','source'=>$source,'sender'=>$access->username($request),'recipient'=>$student->gebruikersnaam,'recipient_type'=>'coaccount','subject'=>$action,'coaccount'=>$account,'status'=>'pending','created_at'=>now()]);
@@ -209,7 +209,7 @@ class CoAccountController extends Controller
         ]);
         try {
             // Send synchronously, never queue or log the rendered body.
-            $sent=\Illuminate\Support\Facades\Mail::raw($body,function($message)use($target,$subject,$cc){
+            $sent=\App\Services\SchoolConnections::mailer()->raw($body,function($message)use($target,$subject,$cc){
                 $message->to($target['email'])->subject($subject);
                 if($cc) $message->cc('peter.hons@atheneumsinttruiden.be');
             });
@@ -304,7 +304,7 @@ class CoAccountController extends Controller
             // Persist an attempt before external delivery, with no body or credentials.
             $id=\App\Services\SchoolAudit::insertGetId('portal_sent_items',['channel'=>'email','source'=>$source,'sender'=>$actor,'recipient'=>$target['email'],'recipient_type'=>'coaccount','subject'=>$subject,'coaccount'=>$account,'status'=>'pending','created_at'=>now()]);
             try {
-                \Illuminate\Support\Facades\Mail::raw($body,function($message)use($target,$subject,$cc){$message->to($target['email'])->subject($subject); if($cc) $message->cc('peter.hons@atheneumsinttruiden.be');});
+                \App\Services\SchoolConnections::mailer()->raw($body,function($message)use($target,$subject,$cc){$message->to($target['email'])->subject($subject); if($cc) $message->cc('peter.hons@atheneumsinttruiden.be');});
             } catch(\Throwable) {
                 \App\Services\SchoolAudit::table('portal_sent_items')->where('id',$id)->update(['status'=>'failed']);
                 return back()->withErrors(['recovery'=>'Verzending niet bevestigd. Controleer de verzendhistoriek voordat je opnieuw probeert.']);

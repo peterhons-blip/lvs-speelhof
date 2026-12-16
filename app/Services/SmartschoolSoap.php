@@ -23,7 +23,11 @@ class SmartschoolSoap
         $school=SchoolContext::id();
         $configuration=app(SchoolPortalSettings::class)->soap();
         if ($school!==1 && (($wsdl!==null && $wsdl!==$configuration['wsdl']) || ($accesscode!==null && !hash_equals($configuration['accesscode'],$accesscode)))) {
-            throw new \RuntimeException('Smartschool-configuratie behoort niet tot deze school.');
+            $profile=SchoolConnections::saved($school,'smartschool');
+            if (!$profile || !isset($profile['sync_wsdl'],$profile['sync_accesscode']) ||
+                $wsdl!==$profile['sync_wsdl'] || !hash_equals($profile['sync_accesscode'],(string)$accesscode)) {
+                throw new \RuntimeException('Smartschool-configuratie behoort niet tot deze school.');
+            }
         }
         $this->wsdl=(string)($wsdl?:$configuration['wsdl']);
         $this->accesscode=(string)($accesscode?:$configuration['accesscode']);

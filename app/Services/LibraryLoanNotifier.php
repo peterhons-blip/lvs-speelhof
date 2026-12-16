@@ -87,10 +87,11 @@ class LibraryLoanNotifier
 
             // School-specific SOAP endpoint when configured. No co-account messages.
             $school = DB::table('scholen')->where('id', $schoolId)->first();
-            if (! $school || empty($school->smartschool_wsdl) || empty($school->smartschool_accesscode)) {
+            if (! $school) {
                 throw new \RuntimeException('Smartschool-webservices ontbreken voor de school van deze ontlener.');
             }
-            $ss = new SmartschoolSoap($school->smartschool_wsdl, $school->smartschool_accesscode);
+            $connection=app(SchoolPortalSettings::class)->syncSoap($school);
+            $ss = new SmartschoolSoap($connection['wsdl'], $connection['accesscode']);
             $ss->sendMessage($recipient, $subject, $message, $sender, false, 0);
 
             \App\Services\SchoolData::table('library_loan_notifications')

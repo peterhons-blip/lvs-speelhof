@@ -83,24 +83,26 @@ final class CentralSchoolSession
         return $matches->count()===1?$matches->first():null;
     }
 
-    public static function oauthReady(): bool
+    public static function oauthReady(int $school=1): bool
     {
+        $oauth=SchoolConnections::central($school);
         $origin=self::origin();
         return $origin!==null && str_starts_with($origin,'https://')
-            && filled(config('services.smartschool.client_id'))
-            && filled(config('services.smartschool.client_secret'))
-            && config('services.smartschool.redirect_uri')===$origin.'/auth/smartschool/callback';
+            && filled(($oauth['client_id']??null))
+            && filled(($oauth['client_secret']??null))
+            && ($oauth['redirect_uri']??null)===$origin.'/auth/smartschool/callback';
     }
 
     public static function oauth(int $school): array
     {
         if (LocalSchoolDemo::enabled()) throw new RuntimeException('Smartschool is uitgeschakeld in de lokale testomgeving.');
         $record=self::school($school);
-        if (!$record || !self::oauthReady()) throw new RuntimeException('De centrale Smartschool-aanmelding is nog niet geconfigureerd.');
+        $oauth=SchoolConnections::central($school);
+        if (!$record || !self::oauthReady($school)) throw new RuntimeException('De centrale Smartschool-aanmelding is nog niet geconfigureerd.');
         return [
-            'client_id'=>config('services.smartschool.client_id'),
-            'client_secret'=>config('services.smartschool.client_secret'),
-            'redirect_uri'=>config('services.smartschool.redirect_uri'),
+            'client_id'=>($oauth['client_id']??null),
+            'client_secret'=>($oauth['client_secret']??null),
+            'redirect_uri'=>($oauth['redirect_uri']??null),
             // Smartschool permits starting at the known platform with a multi-platform client.
             'url'=>'https://'.$record->host,
         ];

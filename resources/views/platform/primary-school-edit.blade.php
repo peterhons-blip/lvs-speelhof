@@ -61,19 +61,23 @@
     </section>
     <section class="platform-section" id="koppelingen">
         <div class="platform-section-head"><span class="platform-section-number">03</span><div><h2>Smartschool-koppeling</h2><p>OAuth wordt gebruikt voor aanmelden. De Smartschool-webservices (SOAP) verzorgen de gegevensuitwisseling en bestaande berichtenfuncties.</p></div></div>
+        @if(\Illuminate\Support\Facades\Schema::hasTable('school_connections'))
+                    <a class="library-button library-button-secondary" href="{{ route('platform.connections',[1,'smartschool']) }}">Smartschool-instellingen</a>
+                    <a class="library-button library-button-secondary" href="{{ route('platform.connections',[1,'smtp']) }}">E-mailinstellingen (SMTP)</a>
+                @endif
         <dl class="platform-readonly-grid">
             <div><dt>Smartschoolplatform</dt><dd>{{ $released->host }}</dd></div>
-            <div><dt>OAuth-aanmelding</dt><dd>{{ $oauthReady?'Centraal geconfigureerd':'Niet bevestigd' }}</dd></div>
+            <div><dt>OAuth-aanmelding</dt><dd>{{ $oauthReady?'Geconfigureerd':'Niet bevestigd' }}</dd></div>
             <div><dt>OAuth-scope</dt><dd><code>userinfo</code> · basisidentiteit</dd></div>
-            <div><dt>Webservices (SOAP)</dt><dd>{{ $soapReady?'Geconfigureerd via .env':'Niet bevestigd' }}</dd></div>
-            <div><dt>WSDL</dt><dd><code>{{ config('services.smartschool.wsdl') }}</code></dd></div>
-            <div><dt>Centrale callback</dt><dd><code>{{ config('services.smartschool.redirect_uri') }}</code></dd></div>
+            <div><dt>Webservices (SOAP)</dt><dd>{{ $soapReady?'Geconfigureerd':'Niet bevestigd' }}</dd></div>
+            <div><dt>WSDL</dt><dd><code>{{ \App\Services\SchoolConnections::smart(1)['wsdl']??'' }}</code></dd></div>
+            <div><dt>Centrale callback</dt><dd><code>{{ \App\Services\SchoolConnections::smart(1)['redirect_uri']??'' }}</code></dd></div>
         </dl>
         <div class="platform-info">
             <p><strong>OAuth · alleen aanmelden</strong></p>
-            <p>De Client ID en Client Secret staan centraal in de serverconfiguratie. Ze worden gedeeld door de campussen en hoef je niet op deze pagina in te vullen. De gebruiker wordt naar het Smartschoolplatform van de gekozen campus gestuurd. Atheneum Portaal gebruikt de scope <code>userinfo</code> en controleert de teruggestuurde <code>state</code>.</p>
+            <p>Vul de Client ID en Client Secret per campus in bij Smartschool-instellingen. De gebruiker wordt naar het Smartschoolplatform van de gekozen campus gestuurd. Atheneum Portaal gebruikt de scope <code>userinfo</code> en controleert de teruggestuurde <code>state</code>.</p>
             <p><strong>SOAP · synchronisatie en webservices</strong></p>
-            <p>De SOAP WSDL en accesscode van Speelhof staan in de bestaande serverconfiguratie. De tweede campus krijgt een eigen SOAP-profiel en accesscode in haar Smartschoolomgeving. Deel of wijzig de bestaande Speelhof-code niet.</p>
+            <p>Beheer de WSDL en accesscode per campus bij Smartschool-instellingen.</p>
             <p>De bestaande productiecredentials en synchronisatieconfiguratie van Speelhof blijven ongewijzigd.</p>
         </div>
     </section>

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\LibraryAccess;
+use App\Services\SchoolConnections;
 use App\Services\SchoolContext;
 use App\Services\CentralSchoolSession as Central;
 use App\Services\SchoolPortalSlug;
@@ -23,6 +24,80 @@ final class PlatformSchoolsController extends Controller
             && $access->role($request)==='ict_coordinator'
             && SchoolContext::mayManagePlatform($access->staffId($request)??0),403);
         return (int)$access->staffId($request);
+    }
+
+    public function connections(Request $request,LibraryAccess $access,int $school,string $kind)
+    {
+        $actor=$this->authorizePlatform($request,$access);
+        abort_unless(Schema::hasTable('school_connections') && Schema::hasTable('school_portal_audit'),409,'Voer eerst de migratie voor schoolkoppelingen uit.');
+        $record=DB::table('scholen')->where('id',$school)->first();
+        abort_unless($record,404);
+        $stored=SchoolConnections::saved($school,$kind);
+        $smart=$kind==='smartschool';
+        $current=$smart?SchoolConnections::smart($school):SchoolConnections::smtp($school);
+        if ($smart && !$stored && $school===1 && filled($record->smartschool_accesscode??null)
+            && (($record->smartschool_wsdl??'')!==($current['wsdl']??'') || $record->smartschool_accesscode!==($current['accesscode']??''))) {
+            $current['sync_wsdl']=$record->smartschool_wsdl;
+            $current['sync_accesscode']=$record->smartschool_accesscode;
+        }
+        $callback=Central::enabled()?Central::origin().'/auth/smartschool/callback':($current['redirect_uri']??'');
+        $secretKeys=$smart?['client_secret','accesscode','sync_accesscode']:['password'];
+        if (!$request->isMethod('post')) {
+            $configured=$stored!==null;
+            $present=[];
+            foreach ($secretKeys as $key) {
+                $present[$key]=filled($current[$key]??null);
+                unset($current[$key]);
+            }
+            $name=$record->schoolnaam;
+            return response()->view('platform.connections',compact('name','school','kind','smart','configured','current','present','callback'))->header('Cache-Control','private, no-store');
+        }
+        abort_if(\App\Services\LocalSchoolDemo::enabled(),403);
+        $rules=$smart?[
+            'url'=>'required|string|max:270','redirect_uri'=>['required','url:https',Rule::in([$callback])],
+            'client_id'=>'required|string|max:200','wsdl'=>'required|string|max:480',
+            'sync_wsdl'=>'nullable|string|max:480','separate'=>'nullable|in:1',
+            'sender'=>'nullable|string|max:120','identifier'=>'required|in:username,number',
+        ]:[
+            'host'=>['required','string','max:253','regex:/\A(?=.{1,253}\z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\z/iD'],
+            'port'=>'required|integer|between:1,65535','scheme'=>'required|in:smtp,smtps',
+            'username'=>'required|string|max:254','from_address'=>'required|email:rfc|max:254','from_name'=>'required|string|max:150',
+        ];
+        foreach ($secretKeys as $field) $rules[$field]='nullable|string|max:2000';
+        $validator=Validator::make($request->all(),$rules);
+        // No withInput or automatic ValidationException: credentials never enter flash data.
+        if ($validator->fails()) return back()->withErrors($validator);
+        $values=$validator->validated();
+        if ($smart) {
+            $url=rtrim($values['url'],'/');
+            $host=Central::platformHost($url);
+            if (!$host || $url!=='https://'.$host || ($school!==1 && $url!==$current['url']))
+                return back()->withErrors(['url'=>'Gebruik de geregistreerde HTTPS-host van deze campus.']);
+            if ($school===1 && filled($current['url']??null) && $url!==rtrim($current['url'],'/'))
+                return back()->withErrors(['url'=>'Het platform van de actieve school mag niet worden omgewisseld.']);
+            $values['url']=$url;
+            $values['sender']=$values['sender']??null;
+            if (empty($values['separate'])) {
+                unset($values['sync_accesscode'],$values['sync_wsdl']);
+                $secretKeys=['client_secret','accesscode'];
+            }
+            foreach (isset($values['separate'])?['wsdl','sync_wsdl']:['wsdl'] as $field) {
+                $endpoint=$values[$field]??'';
+                if (!str_starts_with($endpoint,$url.'/') || !SchoolPortalSettings::validSoapPath(substr($endpoint,strlen($url))))
+                    return back()->withErrors([$field=>'Gebruik het volledige WSDL-adres van dit platform, bijvoorbeeld '.$url.'/Webservices/V3?wsdl.']);
+            }
+            if (($current['client_id']??null)!==$values['client_id']) unset($current['client_secret']);
+        } else {
+            foreach (['host','username','port','scheme'] as $field) {
+                if ((string)($current[$field]??'')!==(string)$values[$field]) unset($current['password']);
+            }
+        }
+        foreach ($secretKeys as $field) {
+            if (blank($values[$field]??null)) $values[$field]=$current[$field]??null;
+            if (blank($values[$field])) return back()->withErrors([$field=>'Vul de ontbrekende of gewijzigde toegangscode opnieuw in.']);
+        }
+        SchoolConnections::store($school,$kind,$values,$actor);
+        return redirect()->route('platform.connections',[$school,$kind])->with('success','Instellingen versleuteld opgeslagen voor deze school. Er is geen verbindingstest uitgevoerd.');
     }
 
     public function index(Request $request,LibraryAccess $access)
@@ -101,7 +176,7 @@ final class PlatformSchoolsController extends Controller
             $tasks=\App\Services\SchoolTaskPlan::forSchool(1);
             $link=\App\Services\SchoolPortalLink::forSchool(1,$record->schoolnaam,null);
             $oauthReady=Central::oauthReady() && !\App\Services\LocalSchoolDemo::enabled();
-            $soapReady=filled(config('services.smartschool.wsdl')) && filled(config('services.smartschool.accesscode')) && !\App\Services\LocalSchoolDemo::enabled();
+            $soapReady=filled(\App\Services\SchoolConnections::smart(1)['wsdl']??null) && filled(\App\Services\SchoolConnections::smart(1)['accesscode']??null) && !\App\Services\LocalSchoolDemo::enabled();
             return response()->view('platform.primary-school-edit',compact('record','brand','released','sync','tasks','link','oauthReady','soapReady'))->header('Cache-Control','private, no-store');
         }
         // Never send stored secrets to the browser.
@@ -179,6 +254,11 @@ final class PlatformSchoolsController extends Controller
         abort_unless(($school>1 || ($school===1 && Central::enabled())) && Schema::hasTable('school_portal_settings') && Schema::hasTable('school_portal_audit'),409);
         abort_unless(DB::table('scholen')->where('id',$school)->exists(),404);
         if ($school===1) return $this->updatePrimaryIdentity($request,$actor);
+        if ($profile=SchoolConnections::saved($school,'smartschool')) {
+            $request->merge(['smartschool_host'=>parse_url($profile['url'],PHP_URL_HOST),
+                'soap_path'=>substr($profile['wsdl'],strlen($profile['url'])),'smartschool_sender'=>$profile['sender'],
+                'oauth_client_id'=>null,'oauth_client_secret'=>null,'soap_accesscode'=>null]);
+        }
         $validator=Validator::make($request->all(),[
             'portal_host'=>Central::enabled()?['exclude']:['required','string','max:253',Rule::unique('school_portal_settings','portal_host')->ignore($school,'school_id'),
                 fn($a,$v,$fail)=>SchoolPortalSettings::validPortalHost($v)?:$fail('Gebruik een geldige hostnaam zonder https:// of pad.')],
@@ -215,7 +295,7 @@ final class PlatformSchoolsController extends Controller
             if (Central::enabled()) {
                 // In central mode old per-school hosts and OAuth credentials are not edited.
                 if (!SchoolPortalSlug::available($data['portal_slug'],$school)) throw \Illuminate\Validation\ValidationException::withMessages(['portal_slug'=>'Deze schoolcode is reeds in gebruik.']);
-            } else $values+=['oauth_client_id'=>null];
+            }
             $values['modules']=json_encode(array_values($data['modules']??[]),JSON_THROW_ON_ERROR);
             $changed=[];
             foreach($values as $key=>$value) if (!$old || $old->$key!==$value) $changed[]=$key;

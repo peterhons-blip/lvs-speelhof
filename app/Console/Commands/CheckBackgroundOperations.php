@@ -44,9 +44,9 @@ final class CheckBackgroundOperations extends Command
         usort($tasks,fn($a,$b)=>strcmp($a['time']??'99:99',$b['time']??'99:99'));
         $check('Externe berichten toegestaan voor school 1',app(SchoolPortalSettings::class)->externalMessagesAllowed());
         $check('PHP SOAP-extensie beschikbaar',class_exists(\SoapClient::class));
-        $check('SOAP-configuratie voor berichten aanwezig',filled(config('services.smartschool.wsdl')) && filled(config('services.smartschool.accesscode')));
+        $check('SOAP-configuratie voor berichten aanwezig',filled(\App\Services\SchoolConnections::smart(1)['wsdl']??null) && filled(\App\Services\SchoolConnections::smart(1)['accesscode']??null));
         $school=DB::table('scholen')->where('id',1)->first();
-        $check('SOAP-configuratie voor synchronisaties aanwezig',$school && filled($school->smartschool_wsdl??null) && filled($school->smartschool_accesscode??null));
+        $check('SOAP-configuratie voor synchronisaties aanwezig',$school && (\App\Services\SchoolConnections::saved(1,'smartschool') || (filled($school->smartschool_wsdl??null) && filled($school->smartschool_accesscode??null))));
         $required=['scheduled_task_runs','portal_sent_items','smartschool_sync_runs','smartschool_staff_sync_runs','smartschool_staff_memberships','users','leerlingen','klassen','class_staff_links','skore_student_teacher_links','birthday_settings','birthday_deliveries','birthday_18_actions','birthday_18_privacy_audit','adult_secretariat_visits','school_calendar_closures','library_loans','library_settings','library_loan_notifications','library_loan_escalations','jobs'];
         $missing=array_values(array_filter($required,fn($table)=>!Schema::hasTable($table)));
         $check($missing?'Ontbrekende tabellen: '.implode(', ',$missing):'Vereiste taak- en synchronisatietabellen aanwezig',!$missing);
@@ -57,7 +57,7 @@ final class CheckBackgroundOperations extends Command
                 $this->line($label.': '.(($settings[$key]??'0')==='1'?'aan':'uit'));
             }
             $mailEnabled=$settings['adult_overview_email_enabled']==='1' || ($settings['enabled']==='1' && ($settings['email_students']==='1' || $settings['email_staff']==='1'));
-            if ($mailEnabled) $check('E-mailtransport is niet log/array',!in_array(config('mail.default'),['log','array',null],true));
+            if ($mailEnabled) $check('E-mailtransport is niet log/array',!in_array(\App\Services\SchoolConnections::transport(),['log','array',null],true));
         }
         if (Schema::hasTable('library_settings')) $this->line('Bibliotheekberichten: '.(app(LibraryLoanNotifier::class)->enabled()?'aan':'uit'));
         if (EmaWorkflow::ready()) $this->line('EMA-berichten: '.(app(EmaWorkflow::class)->settings()['enabled']?'aan':'uit'));

@@ -16,8 +16,9 @@
     $central = \App\Services\CentralSchoolSession::enabled();
     $centralOrigin = $central?\App\Services\CentralSchoolSession::origin():null;
     $portalSlug = \App\Services\SchoolPortalSlug::forSchool((int)$record->id,$settings->portal_slug??null);
-    $oauthReady = $central?\App\Services\CentralSchoolSession::oauthReady():(!empty($settings->oauth_client_id) && !empty($settings->has_oauth_secret));
-    $soapReady = !empty($settings->has_soap_secret) && !empty($settings->soap_path);
+    $profile = \App\Services\SchoolConnections::saved((int)$record->id,'smartschool');
+    $oauthReady = $central?\App\Services\CentralSchoolSession::oauthReady((int)$record->id):(!empty($settings->oauth_client_id) && !empty($settings->has_oauth_secret));
+    $soapReady = $profile!==null || (!empty($settings->has_soap_secret) && !empty($settings->soap_path));
     $portalHost = $settings->portal_host??'';
     $portalLink = \App\Services\SchoolPortalLink::forSchool((int)$record->id,$record->schoolnaam,$portalHost);
     $future = ['bestellingen','edbi','onboarding','nascholingen'];
@@ -93,46 +94,17 @@
         </section>
 
         <section id="smartschool" class="platform-section">
-            <div class="platform-section-head"><span class="platform-section-number" aria-hidden="true">02</span><div><h2>Smartschool-koppeling</h2><p>{{ $central?'OAuth wordt centraal geconfigureerd. SOAP en het Smartschool-platform worden per school ingesteld.':'OAuth dient voor aanmelden. SOAP dient voor synchronisaties en berichten. Beide koppelingen worden per school ingesteld.' }}</p></div></div>
-            <div class="platform-field">
-                <label for="smartschool_host">Smartschool-host</label>
-                <input id="smartschool_host" class="platform-mono" name="smartschool_host" required maxlength="253" value="{{ old('smartschool_host',$settings->smartschool_host??'') }}" placeholder="school.smartschool.be" autocapitalize="off" spellcheck="false">
-                <small>Gebruik de exacte hostnaam van het Smartschool-platform, zonder https:// of een pad.</small>
-            </div>
-            <div class="platform-subsection">
-                <h3>Aanmelden via Smartschool (OAuth)</h3>
-                @if($central)
-                    <p><strong>OAuth wordt uitsluitend gebruikt om gebruikers aan te melden.</strong> Na de aanmelding haalt Atheneum Portaal via de scope <code>userinfo</code> de basisidentiteit op en controleert het of de gebruiker bij deze campus hoort.</p>
-                    <div class="platform-readonly-grid">
-                        <div><dt>Client ID en Client Secret</dt><dd>Centraal op de server ingesteld</dd></div>
-                        <div><dt>Gebruikte scope</dt><dd><code>userinfo</code></dd></div>
-                        <div><dt>State-controle</dt><dd>Door Atheneum Portaal afgehandeld</dd></div>
-                        <div><dt>Platformtoelating</dt><dd>Per Smartschoolplatform door Smartschool te bevestigen</dd></div>
-                    </div>
-                    <div class="platform-info"><p><strong>Gedeelde OAuth-configuratie</strong></p><p>Je hoeft hier geen Client ID of Client Secret in te vullen. Alle campussen gebruiken dezelfde centrale OAuth-client. Smartschool moet ook de host hierboven voor deze client toelaten.</p><p><strong>Vaste callback-URL</strong><br><code>{{ $centralOrigin.'/auth/smartschool/callback' }}</code></p><p>De callback is voor alle campussen dezelfde. De aanmelding wordt gestart bij het Smartschoolplatform dat bij deze school is ingesteld.</p></div>
-                @else
-                <p>Gebruik de applicatiegegevens van deze school.</p>
-                <div class="platform-grid">
-                    <div class="platform-field"><label for="oauth_client_id">Client-ID</label><input id="oauth_client_id" name="oauth_client_id" maxlength="200" value="{{ old('oauth_client_id',$settings->oauth_client_id??'') }}" autocomplete="off"></div>
-                    <div class="platform-field"><label for="oauth_client_secret">Client secret</label><input id="oauth_client_secret" type="password" name="oauth_client_secret" maxlength="2000" autocomplete="new-password"><small>{{ !empty($settings->has_oauth_secret)?'Ingesteld; leeg laten om te behouden.':'Niet ingesteld.' }}</small></div>
-                </div>
-                <div class="platform-info"><p><strong>Callback-URL voor Smartschool</strong></p><code>{{ $portalHost?'https://'.$portalHost.'/auth/smartschool/callback':'https://<portaalhost>/auth/smartschool/callback' }}</code><p>Gebruik de opgeslagen portaalhost; na een adreswijziging moet ook de callbackregistratie bijgewerkt worden.</p></div>
+            <div class="platform-section-head"><span class="platform-section-number" aria-hidden="true">02</span><div><h2>Smartschool-koppeling</h2><p>OAuth dient voor aanmelden. SOAP haalt groepen en klassen op en verzorgt synchronisaties en berichten.</p></div></div>
+            @if(\Illuminate\Support\Facades\Schema::hasTable('school_connections'))
+                    <a class="library-button library-button-secondary" href="{{ route('platform.connections',[$record->id,'smartschool']) }}">Smartschool-instellingen</a>
+                    <a class="library-button library-button-secondary" href="{{ route('platform.connections',[$record->id,'smtp']) }}">E-mailinstellingen (SMTP)</a>
                 @endif
-            </div>
-            <div class="platform-subsection">
-                <h3>Webservices (SOAP)</h3>
-                <p><strong>SOAP verzorgt de gegevensuitwisseling met deze campus.</strong> We gebruiken dit voor het ophalen van leerlingen, personeelsleden, groepen en klassen en voor de bestaande Smartschool-webservicefuncties.</p>
-                <div class="platform-info">
-                    <p><strong>Waar vind je de SOAP-accesscode?</strong></p>
-                    <p>Maak in de Smartschoolomgeving van deze campus een eigen profiel aan via <strong>Beheer → Webservices</strong>. Stel daar de nodige webservicemethodes in en kopieer de gegenereerde accesscode naar dit veld. Gebruik niet de accesscode van een andere campus.</p>
-                    <p>De SOAP-accesscode is iets anders dan de OAuth Client ID en Client Secret. De accesscode wordt per campus ingesteld en versleuteld opgeslagen.</p>
-                </div>
-                <div class="platform-grid">
-                    <div class="platform-field"><label for="soap_accesscode">SOAP-accesscode van deze campus</label><input id="soap_accesscode" type="password" name="soap_accesscode" maxlength="2000" autocomplete="new-password"><small>{{ !empty($settings->has_soap_secret)?'Accesscode is opgeslagen. Laat leeg om de bestaande code te behouden.':'Nog geen accesscode opgeslagen.' }} De code wordt niet opnieuw getoond.</small></div>
-                    <div class="platform-field"><label for="soap_path">WSDL-pad</label><input id="soap_path" name="soap_path" class="platform-mono" value="{{ old('soap_path',$settings->soap_path??'/Webservices/V3?wsdl') }}" maxlength="200"><small>Meestal <code>/Webservices/V3?wsdl</code>. De volledige URL wordt samengesteld uit de Smartschool-host hierboven en dit pad.</small></div>
-                    <div class="platform-field"><label for="smartschool_sender">Standaardverzender (optioneel)</label><input id="smartschool_sender" name="smartschool_sender" maxlength="120" value="{{ old('smartschool_sender',$settings->smartschool_sender??'') }}"><small>Smartschool-gebruikersnaam die als afzender wordt gebruikt wanneer deze campus later SOAP-berichten mag versturen.</small></div>
-                </div>
-            </div>
+            <div class="platform-field"><label for="smartschool_host">Smartschool-host</label>
+            <input id="smartschool_host" name="smartschool_host" value="{{ $settings->smartschool_host??'' }}" required @readonly($profile!==null)></div>
+            <input type="hidden" id="soap_path" name="soap_path" value="{{ $profile ? substr($profile['wsdl'],strlen($profile['url'])) : ($settings->soap_path??'/Webservices/V3?wsdl') }}">
+            <input type="hidden" id="soap_accesscode" value="">
+            <input type="hidden" name="smartschool_sender" value="{{ $settings->smartschool_sender??'' }}">
+            <p>Callback-URL voor Smartschool <code>{{ ($central?$centralOrigin:'https://'.$portalHost).'/auth/smartschool/callback' }}</code></p>
             <div class="platform-info"><p><strong>Beveiliging en teststatus</strong></p><p>Geheime waarden worden versleuteld opgeslagen en nooit opnieuw getoond. Wijzig de Smartschool-host alleen wanneer je zeker bent dat dit het juiste platform is.</p><p>Een ingevulde OAuth- of SOAP-configuratie betekent nog niet dat de koppeling getest of door Smartschool vrijgegeven is. Externe berichten voor deze tweede school blijven voorlopig geblokkeerd.</p></div>
         </section>
 
@@ -141,7 +113,7 @@
             <div class="platform-section-head"><span class="platform-section-number" aria-hidden="true">03</span><div><h2>Synchronisatiebronnen</h2><p>Kies welke Smartschool-personeelsgroepen en officiële leerlingklassen bij deze campus horen. De synchronisatie gebruikt deze selectie als afbakening.</p></div></div>
             <div class="platform-info">
                 <p><strong>Stap 1 · Haal de actuele structuur op</strong></p>
-                <p>Bewaar eerst de Smartschool-host via <strong>Schoolinstellingen bewaren</strong>. Vul daarna de SOAP-accesscode in (of gebruik de reeds opgeslagen code) en haal de groepen en officiële klassen op. Dit is een alleen-lezen controle: er worden geen leerlingen of personeelsleden geïmporteerd.</p>
+                <p>Bewaar eerst de SOAP-accesscode bij Smartschool-instellingen. Haal daarna de beschikbare groepen en klassen op.</p>
                 <div class="platform-row-actions"><button type="button" class="library-button library-button-secondary" id="ss-discover">Groepen en klassen ophalen uit Smartschool</button><span id="ss-discover-status" role="status" aria-live="polite"></span></div>
                 <div id="ss-directory" hidden>
                     <div class="platform-grid">
