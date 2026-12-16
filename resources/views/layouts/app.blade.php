@@ -287,7 +287,7 @@
                                     @if(Route::has('beheer.coaccounts.index') && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.view'))
                                     <a href="{{ route('beheer.coaccounts.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.coaccounts.*') ? 'is-active' : '' }}">Co-accountbeheer</a>
                                     @endif
-                                    @if(Route::has('beheer.ad.index') && \App\Services\SchoolContext::id()===1 && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.ad.manage'))
+                                    @if(Route::has('beheer.ad.index') && (\App\Services\SchoolContext::id()===1 || app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator') && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.ad.manage'))
                                     <a href="{{ route('beheer.ad.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.ad.*')?'is-active':'' }}">Active Directory</a>
                                     @endif
                                     @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.student_sync.manage'))

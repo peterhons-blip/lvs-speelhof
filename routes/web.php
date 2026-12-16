@@ -251,6 +251,9 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
 
     Route::prefix('beheer/active-directory')->name('beheer.ad.')->middleware(\App\Http\Middleware\RequirePortalPermission::class.':beheer.ad.manage')->group(function () {
         Route::get('/',[\App\Http\Controllers\AdStudentController::class,'index'])->name('index');
+        Route::get('/campus',[\App\Http\Controllers\CampusAdController::class,'index'])->name('campus');
+        Route::post('/campus/instellingen',[\App\Http\Controllers\CampusAdController::class,'save'])->name('campus.save');
+        Route::post('/campus/test',[\App\Http\Controllers\CampusAdController::class,'test'])->middleware('throttle:10,1,campus-ad-read:')->name('campus.test');
         Route::post('/instellingen',[\App\Http\Controllers\AdStudentController::class,'save'])->name('save');
         Route::post('/verbindingstest',[\App\Http\Controllers\AdStudentController::class,'connection'])->middleware('throttle:5,1')->name('connection');
         Route::post('/structuur',[\App\Http\Controllers\AdStudentController::class,'structure'])->middleware('throttle:10,1')->name('structure');

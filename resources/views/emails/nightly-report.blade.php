@@ -4,7 +4,7 @@
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:20px 8px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:640px;background:#fff;border-radius:12px">
 <tr><td style="padding:25px 24px;background:#15354e;color:white;border-top:5px solid #c50046;border-radius:12px 12px 0 0">
-<div style="font-size:13px;color:#dbe9f5">{{ $schoolName }}</div>
+<div style="font-size:13px;color:#dbe9f5">{{ $schoolName ?? 'Schoolportaal' }}</div>
 <h1 style="font-size:24px;margin:12px 0 6px">{{ $title }}</h1>
 <div style="font-size:14px">{{ $stamp }} · Belgische tijd</div></td></tr>
 @if(count($items)>1)

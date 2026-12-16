@@ -24,6 +24,7 @@ final class AdStudentController extends Controller
     }
     public function index(Request $request,LibraryAccess $access)
     {
+        if (SchoolContext::id()>1) return redirect()->route('beheer.ad.campus');
         $this->authorizeAd($request,$access);
         $ready=Schema::hasTable('ad_sync_settings');
         [$config,$passwordSet]=$ready?$this->settings():[AdStudentPreview::defaults(),false];

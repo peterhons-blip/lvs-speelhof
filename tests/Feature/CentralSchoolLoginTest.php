@@ -631,6 +631,23 @@ final class CentralSchoolLoginTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_secondary_ad_settings_are_scoped_and_legacy_writes_remain_blocked(): void
+    {
+        $this->prepareIctLogin();
+        (require database_path('migrations/2026_12_13_120000_create_ad_sync_settings.php'))->up();
+        $primary=['domain'=>'ad.example.invalid','server'=>'dc.ad.example.invalid','student_ou'=>'OU=Leerlingen,DC=ad,DC=example,DC=invalid','group_ou'=>'OU=Groepen,DC=ad,DC=example,DC=invalid','years'=>[3,4,5,6,7]];
+        DB::table('ad_sync_settings')->insert(['school_id'=>1,'configuration'=>json_encode($primary)]);
+        DB::table('users')->where('id',22)->update(['groupId'=>1]);
+        $this->withSession(['ss_user'=>$this->identity(2),'_token'=>'csrf']);
+        $url=self::ORIGIN.'/beheer/active-directory/campus/instellingen';
+        $data=array_replace($primary,['years'=>[1,2],'auth_mode'=>'windows','upn_suffix'=>'example.invalid','_token'=>'csrf']);
+        $this->post($url,$data)->assertRedirect(route('beheer.ad.campus'));
+        self::assertSame([1,2],json_decode(DB::table('ad_sync_settings')->where('school_id',2)->value('configuration'),true)['years']);
+        self::assertSame($primary,json_decode(DB::table('ad_sync_settings')->where('school_id',1)->value('configuration'),true));
+        $this->post($url,array_replace($data,['years'=>[2,3]]))->assertSessionHasErrors('student_ou');
+        $this->post(self::ORIGIN.'/beheer/active-directory/handmatig',['_token'=>'csrf'])->assertForbidden();
+    }
+
     public function test_staff_sync_rate_limit_is_ten_per_minute_per_campus(): void
     {
         $this->prepareIctLogin();
