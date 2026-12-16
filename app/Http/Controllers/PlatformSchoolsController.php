@@ -35,6 +35,7 @@ final class PlatformSchoolsController extends Controller
         if (!$cfg) return $target->withErrors(['test'=>'Sla eerst de instellingen op.']);
         $action=$request->input('check');
         abort_unless(in_array($action,$kind==='smartschool'?['oauth','soap']:['smtp','mail'],true),422);
+        if ($school>1 && \App\Services\SchoolReadiness::state($school)==='blocked') return $target->withErrors(['test'=>'Deze school is geblokkeerd.']);
         if ($action==='oauth') {
             $valid=filled($cfg['client_id']) && filled($cfg['client_secret']) && Central::platformHost($cfg['url'])
                 && (!Central::enabled() || Central::oauthReady($school));
@@ -148,6 +149,30 @@ final class PlatformSchoolsController extends Controller
         return redirect()->route('platform.connections',[$school,$kind])->with('success','Instellingen versleuteld opgeslagen voor deze school. Er is geen verbindingstest uitgevoerd.');
     }
 
+    public function stage(Request $request,LibraryAccess $access,int $school)
+    {
+        $actor=$this->authorizePlatform($request,$access);
+        abort_unless($school>1 && !SchoolContext::canRunSchool($school) && !\App\Services\LocalSchoolDemo::enabled(),403);
+        abort_unless(Schema::hasTable('school_portal_audit') && Schema::hasTable('school_portal_settings')
+            && DB::table('scholen')->where('id',$school)->exists()
+            && DB::table('school_portal_settings')->where('school_id',$school)->exists(),404);
+        $next=$request->input('stage');
+        $back=redirect()->route('platform.schools.index')->withFragment('school-'.$school);
+        if ($next==='preview') {
+            abort_unless(app()->environment('production') && \App\Services\SchoolReadiness::state($school)==='test',403);
+            try {
+                $report=\App\Services\SchoolReadiness::preview($school);
+                return $back->with('stage_report',[$school,$report]);
+            } catch (\Throwable) {
+                return $back->with('stage_report',[$school,'Controle mislukt. Controleer de SOAP-rechten, groepscodes en klassen. Er is niets geïmporteerd.']);
+            }
+        }
+        abort_unless(in_array($next,['preparation','test','blocked'],true),422);
+        DB::table('school_portal_audit')->insert(['school_id'=>$school,'actor_id'=>$actor,'event'=>'stage_'.$next,
+            'changed_fields'=>'["stage"]','created_at'=>now()]);
+        return $back->with('success','Schoolstatus bijgewerkt. Het portaal blijft gesloten voor gebruikers.');
+    }
+
     public function index(Request $request,LibraryAccess $access)
     {
         $this->authorizePlatform($request,$access);
@@ -248,6 +273,7 @@ final class PlatformSchoolsController extends Controller
     {
         $actor=$this->authorizePlatform($request,$access);
         abort_unless($school>1 && Schema::hasTable('school_portal_settings') && DB::table('scholen')->where('id',$school)->exists(),404);
+        abort_if(\App\Services\SchoolReadiness::state($school)==='blocked',403);
         $data=$request->validate(['host'=>'required|string|max:253','path'=>'required|string|max:200','accesscode'=>'nullable|string|max:2000']);
         try {
             return response()->json($discovery->discover($school,$actor,$data))->header('Cache-Control','private, no-store');

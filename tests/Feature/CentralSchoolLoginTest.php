@@ -433,4 +433,19 @@ final class CentralSchoolLoginTest extends TestCase
         self::assertContains('throttle:5,1,smartschool-test-send:',
             $routes->getByName('beheer.smartschool-test.send')->middleware());
     }
+
+    public function test_test_phase_never_releases_the_school_or_enables_jobs(): void
+    {
+        $base=self::ORIGIN.'/platform/scholen';
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf']);
+        $this->post($base.'/2/status',['_token'=>'csrf','stage'=>'test'])->assertRedirect();
+        self::assertSame('test',\App\Services\SchoolReadiness::state(2));
+        $this->get($base)->assertOk()->assertSee('Personeel en leerlingen tellen via SOAP');
+        $this->post($base.'/2/status',['_token'=>'csrf','stage'=>'active'])->assertStatus(422);
+        $this->post($base.'/1/status',['_token'=>'csrf','stage'=>'blocked'])->assertForbidden();
+        self::assertFalse(SchoolContext::canRunSchool(2));
+        $this->post($base.'/2/status',['_token'=>'csrf','stage'=>'blocked'])->assertRedirect();
+        self::assertSame('blocked',\App\Services\SchoolReadiness::state(2));
+        $this->get($base)->assertOk()->assertDontSee('Personeel en leerlingen tellen via SOAP');
+    }
 }

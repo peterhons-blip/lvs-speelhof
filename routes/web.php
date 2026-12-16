@@ -33,6 +33,8 @@ Route::get('/beheer/active-directory/bulk-voortgang',[\App\Http\Controllers\AdSt
 Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\RecordManagementActivity::class])->group(function () {
     Route::get('/platform/scholen',[\App\Http\Controllers\PlatformSchoolsController::class,'index'])->name('platform.schools.index');
     Route::post('/platform/scholen/standaard',[\App\Http\Controllers\PlatformSchoolsController::class,'updateDefaultSchool'])->middleware('throttle:10,1')->name('platform.schools.default');
+    Route::post('/platform/scholen/{school}/status',[\App\Http\Controllers\PlatformSchoolsController::class,'stage'])
+        ->whereNumber('school')->middleware('throttle:10,1,school-stage:')->name('platform.schools.stage');
     Route::get('/platform/scholen/nieuw',[\App\Http\Controllers\PlatformSchoolsController::class,'create'])->name('platform.schools.create');
     Route::post('/platform/scholen',[\App\Http\Controllers\PlatformSchoolsController::class,'store'])->middleware('throttle:5,1')->name('platform.schools.store');
     Route::post('/platform/scholen/{school}/koppeling/{kind}/test',[\App\Http\Controllers\PlatformSchoolsController::class,'testConnection'])

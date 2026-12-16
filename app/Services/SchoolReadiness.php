@@ -1,0 +1,84 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+final class SchoolReadiness
+{
+    public const STATES=['preparation'=>'Voorbereiding','test'=>'Testfase','blocked'=>'Geblokkeerd','active'=>'Actief'];
+
+    public static function state(int $id): string
+    {
+        if (SchoolContext::canRunSchool($id)) return 'active';
+        if (!Schema::hasTable('school_portal_audit')) return 'preparation';
+        $event=DB::table('school_portal_audit')->where('school_id',$id)
+            ->whereIn('event',['stage_preparation','stage_test','stage_blocked'])->orderByDesc('id')->value('event');
+        return $event ? substr($event,6) : 'preparation';
+    }
+
+    public static function checks(int $id): array
+    {
+        $smart=SchoolConnections::saved($id,'smartschool');
+        $sync=Schema::hasTable('school_sync_settings')?DB::table('school_sync_settings')->where('school_id',$id)->first():null;
+        $admin=Schema::hasColumns('users',['schoolid','groupId','allowed_login','smartschool_active','smartschool_gebruikersnaam'])
+            && Schema::hasColumn('groups','groupname') && DB::table('users as u')->join('groups as g','g.id','=','u.groupId')
+                ->where('u.schoolid',$id)->where('u.allowed_login',1)->where('u.smartschool_active',1)
+                ->whereNotNull('u.smartschool_gebruikersnaam')->where('u.smartschool_gebruikersnaam','<>','')
+                ->whereIn('g.groupname',['ICT-coördinator','ict_coordinator'])->exists();
+        return [
+            'OAuth ingesteld'=>filled($smart['client_id']??null) && filled($smart['client_secret']??null) && filled($smart['redirect_uri']??null),
+            'SOAP ingesteld'=>filled($smart['accesscode']??null) && filled($smart['wsdl']??null),
+            'SMTP ingesteld'=>SchoolConnections::saved($id,'smtp')!==null,
+            'Twee personeelsgroepen'=>filled($sync->teacher_group??null) && filled($sync->administration_group??null) && $sync->teacher_group!==$sync->administration_group,
+            'Officiële klassen geselecteerd'=>filled($sync->student_class_codes??null),
+            'Veiligheidsdrempels ingesteld'=>min((int)($sync->min_total??0),(int)($sync->min_teachers??0),(int)($sync->min_administration??0))>0,
+            'Actieve ICT-beheerder gekoppeld'=>$admin,
+        ];
+    }
+
+    public static function preview(int $id): string
+    {
+        $cfg=SchoolConnections::saved($id,'smartschool');
+        $sync=Schema::hasTable('school_sync_settings')?DB::table('school_sync_settings')->where('school_id',$id)->first():null;
+        $host=DB::table('school_portal_settings')->where('school_id',$id)->value('smartschool_host');
+        $wsdl=$cfg['sync_wsdl']??$cfg['wsdl']??'';
+        $url='https://'.$host;
+        if (!$sync || !$cfg || !$host || !SchoolPortalSettings::validSmartschoolHost($host)
+            || $cfg['url']!==$url || !str_starts_with($wsdl,$url.'/') || !SchoolPortalSettings::validSoapPath(substr($wsdl,strlen($url)))) {
+            throw new \RuntimeException('Controleer de schoolkoppeling.');
+        }
+        $classes=SchoolPortalSettings::splitIdentifiers($sync->student_class_codes);
+        if (!$classes || !$sync->teacher_group || !$sync->administration_group || $sync->teacher_group===$sync->administration_group) throw new \RuntimeException();
+        $client=new \SoapClient($wsdl,['trace'=>false,'exceptions'=>true,'connection_timeout'=>8,
+            'stream_context'=>stream_context_create(['http'=>['timeout'=>12,'follow_location'=>0]])]);
+        $code=$cfg['sync_accesscode']??$cfg['accesscode'];
+        $read=static function(string $group,bool $staff) use($client,$code): array {
+            $raw=$client->getAllAccountsExtended($code,$group,$staff?'1':'0');
+            $rows=is_array($raw)?$raw:json_decode(str_replace(':"""',':""',(string)$raw),true,512,JSON_THROW_ON_ERROR);
+            if (!is_array($rows) || !array_is_list($rows)) throw new \RuntimeException();
+            $names=[];
+            foreach ($rows as $row) {
+                $name=mb_strtolower(trim((string)($row['gebruikersnaam']??$row['username']??$row['userIdentifier']??'')));
+                $student=in_array(mb_strtolower(trim((string)($row['basisrol']??''))),['1','leerling','student'],true);
+                if ($name==='' || ($staff && $student)) throw new \RuntimeException();
+                $names[$name]=true;
+            }
+            return $names;
+        };
+        $teachers=$read($sync->teacher_group,true);
+        $admin=$read($sync->administration_group,true);
+        $total=count($teachers+$admin);
+        $students=[];
+        $empty=0;
+        foreach ($classes as $class) {
+            $rows=$read($class,false);
+            if (!$rows) $empty++;
+            $students+=$rows;
+        }
+        $ok=count($teachers)>=$sync->min_teachers && count($admin)>=$sync->min_administration && $total>=$sync->min_total;
+        return sprintf('SOAP · %d leerkrachten, %d administratie, %d unieke personeelsaccounts. %s %d unieke leerlingen in %d klassen, waarvan %d leeg. Geen gegevens geïmporteerd.',
+            count($teachers),count($admin),$total,$ok?'Personeelsdrempels gehaald.':'Let op, personeelsdrempel niet gehaald.',count($students),count($classes),$empty);
+    }
+}

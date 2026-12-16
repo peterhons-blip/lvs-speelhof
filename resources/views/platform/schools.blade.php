@@ -2,6 +2,24 @@
 @section('title','Platformbeheer · Scholen')
 @push('styles')
 <link rel="stylesheet" href="{{ asset('css/platform.css') }}?v=3">
+<style>
+.campus-card{background:white;border:1px solid #dce5e8;border-radius:16px;box-shadow:0 3px 10px #12334a06;overflow:hidden;color:#102e47;scroll-margin-top:110px}
+.campus-card header,.campus-actions,.campus-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.campus-card header{padding:21px 24px 12px;justify-content:space-between}
+.campus-card h2{font-size:18px;margin:0 0 5px;line-height:1.35}
+.campus-card small,.campus-hint{color:#516779;font-size:13px;line-height:1.55}
+.campus-pill{font-weight:700;font-size:13px;border-radius:20px;padding:7px 14px;background:#fff2d6;color:#80520b}
+.campus-pill.active{color:#10614e;background:#def6ec}.campus-pill.test{background:#e2edff;color:#214e92}.campus-pill.blocked{background:#fee8eb;color:#982439}
+.campus-actions{padding:8px 24px 17px}.campus-actions .library-button{min-height:38px}
+.campus-url{display:block;overflow-wrap:anywhere;padding:0 24px 14px;font-size:13px;color:#516779}
+.campus-card details{background:#f6fafb;border-top:1px solid #e1eaec;padding:14px 24px}
+.campus-card summary{cursor:pointer;font-weight:650;font-size:14px}
+.campus-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:10px;margin:16px 0;font-size:14px}
+.campus-checks span{color:#80520b}.campus-checks .done{color:#10614e}
+.campus-tools{margin:14px 0}.campus-tools select{background:white;color:inherit;padding:10px;border:1px solid #bacbd1;border-radius:9px}
+.campus-report{background:#e2f1ff;padding:14px;border-radius:10px;line-height:1.6}
+@media(max-width:600px){.campus-actions .library-button{width:100%}.campus-card header,.campus-card details,.campus-actions,.campus-url{padding-inline:15px}}
+</style>
 @endpush
 @section('breadcrumbs')
 @include('partials.breadcrumbs',['items'=>[['label'=>'Platformbeheer'],['label'=>'Scholen']]])
@@ -63,19 +81,23 @@
                 $schoolHost = (int)$school->id===1?parse_url(config('app.url'),PHP_URL_HOST):($configured->get($school->id)->portal_host??null);
                 if ($central) $schoolHost = \App\Services\CentralSchoolSession::origin().'/s/'.\App\Services\SchoolPortalSlug::forSchool((int)$school->id,$configured->get($school->id)->portal_slug??null).'/login';
             @endphp
-            <article class="platform-school-row">
-                <div class="platform-school-name">
-                    <span class="platform-school-icon" aria-hidden="true">▦</span>
-                    <div><strong>{{ \App\Services\SchoolPortalSettings::displayName($configured->get($school->id)?->school_name??$school->schoolnaam,$configured->get($school->id)?->campus??((int)$school->id===1?config('portal_tenancy.campus'):null)) }}</strong>
-                    
-                    <span class="platform-muted">School-ID {{ $school->id }} · {{ $school->instellingsnummer }}</span></div>
-                </div>
-                <div class="platform-school-host">
-                    <span class="platform-status {{ $link?'':'is-pending' }}">{{ $link?($demo?'Lokale testomgeving':'Beschikbaar'):($configured->has($school->id)?'Voorbereiding · geblokkeerd':'Nog niet beschikbaar') }}</span>
-                    @if($central && $defaultSchool?->id===(int)$school->id)<span class="platform-default-tag">Standaardschool</span>@endif
-                    @if($schoolHost)<code>{{ $schoolHost }}</code>@else<span class="platform-muted">Geen portaalhost ingesteld</span>@endif
-                </div>
-                <div class="platform-row-actions">
+            @php
+                $id=(int)$school->id;
+                $stage=\App\Services\SchoolReadiness::state($id);
+                $editable=$ready && !$demo && $id>1 && $configured->has($id) && $stage!=='active';
+                $checks=$editable?\App\Services\SchoolReadiness::checks($id):[];
+                $report=session('stage_report');
+            @endphp
+            <article class="campus-card" id="school-{{ $id }}">
+                <header>
+                    <div><h2>{{ \App\Services\SchoolPortalSettings::displayName($configured->get($id)?->school_name??$school->schoolnaam,$configured->get($id)?->campus??($id===1?config('portal_tenancy.campus'):null)) }}</h2>
+                    <small>School-ID {{ $id }} &nbsp;·&nbsp; Instellingsnummer {{ $school->instellingsnummer }}
+                    @if($central && $defaultSchool?->id===$id) · <strong>Standaardschool</strong>@endif
+                    </small></div>
+                    <span class="campus-pill {{ $stage }}">{{ $demo?'Lokale testomgeving':\App\Services\SchoolReadiness::STATES[$stage] }}</span>
+                </header>
+                @if($schoolHost)<span class="campus-url">{{ $link?'Aanmeldadres':'Voorzien aanmeldadres (gesloten)' }} · {{ $schoolHost }}</span>@endif
+                <div class="campus-actions">
                     @if($link)<a class="library-button library-button-secondary" href="{{ $link }}" @unless($central) target="_blank" rel="noopener noreferrer" @endunless>Portaal openen</a>@endif
                     @if($ready && ((int)$school->id>1 || ($central && $link)))<a class="library-button library-button-primary" href="{{ route('platform.schools.edit',$school->id) }}">Instellingen</a>
                 @if(\Illuminate\Support\Facades\Schema::hasTable('school_connections'))
@@ -84,6 +106,35 @@
                 @endif
                 @endif
                 </div>
+                @if($editable)
+                <details @if($stage==='test' || ($report[0]??null)===$id) open @endif>
+                    <summary>Schoolstatus en controles &nbsp;·&nbsp; {{ count(array_filter($checks)) }} van {{ count($checks) }} ingesteld</summary>
+                    <div class="campus-checks">
+                        @foreach($checks as $item=>$ok)
+                            <span class="{{ $ok?'done':'' }}">{{ $ok?'✓':'○' }} {{ $item }}</span>
+                        @endforeach
+                    </div>
+                    <p class="campus-hint">De vinkjes tonen wat is ingesteld. Test de verbindingen afzonderlijk via Smartschool en SMTP.</p>
+                    <form class="campus-tools" method="post" action="{{ route('platform.schools.stage',$id) }}">
+                        @csrf
+                        <label for="stage-{{ $id }}">Schoolstatus</label>
+                        <select id="stage-{{ $id }}" name="stage">
+                            @foreach(\App\Services\SchoolReadiness::STATES as $key=>$label)
+                            <option value="{{ $key }}" @selected($stage===$key) @disabled($key==='active')>{{ $label }}{{ $key==='active'?' · technische vrijgave vereist':'' }}</option>
+                            @endforeach
+                        </select>
+                        <button class="library-button library-button-primary">Status bewaren</button>
+                    </form>
+                    <p class="campus-hint">In voorbereiding kun je koppelingen instellen. In de testfase kan alleen de platformbeheerder de aantallen controleren. Blokkeren stopt ook de verbindingstests. Aanmelden, importeren, berichten en geplande taken blijven uit tot de technische vrijgave.</p>
+                    @if($stage==='test')
+                        <form class="campus-tools" method="post" action="{{ route('platform.schools.stage',$id) }}">
+                            @csrf
+                            <button class="library-button library-button-secondary" name="stage" value="preview">Personeel en leerlingen tellen via SOAP</button>
+                        </form>
+                        @if(($report[0]??null)===$id)<p class="campus-report" role="status">{{ $report[1] }}</p>@endif
+                    @endif
+                </details>
+                @endif
             </article>
         @empty
             <div class="platform-section"><p>Er zijn nog geen scholen geregistreerd.</p></div>

@@ -38,7 +38,7 @@
             <p class="portal-eyebrow">PLATFORMBEHEER / SCHOLEN</p>
             <h1>{{ $schoolName }}</h1>
             <div class="platform-status-line">
-                <span class="platform-status {{ $portalLink?'':'is-pending' }}">{{ $portalLink?($demo?'Lokale testomgeving':'Beschikbaar'):'Voorbereiding · niet vrijgegeven' }}</span>
+                <span class="platform-status {{ $portalLink?'':'is-pending' }}">{{ $portalLink?($demo?'Lokale testomgeving':'Beschikbaar'):\App\Services\SchoolReadiness::STATES[\App\Services\SchoolReadiness::state((int)$record->id)].' · niet vrijgegeven' }}</span>
                 <span class="platform-muted">School-ID {{ $record->id }} · Instellingsnummer {{ $record->instellingsnummer }}</span>
             </div>
         </div>
