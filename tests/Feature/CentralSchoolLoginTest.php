@@ -604,6 +604,32 @@ final class CentralSchoolLoginTest extends TestCase
         Http::assertSent(fn($request)=>$request->url()==='https://oauth.smartschool.be/OAuth/index/token' && $request['client_id']==='client-b');
     }
 
+    public function test_staff_sync_rate_limit_is_ten_per_minute_per_campus(): void
+    {
+        $this->prepareIctLogin();
+        DB::table('school_releases')->where('school_id',2)->update(['sync_enabled'=>1]);
+        DB::table('users')->where('id',22)->update(['groupId'=>1]);
+        $url=self::ORIGIN.'/beheer/personeelssync';
+        $post=['_token'=>'csrf','confirm_sync'=>1];
+        // No sync tables are installed: no job or Smartschool request can be started.
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf']);
+        for ($i=0;$i<10;$i++) {
+            $this->from($url)->post($url,$post)->assertSessionHasErrors(['sync'=>'Voer eerst de migratie voor personeelssynchronisatie uit.']);
+        }
+        $this->post($url,$post)->assertRedirect($url)->assertSessionHasErrors('sync');
+        self::assertStringContainsString('Te veel aanvragen',session('errors')->first('sync'));
+        // Laravel feature tests reuse the container; production uses a fresh request scope.
+        $this->app->forgetScopedInstances();
+        $this->withSession(['ss_user'=>$this->identity(2),'_token'=>'csrf']);
+        $this->from($url)->post($url,$post)->assertSessionHasErrors(['sync'=>'Voer eerst de migratie voor personeelssynchronisatie uit.']);
+        $this->travel(61)->seconds();
+        $this->app->forgetScopedInstances();
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf']);
+        $this->from($url)->post($url,$post)->assertSessionHasErrors(['sync'=>'Voer eerst de migratie voor personeelssynchronisatie uit.']);
+        $this->travelBack();
+        Http::assertNothingSent();
+    }
+
     public function test_queued_sync_rechecks_opt_in_before_reading_any_run(): void
     {
         $this->prepareIctLogin();
@@ -721,6 +747,8 @@ final class CentralSchoolLoginTest extends TestCase
         $this->post(self::ORIGIN.'/scholen-kiezen/1',['_token'=>'csrf','platform_management'=>1])
             ->assertRedirect(self::ORIGIN.'/platform/scholen')
             ->assertSessionHas('ss_user.local_staff_id',11)->assertSessionMissing('ss_user.link_uuid');
+        // Simulate the new request scope after the browser follows the redirect.
+        $this->app->forgetScopedInstances();
         $this->get(self::ORIGIN.'/platform/scholen')->assertOk();
     }
 

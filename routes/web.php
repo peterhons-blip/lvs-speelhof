@@ -271,14 +271,14 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
         ->middleware(\App\Http\Middleware\RequirePortalPermission::class.':beheer.staff_sync.manage')
         ->name('beheer.staff-sync.index');
     Route::post('/beheer/personeelssync', [\App\Http\Controllers\SmartschoolStaffSyncController::class, 'start'])
-        ->middleware([\App\Http\Middleware\RequirePortalPermission::class.':beheer.staff_sync.manage', 'throttle:3,1'])
+        ->middleware(\App\Http\Middleware\RequirePortalPermission::class.':beheer.staff_sync.manage')
         ->name('beheer.staff-sync.start');
     Route::post('/beheer/personeelssync/instellingen', [\App\Http\Controllers\SmartschoolStaffSyncController::class, 'settings'])
-        ->middleware([\App\Http\Middleware\RequirePortalPermission::class.':beheer.staff_sync.manage', 'throttle:10,1'])
+        ->middleware(\App\Http\Middleware\RequirePortalPermission::class.':beheer.staff_sync.manage')
         ->name('beheer.staff-sync.settings');
 
     Route::get('/beheer/personeelssync/groepen', [\App\Http\Controllers\SmartschoolStaffSyncController::class, 'directory'])
-        ->middleware([\App\Http\Middleware\RequirePortalPermission::class.':beheer.staff_sync.manage', 'throttle:20,1'])
+        ->middleware(\App\Http\Middleware\RequirePortalPermission::class.':beheer.staff_sync.manage')
         ->name('beheer.staff-sync.directory');
 
     // Alle geregistreerde nachtelijke taken en hun loghistoriek, uitsluitend voor ICT-beheer.

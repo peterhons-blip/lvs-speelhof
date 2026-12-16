@@ -8,11 +8,33 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
 class SmartschoolStaffSyncController extends Controller
 {
+    // These limits are charged only after permission and campus resolution.
+    // Separate keys prevent unrelated routes or another campus consuming the budget.
+    private function retryAfter(int $school, string $action, int $maximum): ?int
+    {
+        $key = 'staff-sync:'.$school.':'.$action;
+        return RateLimiter::hit($key, 60) > $maximum
+            ? max(1, RateLimiter::availableIn($key))
+            : null;
+    }
+
+    private function limitMessage(int $seconds): string
+    {
+        return "Te veel aanvragen voor de personeelssynchronisatie. Probeer opnieuw over $seconds seconden.";
+    }
+
+    private function limitRedirect(int $seconds): RedirectResponse
+    {
+        return redirect()->route('beheer.staff-sync.index')
+            ->withErrors(['sync'=>$this->limitMessage($seconds)]);
+    }
+
     public function index(Request $request, LibraryAccess $access): View
     {
         $access->requirePermission($request, 'beheer.staff_sync.manage');
@@ -36,6 +58,9 @@ class SmartschoolStaffSyncController extends Controller
         $access->requirePermission($request,'beheer.staff_sync.manage');
         $schoolId=\App\Services\SchoolContext::id();
         abort_unless(\App\Services\SchoolContext::canRunSchool($schoolId),403);
+        if (($seconds=$this->retryAfter($schoolId,'directory',20))!==null) {
+            return response()->json(['message'=>$this->limitMessage($seconds)],429)->header('Retry-After',(string)$seconds);
+        }
         $data=$request->validate(['group'=>'nullable|string|max:200']);
         try {
             $school=\App\Models\School::findOrFail($schoolId);
@@ -76,6 +101,7 @@ class SmartschoolStaffSyncController extends Controller
         $access->requirePermission($request,'beheer.staff_sync.manage');
         $school=\App\Services\SchoolContext::id();
         abort_unless(\App\Services\SchoolRelease::permits($school,'sync') && \App\Services\StaffSyncSources::ready(),403);
+        if (($seconds=$this->retryAfter($school,'settings',10))!==null) return $this->limitRedirect($seconds);
         $data=$request->validate(['action'=>'required|in:stage,activate,preview','groups'=>'required_if:action,stage|array|max:20','groups.*.name'=>'required|string|max:200','groups.*.role'=>'required|in:leerkracht,administratie','confirm_activation'=>'exclude_unless:action,activate|required|accepted']);
         $lock=\Illuminate\Support\Facades\Cache::lock('smartschool:sync-personeel:'.$school,1200);
         if (!$lock->get()) return back()->withErrors(['sync'=>'Er loopt al een personeelssynchronisatie.']);
@@ -106,10 +132,12 @@ class SmartschoolStaffSyncController extends Controller
 
     public function start(Request $request, LibraryAccess $access): RedirectResponse
     {
-        if (!\App\Services\SchoolRelease::permits(\App\Services\SchoolContext::id(),'sync')) {
+        $access->requirePermission($request, 'beheer.staff_sync.manage');
+        $school=\App\Services\SchoolContext::id();
+        if (!\App\Services\SchoolRelease::permits($school,'sync')) {
             return back()->withErrors(['sync'=>'Schakel synchronisaties in bij de schoolstatus in Platformbeheer.']);
         }
-        $access->requirePermission($request, 'beheer.staff_sync.manage');
+        if (($seconds=$this->retryAfter($school,'start',10))!==null) return $this->limitRedirect($seconds);
         $data = $request->validate([
             'confirm_sync' => ['accepted'],
             'apply_changes' => ['nullable', 'in:1'],
