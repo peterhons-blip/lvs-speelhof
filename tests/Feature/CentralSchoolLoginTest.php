@@ -687,4 +687,35 @@ final class CentralSchoolLoginTest extends TestCase
             ->post(self::ORIGIN.'/platform/scholen/accounts',['_token'=>'csrf','confirmed'=>'1','accounts'=>$values])->assertForbidden();
         $this->assertDatabaseCount('staff_school_links',0);
     }
+
+    public function test_switch_back_restores_the_original_login_and_discards_transient_state(): void
+    {
+        \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
+        $root=$this->identity(1);
+        $linked=\App\Services\StaffSchoolLinks::resolve($root,2);
+        $this->withSession(['ss_user'=>$linked,'previous_school_filter'=>'test','_token'=>'csrf'])
+            ->post(self::ORIGIN.'/scholen-kiezen/1',['_token'=>'csrf','linked_switch'=>1])
+            ->assertRedirect(self::ORIGIN)->assertSessionHas('ss_user.local_staff_id',11)
+            ->assertSessionHas('ss_user.central_verified_at',$root['central_verified_at'])
+            ->assertSessionMissing('ss_user.link_uuid')->assertSessionMissing('previous_school_filter');
+        Http::assertNothingSent();
+    }
+
+    public function test_a_link_does_not_confer_platform_management_from_a_secondary_login(): void
+    {
+        \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
+        $linked=\App\Services\StaffSchoolLinks::resolve($this->identity(2),1);
+        $this->withSession(['ss_user'=>$linked])->get(self::ORIGIN.'/platform/scholen/accounts')->assertForbidden();
+    }
+
+    public function test_switcher_hidden_until_explicitly_linked_and_target_must_remain_active(): void
+    {
+        $values=$this->installLinks();
+        $this->withSession(['ss_user'=>$this->identity(1)]);
+        $this->get(self::ORIGIN.'/platform/scholen/accounts')->assertOk()->assertDontSee('name="linked_switch"',false);
+        \App\Services\StaffSchoolLinks::link($values,11);
+        $this->get(self::ORIGIN.'/platform/scholen/accounts')->assertOk()->assertSee('name="linked_switch"',false);
+        DB::table('users')->where('id',22)->update(['smartschool_active'=>0]);
+        self::assertNull(Central::account(request(),2));
+    }
 }

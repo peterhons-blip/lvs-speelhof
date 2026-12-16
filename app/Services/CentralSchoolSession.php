@@ -129,6 +129,11 @@ final class CentralSchoolSession
             if (!$fresh || ($fresh['link_uuid']??null)!==$identity['link_uuid'] || $fresh['local_staff_id']!==$identity['local_staff_id']) return null;
             $identity=$fresh;
         }
+        return self::localStaff($identity);
+    }
+
+    private static function localStaff(array $identity): ?array
+    {
         $user=DB::table('users as u')->join('groups as g','g.id','=','u.groupId')
             ->where('u.id',$identity['local_staff_id'])->where('u.schoolid',$identity['school_id'])
             ->where('u.smartschool_gebruikersnaam',$identity['gebruikersnaam'])->where('u.allowed_login',1)
@@ -146,9 +151,12 @@ final class CentralSchoolSession
     {
         if (StaffSchoolLinks::ready()) {
             $current=$request->session()->get('ss_user');
-            if (!is_array($current) || !self::verifiedStaff($current)) return null;
+            if (!is_array($current)) return null;
+            if (($current['school_id']??null)===$school) return self::verifiedStaff($current);
+            if (isset($current['link_uuid']) && !self::verifiedStaff($current)) return null;
             $candidate=StaffSchoolLinks::resolve($current['link_origin']??$current,$school);
-            return $candidate ? self::verifiedStaff($candidate) : null;
+            if (!$candidate || !self::validIdentity($candidate)) return null;
+            return isset($candidate['link_uuid']) ? self::localStaff($candidate) : $candidate;
         }
         $identity=$request->session()->get(self::ACCOUNTS.'.'.$school);
         return is_array($identity) && ($identity['school_id']??null)===$school?self::verifiedStaff($identity):null;

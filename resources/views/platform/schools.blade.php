@@ -103,7 +103,13 @@
                 </header>
                 @if($schoolHost)<span class="campus-url">{{ $link?'Aanmeldadres':'Voorzien aanmeldadres (gesloten)' }} · {{ $schoolHost }}</span>@endif
                 <div class="campus-actions">
-                    @if($link)<a class="library-button library-button-secondary" href="{{ $link }}" @unless($central) target="_blank" rel="noopener noreferrer" @endunless>Portaal openen</a>@endif
+                    @if($link && $central && $id!==1 && \App\Services\CentralSchoolSession::account(request(),$id))
+                        <form method="post" action="{{ route('central.schools.select',$id) }}">
+                            @csrf
+                            <input type="hidden" name="linked_switch" value="1">
+                            <button type="submit" class="library-button library-button-secondary">Wisselen naar deze school</button>
+                        </form>
+                    @elseif($link)<a class="library-button library-button-secondary" href="{{ $link }}" @unless($central) target="_blank" rel="noopener noreferrer" @endunless>Portaal openen</a>@endif
                     @if($ready && ((int)$school->id>1 || ($central && $link)))<a class="library-button library-button-primary" href="{{ route('platform.schools.edit',$school->id) }}">School beheren</a>
                 @if(\Illuminate\Support\Facades\Schema::hasTable('school_connections'))
                     <a class="library-button library-button-secondary" href="{{ route('platform.connections',[$school->id,'smartschool']) }}">Smartschool-instellingen</a>
