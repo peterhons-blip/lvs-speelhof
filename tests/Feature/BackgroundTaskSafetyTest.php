@@ -157,4 +157,17 @@ final class BackgroundTaskSafetyTest extends TestCase
         DB::table('ad_batch_history')->insert(['school_id'=>1,'created_at'=>now()]);
         self::assertSame([],$class::next());
     }
+
+    public function test_ad_zero_failure_counter_is_not_a_warning(): void
+    {
+        $command = new RunScheduledTask();
+        $check = new \ReflectionMethod($command, 'hasWarning');
+        $line = 'AD_APPLY aangemaakt=0 klas=0 opties=0 structuur=0 mislukt=0 overgeslagen=0';
+        self::assertFalse($check->invoke($command,'ad_sync',$line));
+        self::assertTrue($check->invoke($command,'ad_sync',str_replace('mislukt=0','mislukt=1',$line)));
+        self::assertTrue($check->invoke($command,'ad_sync',str_replace('overgeslagen=0','overgeslagen=2',$line)));
+        self::assertTrue($check->invoke($command,'ad_sync',$line."\nWAARSCHUWING: Controle vereist."));
+        self::assertTrue($check->invoke($command,'ad_sync',$line."\nActie mislukt."));
+        self::assertTrue($check->invoke($command,'ad_sync','AD_PREVIEW leerlingen=640 aandacht=3 accounts=640 wijzigingen=0'));
+    }
 }

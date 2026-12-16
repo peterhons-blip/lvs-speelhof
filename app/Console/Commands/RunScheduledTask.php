@@ -133,6 +133,13 @@ class RunScheduledTask extends Command
 
     private function hasWarning(string $key, string $output): bool
     {
+        if ($key === 'ad_sync') {
+            if (preg_match('/WAARSCHUWING:|AD_STOP=|\b(?:mislukt|overgeslagen|aandacht)=[1-9]\d*/i', $output)) {
+                return true;
+            }
+            // Ignore only a zero-valued failure counter, retaining separate diagnostic lines.
+            $output = preg_replace('/\bmislukt=0(?=\s|$)/i', '', $output);
+        }
         if ($key === 'student_sync') {
             return preg_match('/\b(failed_classes|scancodes_conflicts|identifier_conflicts)=[1-9][0-9]*/', $output) === 1
                 || preg_match('/Onverwacht grote daling|QR-opvraging mislukt|WAARSCHUWING:/i', $output) === 1;
