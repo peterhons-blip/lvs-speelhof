@@ -61,69 +61,8 @@
         <a href="#identiteit">Schoolidentiteit</a><a href="#smartschool">Smartschool</a>
         @if($syncReady)<a href="#synchronisaties">Synchronisaties</a>@endif
         <a href="#modules">Modules</a>
-        @if(isset($admins))
-    <section class="platform-section" id="ict" style="scroll-margin-top:110px">
-        <p class="portal-eyebrow">{{ $schoolName }}</p>
-        <h2>ICT-beheerders</h2>
-        <p>Deze rol geldt alleen binnen deze campus. De school blijft gesloten tot de technische vrijgave.</p>
-        @if(session('ict_ok'))<p role="status" class="platform-notice">{{ session('ict_ok') }}</p>@endif
-        @if(session('ict_error'))<p role="alert" class="platform-notice is-error">{{ session('ict_error') }}</p>@endif
-        @forelse($admins as $person)
-            <div class="platform-info">
-                <strong>{{ $person->voornaam }} {{ $person->name }}</strong> · {{ $person->smartschool_gebruikersnaam }}
-                · {{ $person->allowed_login && $person->smartschool_active?'Actief':'Geen aanmeldtoegang' }}
-                @if($person->grant_id)
-                <details><summary style="cursor:pointer">Koppeling verwijderen</summary>
-                    <form method="post" action="{{ route('platform.schools.ict',$record->id) }}">
-                        @csrf
-                        <input type="hidden" name="grant" value="{{ $person->grant_id }}">
-                        <label><input type="checkbox" name="confirm" value="1" required> Herstel de vorige rol van {{ $person->voornaam }} {{ $person->name }}. Een nieuw aangemaakt account verliest ook de aanmeldtoegang.</label>
-                        <button class="library-button library-button-secondary" name="action" value="remove">Koppeling verwijderen</button>
-                    </form>
-                </details>
-                @else <small>Reeds bestaande rol via personeelsbeheer.</small> @endif
-            </div>
-        @empty
-            <p class="platform-muted">Nog geen ICT-beheerder gekoppeld.</p>
-        @endforelse
-        @if(\App\Services\SchoolReadiness::state((int)$record->id)==='blocked')
-            <p>Deblokkeer eerst deze school om een beheerder toe te voegen.</p>
-        @else
-        <p>Bewaar eerst de Smartschool-instellingen, personeelsgroepen en klassen. Haal daarna de keuzelijst op.</p>
-        <form id="campus-ict-form" method="post" action="{{ route('platform.schools.ict',$record->id) }}">
-            @csrf
-            <button type="button" class="library-button library-button-secondary" id="ict-fetch">Personeel ophalen uit Smartschool</button>
-            <p role="status" id="ict-feedback"></p>
-            <div id="ict-options" hidden>
-                <div class="platform-field"><label for="ict-selection">Personeelslid</label><select required name="selection" id="ict-selection"></select></div>
-                <p><label><input type="checkbox" name="confirm" value="1" required> Ik geef dit personeelslid de rol ICT-coördinator en aanmeldrechten voor {{ $schoolName }}. Een ontbrekend account wordt aangemaakt.</label></p>
-                <button class="library-button library-button-primary" name="action" value="add">ICT-beheerder koppelen</button>
-            </div>
-        </form>
-        <script>
-        (()=>{
-            const form=document.getElementById('campus-ict-form'),button=document.getElementById('ict-fetch'),
-                message=document.getElementById('ict-feedback'),panel=document.getElementById('ict-options'),select=document.getElementById('ict-selection');
-            select.onchange=()=>form.elements.namedItem('confirm').checked=false;
-            button.onclick=async()=>{
-                button.disabled=true;panel.hidden=true;form.reset();message.textContent='Personeel ophalen…';
-                try {
-                    const response=await fetch(form.getAttribute('action'),{method:'POST',headers:{Accept:'application/json'},body:new URLSearchParams({_token:form.elements.namedItem('_token').value,action:'list'})});
-                    if(!response.ok) throw new Error();
-                    const entries=Object.entries(await response.json());
-                    select.replaceChildren(new Option('Kies een personeelslid',''));
-                    for(const [key,name] of entries) select.add(new Option(name,key));
-                    panel.hidden=!entries.length;
-                    message.textContent=entries.length+' personeelsleden gevonden.';
-                } catch { message.textContent='Ophalen mislukt. Controleer de SOAP-rechten, beide personeelsgroepen en de opgeslagen klassen.'; }
-                finally {button.disabled=false;}
-            };
-        })();
-        </script>
-        @endif
-    </section>
-    @endif
-    @if($tasksReady)<a href="#taken">Geplande taken</a>@endif
+        @if(isset($admins))<a href="#ict">ICT-beheerders</a>@endif
+        @if($tasksReady)<a href="#taken">Geplande taken</a>@endif
         @if($settings)<a href="#schoollogo">Schoollogo</a>@endif
     </nav>
 
@@ -285,9 +224,73 @@
         </div>
     </form>
 
+    @if(isset($admins))
+    <section class="platform-section" id="ict" style="scroll-margin-top:110px">
+        <div class="platform-section-head">
+            <span class="platform-section-number" aria-hidden="true">05</span>
+            <div><h2>ICT-beheerders</h2><p>Beheer de ICT-rechten voor {{ $schoolName }}. Andere campussen blijven ongewijzigd.</p></div>
+        </div>
+        @if(session('ict_ok'))<p role="status" class="platform-notice">{{ session('ict_ok') }}</p>@endif
+        @if(session('ict_error'))<p role="alert" class="platform-notice is-error">{{ session('ict_error') }}</p>@endif
+        @forelse($admins as $person)
+            <div class="platform-info">
+                <strong>{{ $person->voornaam }} {{ $person->name }}</strong> · {{ $person->smartschool_gebruikersnaam }}
+                · {{ $person->allowed_login && $person->smartschool_active?'Actief':'Geen aanmeldtoegang' }}
+                @if($person->grant_id)
+                <details><summary style="cursor:pointer">Koppeling verwijderen</summary>
+                    <form method="post" action="{{ route('platform.schools.ict',$record->id) }}">
+                        @csrf
+                        <input type="hidden" name="grant" value="{{ $person->grant_id }}">
+                        <label><input type="checkbox" name="confirm" value="1" required> Herstel de vorige rol van {{ $person->voornaam }} {{ $person->name }}. Een nieuw aangemaakt account verliest ook de aanmeldtoegang.</label>
+                        <button class="library-button library-button-secondary" name="action" value="remove">Koppeling verwijderen</button>
+                    </form>
+                </details>
+                @else <small>Reeds bestaande rol via personeelsbeheer.</small> @endif
+            </div>
+        @empty
+            <p class="platform-muted">Nog geen ICT-beheerder gekoppeld. Kies een personeelslid uit Smartschool.</p>
+        @endforelse
+        @if(\App\Services\SchoolReadiness::state((int)$record->id)==='blocked')
+            <p>Deblokkeer eerst deze school om een beheerder toe te voegen.</p>
+        @else
+        <p class="platform-muted">De lijst gebruikt de opgeslagen personeelsgroepen van deze campus.</p>
+        <form id="campus-ict-form" method="post" action="{{ route('platform.schools.ict',$record->id) }}">
+            @csrf
+            <button type="button" class="library-button library-button-primary" id="ict-fetch">Personeel ophalen uit Smartschool</button>
+            <p role="status" id="ict-feedback"></p>
+            <div id="ict-options" hidden>
+                <div class="platform-field"><label for="ict-selection">Personeelslid</label><select required name="selection" id="ict-selection"></select></div>
+                <p><label><input type="checkbox" name="confirm" value="1" required> Ik geef dit personeelslid de rol ICT-coördinator en aanmeldrechten voor {{ $schoolName }}. Een ontbrekend account wordt aangemaakt.</label></p>
+                <button class="library-button library-button-primary" name="action" value="add">ICT-beheerder koppelen</button>
+            </div>
+        </form>
+        <script>
+        (()=>{
+            const form=document.getElementById('campus-ict-form'),button=document.getElementById('ict-fetch'),
+                message=document.getElementById('ict-feedback'),panel=document.getElementById('ict-options'),select=document.getElementById('ict-selection');
+            select.onchange=()=>form.elements.namedItem('confirm').checked=false;
+            button.onclick=async()=>{
+                button.disabled=true;panel.hidden=true;form.reset();message.textContent='Personeel ophalen…';
+                try {
+                    const response=await fetch(form.getAttribute('action'),{method:'POST',headers:{Accept:'application/json'},body:new URLSearchParams({_token:form.elements.namedItem('_token').value,action:'list'})});
+                    if(!response.ok) throw new Error();
+                    const entries=Object.entries(await response.json());
+                    select.replaceChildren(new Option('Kies een personeelslid',''));
+                    for(const [key,name] of entries) select.add(new Option(name,key));
+                    panel.hidden=!entries.length;
+                    message.textContent=entries.length+' personeelsleden gevonden.';
+                } catch { message.textContent='Ophalen mislukt. Controleer de SOAP-rechten, beide personeelsgroepen en de opgeslagen klassen.'; }
+                finally {button.disabled=false;}
+            };
+        })();
+        </script>
+        @endif
+    </section>
+    @endif
+
     @if($tasksReady)
     <section id="taken" class="platform-section">
-        <div class="platform-section-head"><span class="platform-section-number" aria-hidden="true">05</span><div><h2>Geplande taken</h2><p>Stel per taak het gewenste tijdstip voor deze school in (Europe/Brussels).</p></div></div>
+        <div class="platform-section-head"><span class="platform-section-number" aria-hidden="true">{{ isset($admins)?'06':'05' }}</span><div><h2>Geplande taken</h2><p>Stel per taak het gewenste tijdstip voor deze school in (Europe/Brussels).</p></div></div>
         <div class="platform-info"><p>De planning is schoolspecifiek. Een tijdstip instellen of een taak aanvinken geeft nog geen toestemming om uit te voeren: de automatische uitvoering blijft geblokkeerd tot de school afzonderlijk is getest en vrijgegeven.</p></div>
         <form method="post" action="{{ route('platform.schools.tasks.update',$record->id) }}">
             @csrf
@@ -310,7 +313,7 @@
 
     @if($settings)
     <section id="schoollogo" class="platform-section">
-        <div class="platform-section-head"><span class="platform-section-number" aria-hidden="true">06</span><div><h2>Schoollogo</h2><p>Het logo wordt getoond in het eigen schoolportaal en op de aanmeldpagina.</p></div></div>
+        <div class="platform-section-head"><span class="platform-section-number" aria-hidden="true">{{ isset($admins)?'07':'06' }}</span><div><h2>Schoollogo</h2><p>Het logo wordt getoond in het eigen schoolportaal en op de aanmeldpagina.</p></div></div>
         <div class="platform-logo-grid">
             <div class="platform-logo-preview">
                 @if(\App\Services\SchoolBrand::hasLogo((int)$record->id))<img src="{{ route('platform.schools.logo',$record->id) }}" alt="Huidig schoollogo">@else<span>Nog geen schoollogo ingesteld</span>@endif
