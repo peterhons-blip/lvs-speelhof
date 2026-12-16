@@ -448,4 +448,36 @@ final class CentralSchoolLoginTest extends TestCase
         self::assertSame('blocked',\App\Services\SchoolReadiness::state(2));
         $this->get($base)->assertOk()->assertDontSee('Personeel en leerlingen tellen via SOAP');
     }
+
+    public function test_admin_grants_are_reversible_and_campus_scoped(): void
+    {
+        (require base_path('database/migrations/2026_12_16_210000_create_campus_admin_grants.php'))->up();
+        Schema::table('users',function(Blueprint $t){
+            $t->timestamps();
+            foreach (['email','password','gebruikersnaam'] as $field) $t->string($field)->nullable();
+        });
+        $this->app->instance(\App\Services\CampusAdministrators::class,new class extends \App\Services\CampusAdministrators {
+            public function candidates(int $school): array {
+                return collect(['collega','nieuw'])->mapWithKeys(fn($username)=>[hash('sha256',$username)=>[
+                    'person'=>['username'=>$username,'first'=>'Test','last'=>'Naam','email'=>''],
+                    'role'=>'leerkracht','label'=>'Naam Test ('.$username.')']])->all();
+            }
+        });
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf']);
+        $url=self::ORIGIN.'/platform/scholen/2/ict';
+        $post=['action'=>'add','confirm'=>1,'_token'=>'csrf','selection'=>hash('sha256','collega')];
+        $this->post(self::ORIGIN.'/platform/scholen/1/ict',$post)->assertForbidden();
+        $this->postJson($url,['action'=>'list','_token'=>'csrf'])->assertOk()->assertJsonCount(2);
+        $this->post($url,$post)->assertSessionHas('ict_ok');
+        $this->assertDatabaseHas('users',['id'=>22,'schoolid'=>2,'groupId'=>1,'allowed_login'=>1]);
+        $this->post($url,['action'=>'remove','grant'=>1,'confirm'=>1,'_token'=>'csrf'])->assertSessionHas('ict_ok');
+        $this->assertDatabaseHas('users',['id'=>22,'schoolid'=>2,'groupId'=>2,'allowed_login'=>1]);
+        $this->assertDatabaseHas('users',['id'=>11,'schoolid'=>1,'groupId'=>1,'allowed_login'=>1]);
+        $post['selection']=hash('sha256','nieuw');
+        $this->post($url,$post)->assertSessionHas('ict_ok');
+        $this->assertDatabaseHas('users',['schoolid'=>2,'smartschool_gebruikersnaam'=>'nieuw','groupId'=>1,'allowed_login'=>1]);
+        $this->post($url,['action'=>'remove','grant'=>2,'confirm'=>1,'_token'=>'csrf'])->assertSessionHas('ict_ok');
+        $this->assertDatabaseHas('users',['schoolid'=>2,'smartschool_gebruikersnaam'=>'nieuw','groupId'=>2,'allowed_login'=>0]);
+        self::assertFalse(SchoolContext::canRunSchool(2));
+    }
 }

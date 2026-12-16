@@ -149,6 +149,31 @@ final class PlatformSchoolsController extends Controller
         return redirect()->route('platform.connections',[$school,$kind])->with('success','Instellingen versleuteld opgeslagen voor deze school. Er is geen verbindingstest uitgevoerd.');
     }
 
+    public function administrators(Request $request,LibraryAccess $access,int $school,\App\Services\CampusAdministrators $admins)
+    {
+        $actor=$this->authorizePlatform($request,$access);
+        abort_unless($school>1 && !SchoolContext::canRunSchool($school) && !\App\Services\LocalSchoolDemo::enabled()
+            && Schema::hasTable('campus_admin_grants') && DB::table('scholen')->where('id',$school)->exists(),403);
+        $action=$request->input('action');
+        abort_unless(in_array($action,['list','add','remove'],true),422);
+        if ($action!=='remove') abort_if(\App\Services\SchoolReadiness::state($school)==='blocked',403);
+        $back=redirect()->route('platform.schools.edit',$school)->withFragment('ict');
+        if ($action==='list') {
+            try {
+                return response()->json(collect($admins->candidates($school))->map(fn($row)=>$row['label']))->header('Cache-Control','private, no-store');
+            } catch (\Throwable) {
+                return response()->json(['error'=>'Controleer de opgeslagen SOAP-koppeling, beide personeelsgroepen en de klassen.'],422);
+            }
+        }
+        $request->validate(['confirm'=>'accepted']+($action==='add'?['selection'=>'required|string|size:64']:['grant'=>'required|integer|min:1']));
+        try {
+            $admins->change($school,$actor,$action==='add'?$request->input('selection'):null,$action==='remove'?(int)$request->input('grant'):null);
+        } catch (\Throwable) {
+            return $back->with('ict_error','Geen wijziging uitgevoerd. Controleer de selectie, de actieve schoolaccount en de bestaande rol.');
+        }
+        return $back->with('ict_ok',$action==='add'?'ICT-beheerder gekoppeld voor deze campus.':'ICT-koppeling verwijderd. Het personeelsaccount blijft behouden.');
+    }
+
     public function stage(Request $request,LibraryAccess $access,int $school)
     {
         $actor=$this->authorizePlatform($request,$access);
@@ -266,7 +291,14 @@ final class PlatformSchoolsController extends Controller
         $syncReady=Schema::hasTable('school_sync_settings');
         $tasksReady=Schema::hasTable('school_task_settings');
         $tasks=$tasksReady?\App\Services\SchoolTaskPlan::forSchool($school):[];
-        return response()->view('platform.school-edit',compact('record','settings','modules','selected','sync','syncReady','tasksReady','tasks'))->header('Cache-Control','private, no-store');
+        $admins=null;
+        if (!\App\Services\LocalSchoolDemo::enabled() && !SchoolContext::canRunSchool($school) && Schema::hasTable('campus_admin_grants')) {
+            $admins=DB::table('users as u')->join('groups as g','g.id','=','u.groupId')
+                ->leftJoin('campus_admin_grants as a',fn($j)=>$j->on('a.user_id','=','u.id')->on('a.school_id','=','u.schoolid'))
+                ->where('u.schoolid',$school)->whereIn('g.groupname',['ICT-coördinator','ict_coordinator'])
+                ->orderBy('u.name')->get(['u.name','u.voornaam','u.smartschool_gebruikersnaam','u.allowed_login','u.smartschool_active','a.id as grant_id']);
+        }
+        return response()->view('platform.school-edit',compact('admins','record','settings','modules','selected','sync','syncReady','tasksReady','tasks'))->header('Cache-Control','private, no-store');
     }
 
     public function discoverSmartschool(Request $request,LibraryAccess $access,int $school,\App\Services\SchoolDirectoryDiscovery $discovery)

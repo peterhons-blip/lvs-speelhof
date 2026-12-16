@@ -38,7 +38,7 @@ final class SchoolReadiness
         ];
     }
 
-    public static function preview(int $id): string
+    public static function syncSource(int $id): array
     {
         $cfg=SchoolConnections::saved($id,'smartschool');
         $sync=Schema::hasTable('school_sync_settings')?DB::table('school_sync_settings')->where('school_id',$id)->first():null;
@@ -54,6 +54,12 @@ final class SchoolReadiness
         $client=new \SoapClient($wsdl,['trace'=>false,'exceptions'=>true,'connection_timeout'=>8,
             'stream_context'=>stream_context_create(['http'=>['timeout'=>12,'follow_location'=>0]])]);
         $code=$cfg['sync_accesscode']??$cfg['accesscode'];
+        return [$client,$code,$sync,$classes];
+    }
+
+    public static function preview(int $id): string
+    {
+        [$client,$code,$sync,$classes]=self::syncSource($id);
         $read=static function(string $group,bool $staff) use($client,$code): array {
             $raw=$client->getAllAccountsExtended($code,$group,$staff?'1':'0');
             $rows=is_array($raw)?$raw:json_decode(str_replace(':"""',':""',(string)$raw),true,512,JSON_THROW_ON_ERROR);

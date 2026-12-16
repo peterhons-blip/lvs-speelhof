@@ -114,6 +114,9 @@
                             <span class="{{ $ok?'done':'' }}">{{ $ok?'✓':'○' }} {{ $item }}</span>
                         @endforeach
                     </div>
+                    @if(\Illuminate\Support\Facades\Schema::hasTable('campus_admin_grants'))
+                    <a href="{{ route('platform.schools.edit',$id) }}#ict">ICT-beheerders beheren →</a>
+                    @endif
                     <p class="campus-hint">De vinkjes tonen wat is ingesteld. Test de verbindingen afzonderlijk via Smartschool en SMTP.</p>
                     <form class="campus-tools" method="post" action="{{ route('platform.schools.stage',$id) }}">
                         @csrf
