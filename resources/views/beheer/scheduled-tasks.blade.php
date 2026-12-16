@@ -72,6 +72,7 @@
     .night-recurring strong{font-size:.9rem}.night-recurring p{font-size:.8rem;color:var(--night-muted);margin:4px 0 0}
     @media(max-width:720px){.night-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.night-details>summary small{display:block;margin-left:0}.night-controls{align-items:flex-end}}
     .night-preview{margin:0}.night-preview button{white-space:nowrap;margin:0;font-size:.8rem;padding:7px 12px}.night-preview-ok{background:#e8f5ee;color:#176344;border-radius:8px;margin:12px 0;padding:14px}.night-preview-ok strong{display:block}
+    .run-now{margin-top:8px;font-size:.81rem}.run-now summary{cursor:pointer;font-weight:700;color:#9c1749;white-space:nowrap}.run-now form{min-width:195px;max-width:250px;padding:10px;background:#fff7ec;border-radius:8px}.run-now label{display:block;line-height:1.45;margin-bottom:8px}.night-health{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;font-size:.87rem}
     </style>
     <section class="library-form-card night-overview">
         <div class="portal-users-table-heading">
@@ -82,6 +83,17 @@
             <a class="library-button library-button-secondary" href="{{ route('beheer.scheduled-tasks.index', ['date'=>$selectedDate]) }}">Verversen</a>
         </div>
 
+        @if($health)
+            <div class="night-health {{ $health['healthy'] ? 'night-preview-ok' : 'night-alert' }}">
+                <span>Scheduler · <b>{{ $health['healthy'] ? 'Actief' : ($health['last'] ? 'Meer dan 5 minuten stil' : 'Nog geen signaal') }}</b></span>
+                <span>Laatste controle · {{ $health['last'] ?? '—' }}</span>
+                <span>Onafhankelijke bewaking · {{ $health['watching'] ? $health['watch'] : 'Geen recent signaal' }}</span>
+                @if($health['alerted'])<span>Waarschuwing aangeboden aan mailtransport</span>@endif
+            </div>
+        @endif
+        @if(session('run_notice'))<div class="night-preview-ok" role="status">{{ session('run_notice') }}</div>@endif
+        @if($errors->any())<div class="night-alert" role="alert">{{ $errors->first() }}</div>@endif
+        @if($canRun)<p class="portal-night-footnote">Nu uitvoeren is beschikbaar voor gemiste taken van vandaag vanaf vijf minuten na de geplande start. Controleer eerst of de actie nog niet via een andere weg is uitgevoerd.</p>@endif
         <form class="night-controls" method="get" action="{{ route('beheer.scheduled-tasks.index') }}">
             <div class="library-field">
                 <label for="night-date">Uitvoeringsdatum</label>
@@ -127,7 +139,7 @@
 
         <div class="library-table-wrap">
             <table class="library-table night-day-table">
-                <thead><tr><th>Gepland</th><th>Taak</th><th>Status</th><th>Uitvoering</th><th>Resultaat</th>@if($canConfigure)<th>Test</th>@endif</tr></thead>
+                <thead><tr><th>Gepland</th><th>Taak</th><th>Status</th><th>Uitvoering</th><th>Resultaat</th>@if($canConfigure)<th>Acties</th>@endif</tr></thead>
                 <tbody>
                 @foreach($scheduledTasks as $taskKey => $task)
                     @php($run = $task['run'])
@@ -158,7 +170,19 @@
                             @csrf
                             <input type="hidden" name="test" value="{{ $taskKey === 'ad_sync' ? 'ad' : $taskKey }}">
                             <button type="submit" class="library-button library-button-secondary" aria-label="Test {{ $task['title'] }}">{{ $taskKey === 'nightly_report' ? 'Instellingen testen' : 'Testen' }}</button>
-                        </form></td>@endif
+                        </form>
+                        @if($canRun && $task['status']==='missing')
+                            <details class="run-now"><summary>Nu uitvoeren</summary>
+                            <form method="post" action="{{ route('beheer.scheduled-tasks.run') }}" onsubmit="this.querySelector('button').disabled=true">
+                                @csrf
+                                <input type="hidden" name="task" value="{{ $taskKey }}">
+                                <input type="hidden" name="day" value="{{ $todayDate }}">
+                                <label><input type="checkbox" name="confirm" value="1" required> Ik bevestig de uitvoering van {{ $task['title'] }}. Dit kan berichten versturen of accounts en gegevens wijzigen.</label>
+                                <button type="submit" class="library-button library-button-primary">Uitvoering bevestigen</button>
+                            </form>
+                        </details>
+                        @endif
+                        </td>@endif
                     </tr>
                 @endforeach
                 </tbody>
@@ -172,6 +196,15 @@
                             <input type="hidden" name="test" value="ema_outbox">
                             <button type="submit" class="library-button library-button-secondary" aria-label="Test EMA-wachtrij">Testen</button>
                         </form>@endif
+            @if($emaReady)<details class="run-now"><summary>Nu uitvoeren</summary>
+                            <form method="post" action="{{ route('beheer.scheduled-tasks.run') }}" onsubmit="this.querySelector('button').disabled=true">
+                                @csrf
+                                <input type="hidden" name="task" value="ema_outbox">
+                                <input type="hidden" name="day" value="{{ $todayDate }}">
+                                <label><input type="checkbox" name="confirm" value="1" required> Ik bevestig de uitvoering van de EMA-wachtrij. Dit kan berichten versturen of accounts en gegevens wijzigen.</label>
+                                <button type="submit" class="library-button library-button-primary">Uitvoering bevestigen</button>
+                            </form>
+                        </details>@endif
         </div>
         <p class="portal-night-footnote">Belgische tijd. Per taak zie je de laatste geregistreerde uitvoering van de gekozen dag (ook een eventuele handmatige uitvoering). Na vijf minuten zonder registratie verschijnt ‘Geen registratie’. Een start zonder eindstatus ouder dan één uur vraagt controle. ‘Gelukt’ betekent dat de opdracht zonder gemelde fout eindigde; dit garandeert geen ontvangst van e-mail of Smartschool-berichten. Technische logs zijn niet beperkt tot de gekozen dag.</p>
     </section>

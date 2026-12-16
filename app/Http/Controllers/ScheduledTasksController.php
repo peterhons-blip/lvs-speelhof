@@ -128,10 +128,15 @@ class ScheduledTasksController extends Controller
         $emaActive = $plan['ema_outbox']['enabled'] && $plan['ema_outbox']['released'];
         $selectedDate = $day->toDateString();
         $todayDate = $today->toDateString();
+        $health = $school === 1 ? \App\Services\SchedulerHealth::status() : null;
+        $canRun = $canConfigure && app()->environment('production') && $selectedDate === $todayDate
+            && $taskMonitoringEnabled && \App\Services\SchoolContext::mayViewPlatformOperations($access->staffId($request) ?? 0);
+        $emaReady = $canRun && $emaActive && \App\Services\EmaWorkflow::ready()
+            && app(\App\Services\EmaWorkflow::class)->settings()['enabled'];
 
         return view('beheer.scheduled-tasks', compact(
             'scheduledTasks', 'taskMonitoringEnabled', 'taskHistory', 'nightly', 'canConfigure',
-            'canViewLogs', 'statusLabels', 'counts', 'missingCount', 'emaActive', 'selectedDate', 'todayDate'
+            'canViewLogs', 'statusLabels', 'counts', 'missingCount', 'emaActive', 'health', 'canRun', 'emaReady', 'selectedDate', 'todayDate'
         ));
     }
 
@@ -146,6 +151,47 @@ class ScheduledTasksController extends Controller
         if ($request->boolean('ad_apply') && (!$request->boolean('ad_enabled') || !$request->boolean('ad_write_confirm'))) return redirect()->route('beheer.scheduled-tasks.index')->withErrors(['ad'=>'Schrijfmodus vereist actieve planning en expliciete bevestiging.']);
         DB::table('nightly_report_settings')->updateOrInsert(['school_id'=>1],['ad_enabled'=>$request->boolean('ad_enabled'),'ad_transfer'=>$request->boolean('ad_transfer'),'ad_reactivate'=>$request->boolean('ad_reactivate'),'ad_departure_disable'=>$request->boolean('ad_departure_disable'),'ad_departure_days'=>$data['ad_departure_days'],'ad_apply'=>$request->boolean('ad_apply'),'ad_limit'=>$data['ad_limit'],'ad_create'=>$request->boolean('ad_create'),'ad_move'=>$request->boolean('ad_move'),'ad_password_options'=>$request->boolean('ad_password_options'),'ad_structure'=>$request->boolean('ad_structure'),'ad_time'=>$data['ad_time'],'mail_enabled'=>$request->boolean('mail_enabled'),'mail_time'=>$data['mail_time'],'recipients'=>implode(',',$recipients),'mail_each_sync'=>$request->boolean('mail_each_sync'),'updated_at'=>now()]);
         return redirect()->route('beheer.scheduled-tasks.index')->with('success','Instellingen opgeslagen. Automatische uitvoering en rapportmail alleen in productie. Schrijfmodus uitsluitend na expliciete bevestiging.');
+    }
+
+    public function runNow(Request $request, LibraryAccess $access)
+    {
+        $access->requirePermission($request, 'beheer.scheduled_tasks.view');
+        $actor = $access->staffId($request) ?? 0;
+        abort_unless(app()->environment('production') && $access->role($request)==='ict_coordinator'
+            && !session()->has('portal_preview') && \App\Services\SchoolContext::id()===1
+            && \App\Services\SchoolContext::mayViewPlatformOperations($actor)
+            && \App\Services\SchoolContext::canRunSchool(1) && Schema::hasTable('scheduled_task_runs'),403);
+        $today = now('Europe/Brussels');
+        $request->validate(['confirm'=>'accepted','day'=>'required|in:'.$today->toDateString(),'task'=>'required|string']);
+        $key = $request->input('task');
+        $plan = collect(\App\Services\SchoolTaskPlan::schedules())->first(fn($t)=>$t['school_id']===1 && $t['task_key']===$key);
+        abort_unless($plan,403);
+        $ema = $key==='ema_outbox';
+        $redirect = redirect()->route('beheer.scheduled-tasks.index');
+        if ($ema) {
+            if (!\App\Services\EmaWorkflow::ready() || !app(\App\Services\EmaWorkflow::class)->settings()['enabled']
+                || !app(\App\Services\SchoolPortalSettings::class)->externalMessagesAllowed()
+                || !\Illuminate\Support\Facades\Cache::add('ema.manual.1',1,60)) {
+                return $redirect->withErrors(['run'=>'EMA is uitgeschakeld of werd net gestart.']);
+            }
+        } else {
+            abort_unless(isset(self::LOG_FILES[$key]),403);
+            if ($today->lt($today->copy()->setTimeFromTimeString($plan['time'])->addMinutes(5))) {
+                return $redirect->withErrors(['run'=>'Wacht tot vijf minuten na de geplande start.']);
+            }
+        }
+        try {
+            @set_time_limit(600);
+            \Illuminate\Support\Facades\Log::notice('Manual task requested',['school_id'=>1,'actor'=>$actor,'task'=>$key]);
+            $code = \Illuminate\Support\Facades\Artisan::call($ema ? 'ema:send-notifications' : 'monitor:scheduled',
+                $ema ? ['--schoolid'=>1] : ['task'=>$key,'--schoolid'=>1]);
+            if ($code===0) return $redirect->with('run_notice', $ema
+                ? 'EMA-wachtrij gecontroleerd. Controleer de verzendhistoriek.'
+                : 'Opdracht afgerond. Controleer de status en het resultaat in de tabel.');
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('Manual task error',['task'=>$key,'type'=>get_class($e)]);
+        }
+        return $redirect->withErrors(['run'=>'Taak geblokkeerd of mislukt. Controleer de historiek en de logs voor je verdergaat.']);
     }
 
     public function testNightly(Request $request, LibraryAccess $access)

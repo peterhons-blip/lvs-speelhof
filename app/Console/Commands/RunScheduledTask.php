@@ -44,6 +44,26 @@ class RunScheduledTask extends Command
             return self::FAILURE;
         }
 
+        $lock = \Illuminate\Support\Facades\Cache::lock("daily-task:$schoolId:$key", 3600);
+        if (!$lock->get()) return self::FAILURE;
+        try {
+            if (Schema::hasTable('scheduled_task_runs')) {
+                $day = now('Europe/Brussels')->startOfDay();
+                if (\App\Services\SchoolAudit::table('scheduled_task_runs')->where('task_key',$key)
+                    ->where('started_at','>=',$day->copy()->setTimezone(config('app.timezone')))
+                    ->where('started_at','<',$day->copy()->addDay()->setTimezone(config('app.timezone')))->exists()) {
+                    $this->warn('Vandaag al geregistreerd. Controleer de historiek.');
+                    return self::FAILURE;
+                }
+            }
+            return $this->executeTask($key,$schoolId);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function executeTask(string $key, int $schoolId): int
+    {
         if (! Schema::hasTable('scheduled_task_runs')) {
             // Monitoring must never stop the underlying pupil/privacy jobs.
             // Keep scheduled commands running even when a new migration is pending.

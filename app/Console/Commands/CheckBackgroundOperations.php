@@ -36,7 +36,12 @@ final class CheckBackgroundOperations extends Command
             if (!$valid) $ok=false;
         };
         $tasks=SchoolTaskPlan::schedules();
-        $check('Alle acht taken gepland voor school 1',count($tasks)===8 && array_unique(array_column($tasks,'school_id'))===[1]);
+        $expected = array_keys(array_filter(SchoolTaskPlan::forSchool(1), fn($task)=>$task['enabled'] && $task['released']));
+        $actual = array_column(array_filter($tasks,fn($task)=>$task['school_id']===1),'task_key');
+        sort($expected);
+        sort($actual);
+        $check(count($actual).' van '.count($expected).' actieve taken gepland voor school 1', $expected && $actual===$expected);
+        usort($tasks,fn($a,$b)=>strcmp($a['time']??'99:99',$b['time']??'99:99'));
         $check('Externe berichten toegestaan voor school 1',app(SchoolPortalSettings::class)->externalMessagesAllowed());
         $check('PHP SOAP-extensie beschikbaar',class_exists(\SoapClient::class));
         $check('SOAP-configuratie voor berichten aanwezig',filled(config('services.smartschool.wsdl')) && filled(config('services.smartschool.accesscode')));

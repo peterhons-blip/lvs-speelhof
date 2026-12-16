@@ -166,7 +166,8 @@ final class SchoolLayoutRenderTest extends TestCase
             ->assertSee('Vannacht en vandaag')->assertSee('Geen registratie')->assertSee('Fictieve taak voltooid.')
             ->assertSeeInOrder(['01:00','18-jarigen en co-accounts','02:00','Verjaardagsberichten','03:00','Leerlingensynchronisatie'])
             ->assertSeeInOrder(['Testen','Instellingen voor AD en rapportmail','Alle geregistreerde uitvoeringen'])->assertSee('Technisch log')
-            ->assertSee('Test EMA-wachtrij')->assertSee('Instellingen testen')->assertDontSee('<details class="library-form-card night-settings',false);
+            ->assertSee('Laatste controle')->assertDontSee('Uitvoering bevestigen')->assertSee('Test EMA-wachtrij')->assertSee('Instellingen testen')->assertDontSee('<details class="library-form-card night-settings',false);
+        $this->post('/beheer/geplande-taken/uitvoeren',['task'=>'birthdays','confirm'=>1,'day'=>'2026-12-16'])->assertForbidden();
         \Illuminate\Support\Facades\Artisan::shouldReceive('call')->once()
             ->with('smartschool:sync-leerlingen',['--dry-run'=>true,'--skip-scancodes'=>true,'--schoolid'=>1])->andReturn(0);
         \Illuminate\Support\Facades\Artisan::shouldReceive('output')->once()->andReturn('Processed=12, failed_classes=0 fictieve-naam');

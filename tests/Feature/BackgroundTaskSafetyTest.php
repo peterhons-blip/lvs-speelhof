@@ -85,4 +85,35 @@ final class BackgroundTaskSafetyTest extends TestCase
         self::assertSame(1,$this->runTask('staff_sync'));
         $this->assertDatabaseHas('scheduled_task_runs',['task_key'=>'staff_sync','school_id'=>1,'status'=>'failed']);
     }
+
+    public function test_duplicate_daily_runs_and_concurrent_starts_are_blocked(): void
+    {
+        $lock = \Illuminate\Support\Facades\Cache::lock('daily-task:1:birthdays',60);
+        self::assertTrue($lock->get());
+        self::assertSame(1,$this->runTask('birthdays'));
+        $lock->release();
+        Artisan::shouldReceive('call')->once()->andReturn(0);
+        Artisan::shouldReceive('output')->once()->andReturn('OK');
+        self::assertSame(0,$this->runTask('birthdays'));
+        self::assertSame(1,$this->runTask('birthdays'));
+        self::assertSame(1,DB::table('scheduled_task_runs')->count());
+    }
+
+    public function test_watchdog_alerts_once_and_rearms_after_recovery(): void
+    {
+        $calls=0;
+        $notify=function() use (&$calls) { $calls++; };
+        \App\Services\SchedulerHealth::beat();
+        \App\Services\SchedulerHealth::check($notify);
+        self::assertSame(0,$calls);
+        $this->travel(6)->minutes();
+        \App\Services\SchedulerHealth::check($notify);
+        \App\Services\SchedulerHealth::check($notify);
+        self::assertSame(1,$calls);
+        \App\Services\SchedulerHealth::beat();
+        \App\Services\SchedulerHealth::check($notify);
+        $this->travel(6)->minutes();
+        \App\Services\SchedulerHealth::check($notify);
+        self::assertSame(2,$calls);
+    }
 }
