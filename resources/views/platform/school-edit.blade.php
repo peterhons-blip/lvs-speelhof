@@ -115,38 +115,68 @@
                 <p><strong>Stap 1 · Haal de actuele structuur op</strong></p>
                 <p>Bewaar eerst de SOAP-accesscode bij Smartschool-instellingen. Haal daarna de beschikbare groepen en klassen op.</p>
                 <div class="platform-row-actions"><button type="button" class="library-button library-button-secondary" id="ss-discover">Groepen en klassen ophalen uit Smartschool</button><span id="ss-discover-status" role="status" aria-live="polite"></span></div>
+                <p id="ss-current-groups" class="platform-muted">Leerkrachten · {{ old('teacher_group',$sync->teacher_group??'') ?: 'Geen groep gekozen' }}<br>Administratie · {{ old('administration_group',$sync->administration_group??'') ?: 'Geen groep gekozen' }}</p>
                 <div id="ss-directory" hidden>
                     <div class="platform-grid">
                         <div class="platform-field"><label for="ss-teachers">Leerkrachtengroep kiezen</label><select id="ss-teachers"></select><small>Kies de Smartschool-groep waarin de leerkrachten van deze campus zitten. De keuze wordt als groepscode opgeslagen.</small></div>
                         <div class="platform-field"><label for="ss-admin">Administratiegroep kiezen</label><select id="ss-admin"></select><small>Kies de afzonderlijke groep voor administratie en ondersteunend personeel. Kies niet dezelfde groep als bij leerkrachten.</small></div>
                     </div>
+                </div>
+                <details style="margin:14px 0" @if($errors->hasAny(['teacher_group','administration_group'])) open @endif>
+                    <summary style="cursor:pointer;font-weight:600">Geavanceerde instellingen · groepscodes handmatig aanpassen</summary>
+                    <p>Gebruik dit alleen als je de groep niet in de lijst vindt. Vul de exacte Smartschool-code in.</p>
+                    <div class="platform-grid">
+                    <div class="platform-field"><label for="teacher_group">Groep leerkrachten (Smartschool-code)</label><input id="teacher_group" name="teacher_group" maxlength="200" value="{{ old('teacher_group',$sync->teacher_group??'') }}"></div>
+                    <div class="platform-field"><label for="administration_group">Groep administratie (Smartschool-code)</label><input id="administration_group" name="administration_group" maxlength="200" value="{{ old('administration_group',$sync->administration_group??'') }}"></div>
+                </div>
+                </details>
+                <div id="ss-classes" hidden>
                     <h3>Officiële leerlingklassen</h3>
                     <p class="platform-muted">Vink alleen de officiële klassen aan die bij deze campus horen. Voor Tichelrij selecteer je dus de klassen van het 1ste en 2de jaar. Alleen deze klascodes worden gebruikt bij de leerlingenimport.</p>
                     <div class="platform-row-actions"><label><input id="ss-all-classes" type="checkbox"> Alle officiële klassen selecteren</label><span id="ss-class-count"></span></div>
                     <div id="ss-class-list" class="platform-choice-grid" style="max-height:360px;overflow:auto;margin-top:12px"></div>
-                    <p class="platform-muted">De gekozen personeelsgroepen en klascodes worden in de velden hieronder ingevuld. Controleer de selectie en klik daarna op <strong>Schoolinstellingen bewaren</strong>.</p>
+                    <p class="platform-muted">De groepscodes worden automatisch overgenomen. Controleer de selectie en klik daarna op <strong>Schoolinstellingen bewaren</strong>.</p>
                 </div>
             </div>
             <script>
             document.addEventListener('DOMContentLoaded',()=>{const btn=document.getElementById('ss-discover'),status=document.getElementById('ss-discover-status'),panel=document.getElementById('ss-directory'),teacher=document.getElementById('teacher_group'),admin=document.getElementById('administration_group'),codes=document.getElementById('student_class_codes'),list=document.getElementById('ss-class-list'),all=document.getElementById('ss-all-classes');
+            const summary=document.getElementById('ss-current-groups');
+            for(const input of [teacher,admin]) input.addEventListener('input',()=>{
+                summary.textContent='Leerkrachten · '+(teacher.value||'Geen groep gekozen')+' | Administratie · '+(admin.value||'Geen groep gekozen');
+            });
             const fields=()=>[...list.querySelectorAll('input[type=checkbox]')];
             const refresh=()=>{const checks=fields(),selected=checks.filter(c=>c.checked);codes.value=selected.map(c=>c.value).join('\n');all.checked=checks.length>0&&selected.length===checks.length;all.indeterminate=selected.length>0&&!all.checked;document.getElementById('ss-class-count').textContent=selected.length+' / '+checks.length+' geselecteerd';};
             all.addEventListener('change',()=>{fields().forEach(c=>c.checked=all.checked);refresh();});
-            btn.addEventListener('click',async()=>{btn.disabled=true;status.textContent='Smartschool wordt gecontroleerd...';panel.hidden=true;
+            btn.addEventListener('click',async()=>{btn.disabled=true;status.textContent='Smartschool wordt gecontroleerd...';
                 try{const response=await fetch(@json(route('platform.schools.discover',$record->id)),{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','Accept':'application/json','X-CSRF-TOKEN':document.querySelector('input[name="_token"]').value},body:JSON.stringify({host:document.getElementById('smartschool_host').value.trim(),path:document.getElementById('soap_path').value.trim(),accesscode:document.getElementById('soap_accesscode').value||null})});const data=await response.json();if(!response.ok)throw Error(data.message||'Opvraag mislukt.');
-                    const populate=(id,target)=>{const select=document.getElementById(id);select.replaceChildren(new Option('Kies een groep',''));data.groups.forEach(g=>select.add(new Option(g.name+' ('+g.code+')',g.code)));const matched=data.groups.find(g=>g.code===target.value||g.name===target.value);select.value=matched?.code||'';if(matched)target.value=matched.code;select.onchange=()=>{if(select.value)target.value=select.value;};};populate('ss-teachers',teacher);populate('ss-admin',admin);
+                    const populate=(id,target)=>{
+                        const select=document.getElementById(id);
+                        select.replaceChildren(new Option('Kies een groep',''));
+                        data.groups.forEach(g=>select.add(new Option(g.name+' ('+g.code+')',g.code)));
+                        const syncSelection=()=>{
+                            select.querySelector('[data-custom]')?.remove();
+                            const value=target.value.trim();
+                            if(value && !data.groups.some(g=>String(g.code)===value)){
+                                const custom=new Option(value+' (niet in de lijst)',value);
+                                custom.dataset.custom='1';
+                                select.add(custom);
+                            }
+                            select.value=value;
+                        };
+                        const names=data.groups.filter(g=>g.name===target.value);
+                        if(names.length===1 && !data.groups.some(g=>String(g.code)===target.value)) target.value=names[0].code;
+                        syncSelection();
+                        target.oninput=syncSelection;
+                        select.onchange=()=>{target.value=select.value;syncSelection();};
+                    };
+                    populate('ss-teachers',teacher);
+                    populate('ss-admin',admin);
+                    document.getElementById('ss-current-groups').hidden=true;
+                    document.getElementById('ss-classes').hidden=false;
                     const current=new Set(codes.value.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean));list.replaceChildren();data.classes.forEach(c=>{const label=document.createElement('label');label.className='platform-choice';const check=document.createElement('input');check.type='checkbox';check.value=c.code;check.checked=current.has(c.code);check.addEventListener('change',refresh);const text=document.createElement('span'),strong=document.createElement('strong'),small=document.createElement('small');strong.textContent=c.name;small.textContent=c.code;text.append(strong,small);label.append(check,text);list.append(label);});panel.hidden=false;const absent=[...current].filter(code=>!data.classes.some(c=>c.code===code));if(absent.length){document.getElementById('ss-class-count').textContent='Bestaande codes niet allemaal teruggevonden; controleer selectie.';}else refresh();status.textContent=data.groups.length+' groepen en '+data.classes.length+' officiële klassen gevonden.';
                 }catch(e){status.textContent=e.message||'Verbinding mislukt.';}finally{btn.disabled=false;}
             });});
             </script>
-            <div class="platform-subsection">
-                <h3>Geselecteerde personeelsgroepen</h3>
-                <p>Je kunt de groepscodes ook handmatig aanpassen. Gebruik de exacte codes uit Smartschool; de namen zijn alleen ter herkenning.</p>
-                <div class="platform-grid">
-                    <div class="platform-field"><label for="teacher_group">Groep leerkrachten (Smartschool-code)</label><input id="teacher_group" name="teacher_group" maxlength="200" value="{{ old('teacher_group',$sync->teacher_group??'') }}"></div>
-                    <div class="platform-field"><label for="administration_group">Groep administratie (Smartschool-code)</label><input id="administration_group" name="administration_group" maxlength="200" value="{{ old('administration_group',$sync->administration_group??'') }}"></div>
-                </div>
-            </div>
             <div class="platform-subsection">
                 <h3>Veiligheidsdrempels</h3><p>Dit zijn minimumaantallen voor de personeelsimport. Als Smartschool minder unieke personeelsaccounts teruggeeft dan ingesteld, wordt de synchronisatie afgebroken vóór er gegevens worden gewijzigd. Stel realistische ondergrenzen in, geen exacte personeelsaantallen.</p>
                 <div class="platform-grid is-three">
