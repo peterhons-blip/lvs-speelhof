@@ -96,7 +96,8 @@ final class PlatformSchoolsController extends Controller
                 $present[$key]=filled($current[$key]??null);
                 unset($current[$key]);
             }
-            $name=$record->schoolnaam;
+            $campus=DB::table('school_portal_settings')->where('school_id',$school)->value('campus');
+            $name=SchoolPortalSettings::displayName($record->schoolnaam,$campus);
             return response()->view('platform.connections',compact('name','school','kind','smart','configured','current','present','callback'))->header('Cache-Control','private, no-store');
         }
         abort_if(\App\Services\LocalSchoolDemo::enabled(),403);

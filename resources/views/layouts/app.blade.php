@@ -1,5 +1,13 @@
 @php
     $schoolBrand = !session('ss_user') && isset($loginBrand) ? $loginBrand : app(\App\Services\SchoolPortalSettings::class)->branding();
+    $managedId = request()->routeIs('platform.connections','platform.schools.edit') ? (int)request()->route('school') : 0;
+    $otherCampus = $managedId && $managedId !== \App\Services\SchoolContext::id();
+    $activeCampus = ($schoolBrand['campus'] ?? '') ?: $schoolBrand['display_name'];
+    $managedName = $schoolBrand['display_name'];
+    if ($otherCampus) {
+        $managedSettings = \Illuminate\Support\Facades\DB::table('school_portal_settings')->where('school_id',$managedId)->first();
+        $managedName = \App\Services\SchoolPortalSettings::displayName($managedSettings->school_name ?? ($record->schoolnaam ?? $name ?? ''), $managedSettings->campus ?? '') ?: 'School '.$managedId;
+    }
     $ss_user = session('ss_user');
     $isExternal = in_array(data_get($ss_user,'principal_type'),['leerling','coaccount'],true);
     $bibliotheekActive = request()->routeIs('bibliotheek.*');
@@ -10,7 +18,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>@yield('title', $schoolBrand['name']) · {{ $schoolBrand['display_name'] }}</title>
+    <title>@yield('title', $schoolBrand['name']) · {{ $managedName }}</title>
     @if($schoolBrand['favicon_url'])<link rel="icon" type="{{ $schoolBrand['favicon_type'] }}" href="{{ $schoolBrand['favicon_url'] }}">@endif
     @if($schoolBrand['mark_url'])<link rel="apple-touch-icon" href="{{ $schoolBrand['mark_url'] }}">@endif
     <link rel="stylesheet" href="{{ asset('css/lvs.css') }}">
@@ -22,6 +30,9 @@
 @if($ss_user)
     <div class="app portal-app">
         <header class="portal-topbar">
+            @if($otherCampus)
+            <a class="portal-brand" href="{{ route('platform.schools.index') }}"><span class="portal-brand-title">Platformbeheer</span></a>
+            @else
             <a class="portal-brand" href="{{ route('home') }}" aria-label="{{ $schoolBrand['name'] }}, naar dashboard">
                 @if($schoolBrand['logo_url'])<img src="{{ $schoolBrand['logo_url'] }}" alt="{{ $schoolBrand['display_name'] }}" class="portal-brand-logo">@endif
                 <span class="portal-brand-divider" aria-hidden="true"></span>
@@ -30,6 +41,7 @@
                     <span class="portal-brand-title">{{ $schoolBrand['name'] }}</span>
                 </span>
             </a>
+            @endif
             <button type="button" class="portal-mobile-menu" aria-controls="portal-navigation" aria-expanded="false"><span aria-hidden="true">☰</span> Menu</button>
             <div class="portal-account">
                 <span class="portal-account-avatar" aria-hidden="true">{{ mb_strtoupper(mb_substr($ss_user['voornaam'] ?? 'G', 0, 1)) }}</span>
@@ -61,6 +73,20 @@
         <div class="portal-workspace">
             <aside id="portal-navigation" class="portal-sidebar" aria-label="Hoofdnavigatie">
                 <div class="portal-mobile-nav-heading"><strong>Menu</strong><button type="button" class="portal-mobile-close" aria-label="Menu sluiten">×</button></div>
+                @if($otherCampus)
+                <span class="portal-sidebar-label">SCHOOL {{ $managedId }}</span>
+                <nav class="portal-nav" aria-label="Schoolinstellingen">
+                    <strong style="padding:10px 14px;overflow-wrap:anywhere">{{ $managedName }}</strong>
+                    <a class="portal-nav-link {{ request()->routeIs('platform.schools.edit')?'is-current':'' }}" href="{{ route('platform.schools.edit',$managedId) }}">Instellingen</a>
+                    @if(\Illuminate\Support\Facades\Schema::hasTable('school_connections'))
+                    @foreach(['smartschool'=>'Smartschool-instellingen','smtp'=>'E-mailinstellingen (SMTP)'] as $key=>$label)
+                        <a class="portal-nav-link {{ request()->route('kind')===$key?'is-current':'' }}" href="{{ route('platform.connections',[$managedId,$key]) }}" @if(request()->route('kind')===$key) aria-current="page" @endif>{{ $label }}</a>
+                    @endforeach
+                    @endif
+                    <a class="portal-nav-link" href="{{ route('platform.schools.index') }}">Alle scholen</a>
+                    <a class="portal-nav-link" href="{{ route('home') }}">← Terug naar {{ $activeCampus }}</a>
+                </nav>
+                @else
                 <span class="portal-sidebar-label">WERKOMGEVING</span>
                 <nav class="portal-nav" aria-label="Modules">
                     <a href="{{ route('home') }}" class="portal-nav-link {{ (request()->routeIs('home') || (request()->routeIs('external.dashboard') && request('section','dashboard')==='dashboard')) ? 'is-current' : '' }}" @if(request()->routeIs('home')) aria-current="page" @endif>
@@ -337,10 +363,17 @@
                     <span class="portal-nav-link is-disabled" aria-disabled="true"><span class="portal-nav-icon" aria-hidden="true">◇</span> Nascholingen <span class="portal-nav-lock" aria-hidden="true">⌁</span></span>
                     @endunless
                 </nav>
+                @endif
                 <div class="portal-sidebar-foot">{{ $schoolBrand['display_name'] }}</div>
             </aside>
             <div class="portal-mobile-backdrop" hidden></div>
             <div class="portal-content">
+                @if($otherCampus)
+                    <div role="status" style="padding:14px 18px;margin:12px 0;background:#e4f5f2;color:#124c49;border-left:4px solid #087c72;border-radius:6px">
+                        <strong>Je beheert {{ $managedName }} · School {{ $managedId }}</strong><br>
+                        Je blijft aangemeld bij {{ $activeCampus }}. Wijzigingen gelden alleen voor {{ $managedName }}.
+                    </div>
+                @endif
                 <div class="portal-page-breadcrumb">
                     @hasSection('breadcrumbs')
                         @yield('breadcrumbs')
