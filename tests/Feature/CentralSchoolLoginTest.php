@@ -263,7 +263,7 @@ final class CentralSchoolLoginTest extends TestCase
         $brand=app(\App\Services\SchoolPortalSettings::class)->loginBranding(1);
         self::assertSame('Nieuw portaal',$brand['name']);
         self::assertSame('Nieuwe campus',$brand['campus']);
-        self::assertSame('Nieuwe testschool',(new CentralSchoolDirectory())->available()->get(1)->name);
+        self::assertSame('Nieuwe testschool Nieuwe campus',(new CentralSchoolDirectory())->available()->get(1)->name);
         self::assertSame('testschool-a',(new CentralSchoolDirectory())->available()->get(1)->slug);
         self::assertTrue(Central::oauthReady());
         Http::assertNothingSent();

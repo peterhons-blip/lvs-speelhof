@@ -46,7 +46,8 @@ class ScheduledTasksController extends Controller
         $school = \App\Services\SchoolContext::id();
         $nightly = \App\Services\NightlyReport::settings($school);
         $canConfigure = $access->role($request)==='ict_coordinator' && !session()->has('portal_preview') && $school===1 && !\App\Services\LocalSchoolDemo::enabled();
-        $canViewLogs = \App\Services\SchoolContext::mayViewPlatformOperations($access->staffId($request) ?? 0);
+        $canViewLogs = \App\Services\SchoolContext::mayViewPlatformOperations($access->staffId($request) ?? 0)
+            && $access->has($request, 'beheer.scheduled_tasks.logs');
         $scheduledTasks['ad_sync']=['title'=>'Active Directory','type'=>$nightly['ad_apply']?'Synchronisatie':'Testsynchronisatie','description'=>$nightly['ad_apply']?'Begrensde wijzigingen volgens instellingen.':'Uitsluitend vergelijken; geen AD-wijzigingen.'];
         $scheduledTasks['nightly_report']=['title'=>'Dagelijks taakrapport','type'=>'E-mail','description'=>'Samenvatting van de geregistreerde taken en synchronisaties.'];
 

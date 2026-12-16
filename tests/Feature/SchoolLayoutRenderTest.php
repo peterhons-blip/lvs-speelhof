@@ -146,4 +146,25 @@ final class SchoolLayoutRenderTest extends TestCase
             ->get('/__test-school-layout')->assertOk()->assertSee('Inloggen als')->assertSee('Collega B')
             ->assertSee('ZichtbaarB')->assertDontSee('AlleenSchoolA')->assertDontSee('GeheimA')->assertDontSee('Platformbeheer');
     }
+
+    public function test_daily_task_overview_renders_chronologically_for_ict(): void
+    {
+        $context=new SchoolContext();
+        $context->bind(1);
+        $this->app->instance(SchoolContext::class,$context);
+        config(['portal_tenancy.platform_admin_ids'=>'11','app.timezone'=>'UTC']);
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-12-16 09:00:00','Europe/Brussels'));
+        Schema::create('scheduled_task_runs',function(Blueprint $t){
+            $t->id(); $t->unsignedBigInteger('school_id'); $t->string('task_key'); $t->string('status');
+            $t->dateTime('started_at'); $t->dateTime('finished_at')->nullable(); $t->text('summary')->nullable();
+        });
+        Schema::create('nightly_report_settings',fn(Blueprint $t)=>$t->unsignedBigInteger('school_id')->primary());
+        DB::table('scheduled_task_runs')->insert(['school_id'=>1,'task_key'=>'birthdays','status'=>'completed',
+            'started_at'=>'2026-12-16 01:00:00','finished_at'=>'2026-12-16 01:01:00','summary'=>'Fictieve taak voltooid.']);
+        $this->withSession(['ss_user'=>$this->identity('collega','Collega A',11,'ICT-coördinator',1)])
+            ->get('/beheer/geplande-taken')->assertOk()
+            ->assertSee('Vannacht en vandaag')->assertSee('Geen registratie')->assertSee('Fictieve taak voltooid.')
+            ->assertSeeInOrder(['01:00','18-jarigen en co-accounts','02:00','Verjaardagsberichten','03:00','Leerlingensynchronisatie'])
+            ->assertSee('Alle geregistreerde uitvoeringen')->assertSee('Instellingen voor AD en rapportmail')->assertSee('Technisch log');
+    }
 }
