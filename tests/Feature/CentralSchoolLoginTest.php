@@ -641,10 +641,17 @@ final class CentralSchoolLoginTest extends TestCase
         $this->withSession(['ss_user'=>$this->identity(2),'_token'=>'csrf']);
         $url=self::ORIGIN.'/beheer/active-directory/campus/instellingen';
         $data=array_replace($primary,['years'=>[1,2],'auth_mode'=>'windows','upn_suffix'=>'example.invalid','_token'=>'csrf']);
-        $this->post($url,$data)->assertRedirect(route('beheer.ad.campus'));
+        $this->post($url,$data)->assertRedirect(route('beheer.ad.index'));
         self::assertSame([1,2],json_decode(DB::table('ad_sync_settings')->where('school_id',2)->value('configuration'),true)['years']);
+        DB::table('klassen')->insert([['id'=>201,'schoolid'=>1,'klasnaam'=>'3A'],['id'=>202,'schoolid'=>2,'klasnaam'=>'1A']]);
+        DB::table('leerlingen')->insert([
+            ['id'=>301,'schoolid'=>1,'klasid'=>201,'voornaam'=>'PrivatePrimary','naam'=>'Student','gebruikersnaam'=>'primary.test','geboortedatum'=>'2012-01-01','active'=>1],
+            ['id'=>302,'schoolid'=>2,'klasid'=>202,'voornaam'=>'LocalSecondary','naam'=>'Student','gebruikersnaam'=>'secondary.test','geboortedatum'=>'2013-01-01','active'=>1],
+        ]);
+        $this->get(self::ORIGIN.'/beheer/active-directory')->assertOk()->assertSee('Verbindingsinstellingen')->assertSee('Handmatig beheer')->assertSee('LocalSecondary')->assertDontSee('PrivatePrimary');
+        $this->post($url,array_replace($data,['archive_ou'=>'OU=Uitgeschreven leerlingen,'.$primary['student_ou']]))->assertSessionHasErrors('ad');
         self::assertSame($primary,json_decode(DB::table('ad_sync_settings')->where('school_id',1)->value('configuration'),true));
-        $this->post($url,array_replace($data,['years'=>[2,3]]))->assertSessionHasErrors('student_ou');
+        $this->post($url,array_replace($data,['years'=>[2,3]]))->assertSessionHasErrors('ad');
         $this->post(self::ORIGIN.'/beheer/active-directory/handmatig',['_token'=>'csrf'])->assertForbidden();
     }
 

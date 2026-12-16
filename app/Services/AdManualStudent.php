@@ -9,8 +9,8 @@ final class AdManualStudent
 {
     public static function classes(array $config)
     {
-        return DB::table('klassen')->where('schoolid',1)->orderBy('klasnaam')->get(['id','klasnaam'])
-            ->filter(fn($c)=>in_array(AdStudentPreview::classYear($c->klasnaam),array_intersect([3,4,5,6,7],array_map('intval',$config['years'])),true));
+        return DB::table('klassen')->where('schoolid',SchoolContext::id())->orderBy('klasnaam')->get(['id','klasnaam'])
+            ->filter(fn($c)=>in_array(AdStudentPreview::classYear($c->klasnaam),array_intersect([1,2,3,4,5,6,7],array_map('intval',$config['years'])),true));
     }
 
     public static function students(array $config)
@@ -24,11 +24,13 @@ final class AdManualStudent
 
     public static function run(array $config,int $id,string $operation,bool $apply=false,?string $expected=null,?array $external=null): array
     {
-        if (SchoolContext::id()!==1 || !SchoolContext::canRunSchool(1) || LocalSchoolDemo::enabled() || PHP_OS_FAMILY!=='Windows') throw new \RuntimeException('Niet vrijgegeven.');
+        if (!SchoolContext::canRunSchool(SchoolContext::id()) || LocalSchoolDemo::enabled() || PHP_OS_FAMILY!=='Windows') throw new \RuntimeException('Niet vrijgegeven.');
+        AdSchoolScope::validate($config,SchoolContext::id());
+        if (SchoolContext::id()!==1 && $operation==='transfer') throw new \RuntimeException('Ongeldige actie.');
         if (!in_array($operation,['create','move','password_options','transfer','reactivate'],true)) throw new \RuntimeException('Ongeldige actie.');
         if ($external!==null) {
             if ($operation!=='create' || $id!==0) throw new \RuntimeException('Ongeldige actie.');
-            $class=DB::table('klassen')->where('schoolid',1)->where('id',(int)$external['class_id'])->value('klasnaam');
+            $class=DB::table('klassen')->where('schoolid',SchoolContext::id())->where('id',(int)$external['class_id'])->value('klasnaam');
             if (!$class) throw new \RuntimeException('Onbekende klas.');
             $student=(object)['gebruikersnaam'=>$external['username'],'voornaam'=>$external['first'],'naam'=>$external['last'],'klasnaam'=>$class];
         } else {
@@ -40,40 +42,41 @@ final class AdManualStudent
         // Manual AD-only creation uses the submitted identity. Only the LVS
         // student workflow requires a unique matching local student record.
         if ($external===null) {
-            $local=DB::table('leerlingen')->where('schoolid',1)->where('gebruikersnaam',$username)->get(['id']);
+            $local=DB::table('leerlingen')->where('schoolid',SchoolContext::id())->where('gebruikersnaam',$username)->get(['id']);
             if ($local->count()!==1 || (int)$local->first()->id!==$id) throw new \RuntimeException('Meerdere of tegenstrijdige LVS-identiteiten.');
         }
         // Domain-wide SAM/UPN collision checks remain mandatory in PowerShell.
+        if ($operation==='transfer' && DB::table('leerlingen')->where('schoolid','<>',SchoolContext::id())->where('gebruikersnaam',$username)->where('active',1)->exists()) throw new \RuntimeException('Leerling nog actief in andere school.');
         if ($operation==='create' && strlen($username)>20) throw new \RuntimeException('SAM-naam te lang.');
         $class=$student->klasnaam;$year=AdStudentPreview::classYear($class);
         $map=$config['class_map'][$class]??[];
         $target=$map['ou']??('OU='.$class.',OU='.$year.'de,'.$config['student_ou']);
         $group=$map['group']??$class;
-        $years=array_values(array_intersect([3,4,5,6,7],array_map('intval',$config['years'])));
+        $years=array_values(array_intersect([1,2,3,4,5,6,7],array_map('intval',$config['years'])));
         if (AdStudentPreview::campusYear($target,$config['student_ou'])!==$year || !in_array($year,$years,true) || AdStudentPreview::classYear($group)!==$year || preg_match('/(?: LK|^[1-7]de)$/iD',$group)) throw new \RuntimeException('Doel buiten bereik.');
         $knownGroups=self::students($config)->pluck('klasnaam')->unique()->map(fn($c)=>$config['class_map'][$c]['group']??$c)->filter(fn($g)=>in_array(AdStudentPreview::classYear($g),$years,true)&&!preg_match('/(?: LK|^[1-7]de)$/iD',$g))->sort()->values()->all();
-        $data=['server'=>$config['server'],'domain_dn'=>implode(',',array_map(fn($p)=>'DC='.$p,explode('.',$config['domain']))),
-            'student_ou'=>$config['student_ou'],'group_ou'=>$config['group_ou'],'years'=>$years,'username'=>$username,
+        $data=['school_id'=>SchoolContext::id(),'server'=>$config['server'],'domain_dn'=>implode(',',array_map(fn($p)=>'DC='.$p,explode('.',$config['domain']))),
+            'student_ou'=>$config['student_ou'],'archive_ou'=>AdSchoolScope::archive($config,SchoolContext::id()),'group_ou'=>$config['group_ou'],'years'=>$years,'username'=>$username,
             'upn'=>$username.'@'.$config['upn_suffix'],'name'=>trim($student->voornaam.' '.$student->naam),'first'=>$student->voornaam,'last'=>$student->naam,
             'target'=>$target,'group'=>$group,'known_groups'=>$knownGroups,'operation'=>$operation,'apply'=>$apply,'expected'=>$expected,
             'title'=>$config['title'],'department'=>$config['department'],'company'=>$config['company'],'description'=>$config['description'],
             'check_password_options'=>(bool)$config['check_password_options'],'change_password'=>$config['change_password'],'never_expires'=>$config['password_never_expires'],'cannot_change'=>$config['cannot_change_password'],
             'enabled'=>$config['account_enabled'],'expiry'=>$config['account_expiry']];
         if ($operation==='password_options' && (empty($config['check_password_options']) || $external!==null)) throw new \RuntimeException('Wachtwoordcontrole niet ingeschakeld.');
-        $link=$external===null?DB::table('ad_student_links')->where('school_id',1)->where('student_id',$id)->first():null;
+        $link=$external===null?DB::table('ad_student_links')->where('school_id',SchoolContext::id())->where('student_id',$id)->first():null;
         if ($link && ($operation==='create' || strcasecmp($link->domain,$config['domain'])!==0)) throw new \RuntimeException('Bestaande AD-koppeling: handmatige controle nodig.');
         if ($operation==='reactivate') {
             if (!$link || $external!==null || !app()->environment('production') || ($config['auth_mode']??'')!=='service' || !$config['account_enabled']) throw new \RuntimeException('Heractivering niet vrijgegeven.');
-            $row=DB::table('ad_departure_tracking')->where('school_id',1)->where('student_id',$id)->where('domain',strtolower($config['domain']))->where('object_guid',$link->object_guid)->where('username',$username)->where('status','returned')->first();
+            $row=DB::table('ad_departure_tracking')->where('school_id',SchoolContext::id())->where('student_id',$id)->where('domain',strtolower($config['domain']))->where('object_guid',$link->object_guid)->where('username',$username)->where('status','returned')->first();
             if (!$row || DB::table('leerlingen')->where('gebruikersnaam',$username)->count()!==1 || DB::table('ad_student_links')->where('domain',$row->domain)->where('object_guid',$row->object_guid)->count()!==1) throw new \RuntimeException('Heractivering: identiteit niet bevestigd.');
-            $archive=DB::table('ad_batch_history')->where('school_id',1)->where('student_id',$id)->where('operation','archive')->where('status','success')->where('created_at','>=',$row->created_at)->exists();
+            $archive=DB::table('ad_batch_history')->where('school_id',SchoolContext::id())->where('student_id',$id)->where('operation','archive')->where('status','success')->where('created_at','>=',$row->created_at)->exists();
             if (!$archive) throw new \RuntimeException('Geen bevestigde LVS-archivering.');
             $data['check_password_options']=false;
         }
         $data['linked_guid']=$link?->object_guid;
-        $data['ignored_guids']=$external===null?DB::table('ad_identity_exclusions')->where('school_id',1)->where('student_id',$id)->where('domain',strtolower($config['domain']))->orderBy('object_guid')->pluck('object_guid')->all():[];
-        $data['reserved_guids']=DB::table('ad_student_links')->where('domain',strtolower($config['domain']))->where(function($q) use ($id){$q->where('school_id','<>',1)->orWhere('student_id','<>',$id);})->orderBy('object_guid')->pluck('object_guid')->all();
-        $encrypted=$operation==='create'?DB::table('ad_sync_settings')->where('school_id',1)->value('initial_password'):null;
+        $data['ignored_guids']=$external===null?DB::table('ad_identity_exclusions')->where('school_id',SchoolContext::id())->where('student_id',$id)->where('domain',strtolower($config['domain']))->orderBy('object_guid')->pluck('object_guid')->all():[];
+        $data['reserved_guids']=DB::table('ad_student_links')->where('domain',strtolower($config['domain']))->where(function($q) use ($id){$q->where('school_id','<>',SchoolContext::id())->orWhere('student_id','<>',$id);})->orderBy('object_guid')->pluck('object_guid')->all();
+        $encrypted=$operation==='create'?DB::table('ad_sync_settings')->where('school_id',SchoolContext::id())->value('initial_password'):null;
         $data['config_hash']=hash('sha256',json_encode([array_diff_key($data,array_flip(['apply','expected'])),hash('sha256',(string)$encrypted),$config['auth_mode']??'windows',$config['service_username']??''],JSON_THROW_ON_ERROR));
         if ($operation==='create') {
             if (!$encrypted) throw new \RuntimeException('Stel eerst een wachtwoordsjabloon in.');

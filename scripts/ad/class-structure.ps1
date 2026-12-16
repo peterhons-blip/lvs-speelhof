@@ -18,7 +18,7 @@ try {
     $blocked=@()
     foreach ($t in $c.targets) {
         $name=[string]$t.class
-        if ($t.year -notin @(3,4,5,6,7) -or $name -notmatch '^[3-7][\p{L}\p{N} ._-]+$' -or $name.Substring(0,1) -ne [string]$t.year) { throw 'scope' }
+        if ($t.year -notin @($c.years) -or $t.year -notin @(1,2,3,4,5,6,7) -or $name -notmatch '^[1-7][\p{L}\p{N} ._-]+$' -or $name.Substring(0,1) -ne [string]$t.year) { throw 'scope' }
         $parent='OU='+$t.year+'de,'+$students
         $dn='OU='+$name+','+$parent
         if ($ous -notcontains $parent) { $blocked+=@{class=$name;reason='Leerjaar-OU ontbreekt'};continue }

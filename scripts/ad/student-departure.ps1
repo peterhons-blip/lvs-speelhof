@@ -1,4 +1,4 @@
-# Archive or explicitly delete a verified, disabled, archived Speelhof student.
+# Archive or explicitly delete a verified, disabled, archived student within the configured school.
 $ErrorActionPreference='Stop'
 [Console]::InputEncoding=[System.Text.UTF8Encoding]::new($false)
 [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
@@ -14,13 +14,13 @@ try {
     if ($c.expected_dn -and ($u.DistinguishedName -ne $c.expected_dn -or $u.SamAccountName -ne $c.username -or $u.UserPrincipalName -ne $c.upn)) { throw 'identity changed' }
     $inScope=$false
     foreach($year in $c.years) {
-        if ($year -in @(3,4,5,6,7) -and $u.DistinguishedName.EndsWith(",OU="+$year+"de,"+$root,[StringComparison]::OrdinalIgnoreCase)) { $inScope=$true }
+        if ($year -in @(1,2,3,4,5,6,7) -and $u.DistinguishedName.EndsWith(",OU="+$year+"de,"+$root,[StringComparison]::OrdinalIgnoreCase)) { $inScope=$true }
     }
     if ($c.operation -ne 'delete' -and !$inScope) { throw 'scope' }
     $sam=[string]$c.username;$upn=[string]$c.upn
     $matches=@(Get-ADUser -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth)
     if ($matches.Count -ne 1 -or $matches[0].ObjectGUID -ne $u.ObjectGUID) { throw 'identity' }
-    $archive=Get-ADOrganizationalUnit -Identity ("OU=Uitgeschreven leerlingen,"+$root) -Server $server @auth
+    $archive=Get-ADOrganizationalUnit -Identity $c.archive_ou -Server $server @auth
     if ($c.operation -eq 'delete') {
         if ($u.Enabled -or !$u.DistinguishedName.EndsWith(","+$archive.DistinguishedName,[StringComparison]::OrdinalIgnoreCase)) { throw 'not disabled and archived' }
         $stage='delete'

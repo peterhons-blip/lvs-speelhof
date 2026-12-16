@@ -33,13 +33,13 @@ final class SchoolTaskPlan
             $result[$key]['time']=$row?->run_at??$task['time'];
             $result[$key]['enabled']=$row?(bool)$row->enabled:$school===1;
             $result[$key]['released']=$jobs && ($school===1 || match($key) {
-                'ad_sync'=>false,
+                'ad_sync'=>(bool)$release->sync_enabled,
                 'student_sync','staff_sync','class_staff_sync'=>(bool)$release->sync_enabled,
                 default=>(bool)$release->messages_enabled,
             });
         }
         $night=NightlyReport::settings($school);
-        $result['ad_sync']['enabled']=$school===1 && app()->environment('production') && (bool)$night['ad_enabled'];
+        $result['ad_sync']['enabled']=app()->environment('production') && (bool)$night['ad_enabled'];
         $result['ad_sync']['time']=$night['ad_time'];
         $result['nightly_report']['enabled']=app()->environment('production') && (bool)$night['mail_enabled'];
         $result['nightly_report']['time']=$night['mail_time'];

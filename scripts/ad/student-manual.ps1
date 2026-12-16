@@ -50,8 +50,9 @@ try {
         if ($matches.Count -ne 1) { throw 'source' }
         $sourceDn=$matches[0].DistinguishedName
         if ($c.operation -eq 'reactivate') {
-            if (!$c.linked_guid -or $matches[0].Enabled -or !$sourceDn.EndsWith(',OU=Uitgeschreven leerlingen,'+$root,[StringComparison]::OrdinalIgnoreCase) -or $matches[0].SamAccountName -ne $sam -or $matches[0].UserPrincipalName -ne $upn) { throw 'reactivation identity or scope' }
+            if (!$c.linked_guid -or $matches[0].Enabled -or !$sourceDn.EndsWith(','+$c.archive_ou,[StringComparison]::OrdinalIgnoreCase) -or $matches[0].SamAccountName -ne $sam -or $matches[0].UserPrincipalName -ne $upn) { throw 'reactivation identity or scope' }
         } elseif ($c.operation -eq 'transfer') {
+            if ($c.school_id -ne 1) { throw 'transfer scope' }
             if (!$sourceDn.EndsWith(',OU=1de,'+$root,[StringComparison]::OrdinalIgnoreCase) -and !$sourceDn.EndsWith(',OU=2de,'+$root,[StringComparison]::OrdinalIgnoreCase)) { throw 'transfer source' }
             if (!$matches[0].Enabled) { throw 'disabled transfer account' }
         } elseif (!(InScope $sourceDn)) { throw 'source' }

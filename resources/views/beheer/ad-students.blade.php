@@ -5,8 +5,9 @@
     <div class="library-page-head"><div><p class="portal-eyebrow">PORTAALBEHEER / LEERLINGEN</p><h1>Active Directory</h1><p>Beheer en synchroniseer leerlingenaccounts tussen LVS en Active Directory.</p></div></div>
     @if(session('success'))<div class="library-message">{{ session('success') }}</div>@endif
     @if($errors->any())<div class="library-errors"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
-    @php($adNightly=\App\Services\NightlyReport::settings(1))
-    @php($adScheduled=app()->environment('production') && $ready && $adNightly['ad_enabled'] && \App\Services\SchoolTaskPlan::mayExecute(1,'ad_sync'))
+    @php($adSchool=\App\Services\SchoolContext::id())
+    @php($adNightly=\App\Services\NightlyReport::settings($adSchool))
+    @php($adScheduled=app()->environment('production') && $ready && $adNightly['ad_enabled'] && \App\Services\SchoolTaskPlan::mayExecute($adSchool,'ad_sync'))
     <style>
     .ad-sync-summary{border:1px solid #dbe3eb;border-radius:12px;background:#fff;padding:18px 22px;margin:18px 0}
     .ad-sync-summary-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
@@ -196,15 +197,15 @@
     <section class="library-form-card">
         <div class="ad-header"><div><h2>Verbindingsinstellingen</h2><p class="ad-field-help">Configureer de directory en het bereik van deze school.</p></div>
         <form class="ad-action-form" method="post" action="{{ route('beheer.ad.connection') }}">@csrf<button class="library-button ad-secondary">Verbinding testen</button></form></div>
-        @if(session('ad_connection'))
-        <div class="ad-connection-result"><h3>Verbinding geslaagd</h3><p>{{ session('ad_connection.server') }} · {{ session('ad_connection.time') }}</p>
-        <div class="ad-policy"><span>Minimumlengte: <strong>{{ session('ad_connection.min_length') }} tekens</strong></span><span>Complexiteit: <strong>{{ session('ad_connection.complexity')?'vereist':'niet vereist' }}</strong></span></div>
-        <p>Authenticatie: {{ session('ad_connection.identity') }}. Standaard domeinpolicy; afwijkende gebruikerspolicies zijn mogelijk.</p></div>
+        @if(session('ad_connection.'.$adSchool))
+        <div class="ad-connection-result"><h3>Verbinding geslaagd</h3><p>{{ session('ad_connection.'.$adSchool.'.server') }} · {{ session('ad_connection.'.$adSchool.'.time') }}</p>
+        <div class="ad-policy"><span>Minimumlengte: <strong>{{ session('ad_connection.'.$adSchool.'.min_length') }} tekens</strong></span><span>Complexiteit: <strong>{{ session('ad_connection.'.$adSchool.'.complexity')?'vereist':'niet vereist' }}</strong></span></div>
+        <p>Authenticatie: {{ session('ad_connection.'.$adSchool.'.identity') }}. Standaard domeinpolicy; afwijkende gebruikerspolicies zijn mogelijk.</p></div>
         @endif
         <form method="post" action="{{ route('beheer.ad.save') }}">@csrf
             <input type="hidden" name="ad_tab" value="connection">
             <div class="ad-form-grid">
-            @foreach(['server'=>'Domain controller','domain'=>'AD-domein','student_ou'=>'Leerlingen-OU (volledige DN)','group_ou'=>'Groepen-OU (volledige DN)'] as $key=>$label)
+            @foreach(['server'=>'Domain controller','domain'=>'AD-domein','student_ou'=>'Leerlingen-OU (volledige DN)','group_ou'=>'Groepen-OU (volledige DN)','upn_suffix'=>'UPN-suffix'] as $key=>$label)
             <div class="library-field"><label for="ad-{{ $key }}">{{ $label }}</label><input id="ad-{{ $key }}" name="{{ $key }}" value="{{ $config[$key] }}" required></div>
             @endforeach
             </div>
@@ -220,7 +221,7 @@
             <div class="ad-years">
             @foreach(range(1,7) as $year)<label class="ad-year"><input type="checkbox" name="years[]" value="{{ $year }}" @checked(in_array($year,$config['years'],true))> {{ $year }}{{ $year===1?'ste':'de' }}</label>@endforeach
             </div></fieldset>
-            <input type="hidden" name="upn_suffix" value="{{ $config['upn_suffix'] }}">
+            <div class="library-field"><label for="ad-archive">Archief-OU (volledige DN)</label><input id="ad-archive" name="archive_ou" value="{{ $config['archive_ou']??'' }}"><p class="library-help">Eigen OU voor uitgeschreven leerlingen. Laat leeg voor de voorgestelde aparte archief-OU; maak die aan in AD vóór archivering.</p></div>
             @if($config['change_password'])<input type="hidden" name="change_password" value="1">@endif
             <details class="ad-advanced"><summary>Geavanceerde klaskoppelingen (optioneel)</summary><div class="library-field"><label for="ad-map">Afwijkende klaskoppelingen</label><textarea id="ad-map" name="class_map" rows="5">{{ json_encode((object)$config['class_map'],JSON_PRETTY_PRINT|JSON_UNESCAPED_UNICODE) }}</textarea><p class="library-help">Standaard: klas 3 EL → OU=3 EL,OU=3de onder Leerlingen; klasgroep 3 EL onder Groepen. Afwijking: {"3 EL":{"ou":"volledige DN","group":"groepsnaam"}}.</p></div></details>
             <div class="ad-actions"><button type="submit" class="library-button library-button-primary">Instellingen opslaan</button></div>
@@ -231,7 +232,7 @@
     <section class="library-form-card"><h2>Accountinstellingen</h2><p>Deze instellingen worden nog niet toegepast op Active Directory.</p>
     <form method="post" action="{{ route('beheer.ad.save') }}">@csrf
     <input type="hidden" name="ad_tab" value="accounts">
-    @foreach(['server','domain','student_ou','group_ou'] as $key)<input type="hidden" name="{{ $key }}" value="{{ $config[$key] }}">@endforeach
+    @foreach(['server','domain','student_ou','group_ou'] as $key)<input type="hidden" name="{{ $key }}" value="{{ $config[$key]??'' }}">@endforeach
     @foreach($config['years'] as $year)<input type="hidden" name="years[]" value="{{ $year }}">@endforeach
     <input type="hidden" name="class_map" value="{{ json_encode((object)$config['class_map']) }}">
     <div class="library-field"><label for="ad-upn">UPN-suffix</label><input id="ad-upn" name="upn_suffix" value="{{ $config['upn_suffix'] }}" required></div>
@@ -289,7 +290,7 @@
     <p>Laat beide velden op automatisch staan als klasnaam, OU en groep overeenkomen. Kies bij afwijkingen een bestaande OU en leerlingengroep. LK-groepen en leerjaargroepen zijn uitgesloten.</p>
     <form method="post" action="{{ route('beheer.ad.save') }}">@csrf
     <input type="hidden" name="ad_tab" value="classes">
-    @foreach(['server','domain','student_ou','group_ou','upn_suffix'] as $key)<input type="hidden" name="{{ $key }}" value="{{ $config[$key] }}">@endforeach
+    @foreach(['server','domain','student_ou','group_ou','upn_suffix','archive_ou'] as $key)<input type="hidden" name="{{ $key }}" value="{{ $config[$key] }}">@endforeach
     @if($config['change_password'])<input type="hidden" name="change_password" value="1">@endif
     @foreach($config['years'] as $year)<input type="hidden" name="years[]" value="{{ $year }}">@endforeach
     <input type="hidden" name="class_map" value="{{ json_encode((object)$config['class_map']) }}">
@@ -339,7 +340,7 @@
     <div class="library-field"><label for="ad-manual-student">Leerling</label><select required name="student_id" id="ad-manual-student"><option value="">Selecteer leerling</option>
     @foreach(\App\Services\AdManualStudent::students($config) as $student)<option value="{{ $student->id }}">{{ $student->naam }} {{ $student->voornaam }} · {{ $student->klasnaam }} · {{ $student->gebruikersnaam }}</option>@endforeach
     </select></div>
-    <div class="ad-actions"><button class="library-button ad-secondary" name="operation" value="move">Verplaats naar LVS-klas testen</button><button class="library-button ad-secondary" name="operation" value="transfer">Campusovergang testen</button><button class="library-button library-button-primary" name="operation" value="create">Toevoegen aan AD testen</button></div></form>
+    <div class="ad-actions"><button class="library-button ad-secondary" name="operation" value="move">Verplaats naar LVS-klas testen</button><button class="library-button ad-secondary" name="operation" value="transfer" @disabled($adSchool!==1)>Campusovergang testen</button><button class="library-button library-button-primary" name="operation" value="create">Toevoegen aan AD testen</button></div></form>
     <details class="ad-advanced" style="margin-top:20px"><summary>Nieuw account handmatig invoeren (zonder LVS-leerling)</summary>
     <p class="ad-field-help">Maakt alleen een AD-account aan, geen leerling in LVS. Dit account zal bij een volgende testsynchronisatie als onbekend worden weergegeven.</p>
     <form method="post" action="{{ route('beheer.ad.manual') }}">@csrf
@@ -373,11 +374,11 @@
     <form method="post" action="{{ route('beheer.ad.batch') }}">@csrf
     <div class="ad-batch-toolbar">
         <div class="ad-batch-intro"><strong>Nieuwe synchronisatie voorbereiden</strong><p>Kies het maximum aantal leerlingen. Bij grotere aantallen kan de controle enkele minuten duren. Je bevestigt de wijzigingen pas daarna.</p></div>
-        <div class="ad-batch-controls"><div class="library-field ad-batch-limit"><label for="ad-batch-limit">Aantal leerlingen</label><select id="ad-batch-limit" name="limit">@foreach([5,10,25,50,100] as $limit)<option value="{{ $limit }}" @selected((int)($batchLimit??session('ad_batch_limit',5))===$limit)>{{ $limit }} leerlingen</option>@endforeach</select></div><button type="submit" class="library-button library-button-primary">Leerlingen voorbereiden</button></div>
+        <div class="ad-batch-controls"><div class="library-field ad-batch-limit"><label for="ad-batch-limit">Aantal leerlingen</label><select id="ad-batch-limit" name="limit">@foreach([5,10,25,50,100] as $limit)<option value="{{ $limit }}" @selected((int)($batchLimit??session('ad_batch_limit.'.$adSchool,5))===$limit)>{{ $limit }} leerlingen</option>@endforeach</select></div><button type="submit" class="library-button library-button-primary">Leerlingen voorbereiden</button></div>
     </div></form>
     <form method="post" action="{{ route('beheer.ad.batch') }}">@csrf
         <input type="hidden" name="batch_type" value="transfer"><input type="hidden" name="limit" value="100">
-        <div class="ad-batch-toolbar" style="margin-top:12px"><div class="ad-batch-intro"><strong>Campusovergangen Tichelrij → Speelhof</strong><p>Bereid uitsluitend campusovergangen voor. Bestaande accounts en wachtwoorden blijven behouden.</p></div><div class="ad-batch-controls"><button type="submit" class="library-button ad-secondary">Campusovergangen voorbereiden</button></div></div>
+        <div class="ad-batch-toolbar" style="margin-top:12px"><div class="ad-batch-intro"><strong>Campusovergangen Tichelrij → Speelhof</strong><p>Bereid uitsluitend campusovergangen voor. Bestaande accounts en wachtwoorden blijven behouden.</p></div><div class="ad-batch-controls"><button type="submit" class="library-button ad-secondary" @disabled($adSchool!==1)>Campusovergangen voorbereiden</button></div></div>
     </form>
     <div id="ad-live-progress" hidden role="status" aria-live="polite" class="ad-breakdown" style="margin:12px 0"><strong id="ad-progress-text">AD-controle starten…</strong><progress id="ad-progress-bar" style="display:block;width:100%;margin-top:8px"></progress><p>Laat dit venster open tot het resultaat verschijnt.</p></div>
     @if(isset($batch))
@@ -386,7 +387,7 @@
     <div class="ad-breakdown" style="margin:16px 0"><h3>Alle aandachtspunten per categorie</h3><p>Ook leerlingen buiten de gekozen batch staan hieronder.</p>
     @foreach($batchCategories as $category=>$rows)
     <details class="ad-advanced" style="margin:8px 0"><summary>{{ $category }} ({{ count($rows) }})</summary>
-    @if($category==='Campusovergangen' && ($batchType??'standard')!=='transfer')<form method="post" action="{{ route('beheer.ad.batch') }}" style="margin:12px 0">@csrf<input type="hidden" name="batch_type" value="transfer"><input type="hidden" name="limit" value="100"><button type="submit" class="library-button ad-secondary">Campusovergangen voorbereiden</button></form>@endif
+    @if($category==='Campusovergangen' && ($batchType??'standard')!=='transfer')<form method="post" action="{{ route('beheer.ad.batch') }}" style="margin:12px 0">@csrf<input type="hidden" name="batch_type" value="transfer"><input type="hidden" name="limit" value="100"><button type="submit" class="library-button ad-secondary" @disabled($adSchool!==1)>Campusovergangen voorbereiden</button></form>@endif
     <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Klas</th><th>Aandachtspunt</th></tr></thead><tbody>
     @foreach($rows as $row)<tr><td>{{ $row['name'] }}<br>{{ $row['username'] }}</td><td>{{ $row['class'] }}</td><td>{{ implode(' · ',$row['actions']) }}
     @foreach($row['candidates']??[] as $candidate)<div class="ad-breakdown"><strong>{{ $candidate['name'] }} · {{ $candidate['sam'] }}</strong><p>{{ $candidate['upn'] }}<br>AD-klas: <strong>{{ preg_match('/,OU=([^,]+),OU=[1-7]de,/i',$candidate['dn'],$adClass)?$adClass[1]:'Onbekend' }}</strong> · LVS-klas: <strong>{{ $row['class'] }}</strong></p><details class="ad-dn"><summary>Huidige OU</summary>{{ $candidate['dn'] }}</details>
@@ -433,7 +434,7 @@
     @foreach(['link'=>'ad_student_links','exclusion'=>'ad_identity_exclusions'] as $kind=>$table)
     <h3>{{ $kind==='link'?'Gekoppelde accounts':'Bevestigde naamgenoten' }}</h3>
     <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>AD ObjectGUID</th><th>Datum</th><th>Actie</th></tr></thead><tbody>
-    @forelse(\Illuminate\Support\Facades\DB::table($table.' as a')->leftJoin('leerlingen as l',function($join){$join->on('l.id','=','a.student_id')->where('l.schoolid',1);})->where('a.school_id',1)->where('a.domain',strtolower($config['domain']))->orderByDesc('a.id')->get(['a.*','l.voornaam','l.naam','l.gebruikersnaam']) as $entry)
+    @forelse(\Illuminate\Support\Facades\DB::table($table.' as a')->leftJoin('leerlingen as l',function($join){$join->on('l.id','=','a.student_id')->where('l.schoolid',\App\Services\SchoolContext::id());})->where('a.school_id',$adSchool)->where('a.domain',strtolower($config['domain']))->orderByDesc('a.id')->get(['a.*','l.voornaam','l.naam','l.gebruikersnaam']) as $entry)
     <tr><td>{{ trim($entry->voornaam.' '.$entry->naam) ?: 'Leerling #'.$entry->student_id }}<br>{{ $entry->gebruikersnaam }}</td><td style="overflow-wrap:anywhere">{{ $entry->object_guid }}</td><td>{{ $entry->created_at }}</td><td><form method="post" action="{{ route('beheer.ad.undoIdentity') }}" onsubmit="return confirm('Deze opgeslagen beslissing ongedaan maken?')">@csrf<input type="hidden" name="student_id" value="{{ $entry->student_id }}"><input type="hidden" name="guid" value="{{ $entry->object_guid }}"><input type="hidden" name="kind" value="{{ $kind }}"><button class="library-button ad-secondary">Ongedaan maken</button></form></td></tr>
     @empty<tr><td colspan="4">Nog geen beslissingen.</td></tr>@endforelse
     </tbody></table></div>
@@ -442,7 +443,7 @@
     <div id="ad-panel-departures" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-departures" hidden>
     @if(\Illuminate\Support\Facades\Schema::hasTable('ad_departure_tracking'))
     <section class="library-form-card ad-departures">
-    @php($departures=\Illuminate\Support\Facades\DB::table('ad_departure_tracking as d')->leftJoin('leerlingen as l',function($join){$join->on('d.student_id','=','l.id')->where('l.schoolid',1);})->where('d.school_id',1)->orderBy('l.naam')->orderBy('l.voornaam')->orderBy('d.username')->limit(500)->get(['d.*','l.voornaam','l.naam']))
+    @php($departures=\Illuminate\Support\Facades\DB::table('ad_departure_tracking as d')->leftJoin('leerlingen as l',function($join){$join->on('d.student_id','=','l.id')->where('l.schoolid',\App\Services\SchoolContext::id());})->where('d.school_id',$adSchool)->orderBy('l.naam')->orderBy('l.voornaam')->orderBy('d.username')->limit(500)->get(['d.*','l.voornaam','l.naam']))
     @php($departureLabels=['pending'=>'In wachttijd','disabled'=>'Uitgeschakeld','archived'=>'Gearchiveerd','deleted'=>'Verwijderd','returned'=>'Teruggekeerd','reactivated'=>'Opnieuw actief','cancelled'=>'Niet langer uitgeschreven','review'=>'Te controleren','unconfirmed'=>'Niet bevestigd'])
     <style>
     .ad-departures .ad-header{align-items:center}
@@ -464,7 +465,7 @@
     @if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
     <form method="post" action="{{ route('beheer.ad.departureRegister') }}">@csrf<button class="library-button ad-secondary">Inactieve leerlingen controleren en registreren</button></form>
     @endif</div>
-    <p class="ad-field-help">Registreren wijzigt niets in AD. Archiveren blokkeert het account en verplaatst het naar de OU Uitgeschreven leerlingen. Verwijderen is definitief. Terugkerende leerlingen kunnen via de geplande taak opnieuw geactiveerd worden indien die optie is ingeschakeld.</p>
+    <p class="ad-field-help">Registreren wijzigt niets in AD. Archiveren blokkeert het account en verplaatst het naar de ingestelde archief-OU. Verwijderen is definitief. Terugkerende leerlingen kunnen via de geplande taak opnieuw geactiveerd worden indien die optie is ingeschakeld.</p>
     <div class="ad-metrics">
     <div class="ad-metric"><span>Te archiveren</span><strong>{{ $departures->whereIn('status',['pending','disabled'])->count() }}</strong></div>
     <div class="ad-metric ad-metric-good"><span>Gearchiveerd</span><strong>{{ $departures->where('status','archived')->count() }}</strong></div>
@@ -478,8 +479,8 @@
     <form method="post" action="{{ route('beheer.ad.unknownAccounts') }}">@csrf<button class="library-button ad-secondary" name="operation" value="scan">Onbekende accounts controleren</button></form>
     @endif</div>
     @if(session()->has('ad_unknown_inventory'))
-    @php($unknownRows=collect(session('ad_unknown_inventory',[])))
-    <p class="ad-field-help">Laatste aanmelding is gebaseerd op lastLogonTimestamp en kan achterlopen. Geen datum betekent niet noodzakelijk dat nooit werd aangemeld. Een unieke inactieve naamovereenkomst binnen Speelhof kan handmatig worden gearchiveerd. Actieve leerlingen, andere campussen en conflicterende koppelingen blijven geblokkeerd.</p>
+    @php($unknownRows=collect(session('ad_unknown_inventory.'.$adSchool,[])))
+    <p class="ad-field-help">Laatste aanmelding is gebaseerd op lastLogonTimestamp en kan achterlopen. Geen datum betekent niet noodzakelijk dat nooit werd aangemeld. Een unieke inactieve naamovereenkomst binnen deze school kan handmatig worden gearchiveerd. Actieve leerlingen, andere campussen en conflicterende koppelingen blijven geblokkeerd.</p>
     <div class="ad-departure-tools"><div class="library-field"><label for="ad-unknown-filter">Status</label><select id="ad-unknown-filter"><option value="new">Nog te beoordelen</option><option value="all">Alle accounts</option><option value="keep">Behouden</option><option value="ignore">Genegeerd</option><option value="archived">Gearchiveerd</option><option value="unconfirmed">Niet bevestigd</option></select></div><div class="library-field"><label for="ad-unknown-search">Zoeken</label><input id="ad-unknown-search" type="search" placeholder="Naam of gebruikersnaam"></div></div>
     @if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
     <form id="ad-unknown-form" method="post" action="{{ route('beheer.ad.unknownAccounts') }}">@csrf
@@ -510,7 +511,7 @@
     </section>
     @endif
     @if(session()->has('ad_departure_exceptions'))
-    @php($exceptions=session('ad_departure_exceptions',[]))
+    @php($exceptions=session('ad_departure_exceptions.'.$adSchool,[]))
     <details class="ad-advanced" @if(count($exceptions)) open @endif>
     <summary>Identiteit te bevestigen ({{ count($exceptions) }})</summary>
     <p>Vergelijk beide identiteiten. Alleen een unieke inactieve LVS-leerling zonder conflicten kan handmatig gekoppeld en gearchiveerd worden. Onbekende accounts worden hier niet verwerkt.</p>
@@ -573,7 +574,7 @@
     <div id="ad-panel-history" class="ad-panel" role="tabpanel" aria-labelledby="ad-tab-history" hidden>
     <section class="library-form-card"><h2>Synchronisatiehistoriek</h2><p>De laatste 500 geregistreerde bulkacties, inclusief nachtelijke synchronisaties. Individuele handmatige acties staan voorlopig in het Laravel-log.</p>
     @if(\Illuminate\Support\Facades\Schema::hasTable('ad_batch_history'))
-    @php($entries=\Illuminate\Support\Facades\DB::table('ad_batch_history as h')->leftJoin('leerlingen as l',function($join){$join->on('h.student_id','=','l.id')->where('l.schoolid',1);})->where('h.school_id',1)->orderByDesc('h.id')->limit(500)->get(['h.*','l.voornaam','l.naam','l.gebruikersnaam']))
+    @php($entries=\Illuminate\Support\Facades\DB::table('ad_batch_history as h')->leftJoin('leerlingen as l',function($join){$join->on('h.student_id','=','l.id')->where('l.schoolid',\App\Services\SchoolContext::id());})->where('h.school_id',$adSchool)->orderByDesc('h.id')->limit(500)->get(['h.*','l.voornaam','l.naam','l.gebruikersnaam']))
     <div class="ad-batch-toolbar"><div class="library-field"><label for="ad-history-search">Leerling zoeken</label><input id="ad-history-search" type="search" placeholder="Naam of gebruikersnaam"></div><div class="library-field"><label for="ad-history-status">Status</label><select id="ad-history-status"><option value="">Alle statussen</option><option value="success">Geslaagd</option><option value="failed">Mislukt</option><option value="unconfirmed">Niet bevestigd</option><option value="started">Gestart</option></select></div><div class="library-field"><label for="ad-history-operation">Actie</label><select id="ad-history-operation"><option value="">Alle acties</option><option value="create">Aanmaken</option><option value="move">Klascorrectie</option><option value="password_options">Wachtwoordopties</option><option value="transfer">Campusovergang</option><option value="archive">Uitstroom archiveren</option><option value="reactivate">Heractiveren</option><option value="delete">Definitief verwijderen</option><option value="disable">Blokkeren</option></select></div><div class="library-field"><label for="ad-history-source">Uitvoering</label><select id="ad-history-source"><option value="">Alle uitvoeringen</option><option value="night">Nachtelijk</option><option value="manual">Handmatige bulk</option></select></div><strong id="ad-history-count">{{ $entries->count() }} resultaten</strong></div>
     <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Datum</th><th>Leerling</th><th>Uitvoerder</th><th>Actie</th><th>Status</th><th>Fase</th></tr></thead><tbody>
     @forelse($entries as $entry)
@@ -617,7 +618,7 @@
         const progressBox=document.getElementById('ad-live-progress');
         @if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && app(\App\Services\LibraryAccess::class)->staffId(request()))
         @php($progressId=(string)\Illuminate\Support\Str::uuid())
-        @php($progressUrl=\Illuminate\Support\Facades\URL::temporarySignedRoute('beheer.ad.batchProgress',now()->addMinutes(30),['id'=>$progressId,'actor'=>app(\App\Services\LibraryAccess::class)->staffId(request())]))
+        @php($progressUrl=\Illuminate\Support\Facades\URL::temporarySignedRoute('beheer.ad.batchProgress',now()->addMinutes(30),['id'=>$progressId,'school'=>$adSchool,'actor'=>app(\App\Services\LibraryAccess::class)->staffId(request())]))
         if(progressBox){
             document.querySelectorAll('#ad-panel-batch form').forEach(form=>{
                 if(form.getAttribute('action')!==@json(route('beheer.ad.batch'))) return;

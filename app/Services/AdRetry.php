@@ -10,7 +10,7 @@ final class AdRetry
     /** Return the only permitted next step, tied to its previous run. */
     public static function next(): array
     {
-        if (SchoolContext::id() !== 1 || !Schema::hasTable('ad_batch_history')) return [];
+        if (!Schema::hasTable('ad_batch_history')) return [];
         $day = now('Europe/Brussels')->startOfDay();
         $start = $day->copy()->setTimezone(config('app.timezone'));
         $runs = SchoolAudit::table('scheduled_task_runs')
@@ -35,8 +35,8 @@ final class AdRetry
             'Leerlingensync onvolledig of lege klassen nog niet gecontroleerd. '.$zero,
             'Vandaag ontbreekt een afgeronde leerlingensync met status Gelukt. '.$zero,
         ],true)) return [];
-        if (Cache::has('ad-nightly-write:1:'.$day->toDateString())
-            || DB::table('ad_batch_history')->where('school_id',1)->where('created_at','>=',$start)->exists()) return [];
+        if (Cache::has('ad-nightly-write:'.SchoolContext::id().':'.$day->toDateString())
+            || DB::table('ad_batch_history')->where('school_id',SchoolContext::id())->where('created_at','>=',$start)->exists()) return [];
 
         if ($sync->id > $ad->id && $sync->started_at >= $ad->finished_at
             && AdNightlyPreview::completeImport((string)$sync->summary)) return ['ad_sync'=>(int)$ad->id];

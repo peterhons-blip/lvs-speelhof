@@ -35,15 +35,16 @@ final class AdStudentPreview
         if (($config['auth_mode']??'windows')!=='service') return [];
         $secret=DB::table('ad_sync_settings')->where('school_id',SchoolContext::id())->value('configuration');
         $stored=json_decode((string)$secret,true,512,JSON_THROW_ON_ERROR);
-        if (empty($stored['service_password']) || empty($config['service_username'])) throw new \RuntimeException('Serviceaccount niet volledig ingesteld.');
+        if (empty($stored['service_password']) || empty($config['service_username']) || ($stored['server']??null)!==$config['server'] || ($stored['domain']??null)!==$config['domain'] || ($stored['service_username']??null)!==$config['service_username']) throw new \RuntimeException('Serviceaccount niet volledig ingesteld.');
         return ['credential_user'=>$config['service_username'],'credential_password'=>\Illuminate\Support\Facades\Crypt::decryptString($stored['service_password'])];
     }
 
     public static function readDirectory(array $config,bool $connectionOnly=true): array
     {
         if (!SchoolContext::canRunSchool(SchoolContext::id()) || LocalSchoolDemo::enabled() || PHP_OS_FAMILY!=='Windows') throw new \RuntimeException('AD-controle niet vrijgegeven op deze omgeving.');
+        AdSchoolScope::validate($config,SchoolContext::id());
         $process=new Process(['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe','-NoProfile','-NonInteractive','-File',base_path('scripts/ad/student-preview.ps1')]);
-        $process->setInput(json_encode(['connection_only'=>$connectionOnly,'campus_scoped'=>SchoolContext::id()!==1,'years'=>$config['years'],'server'=>$config['server'],'domain_dn'=>implode(',',array_map(fn($part)=>'DC='.$part,explode('.',$config['domain']))),'student_ou'=>$config['student_ou'],'group_ou'=>$config['group_ou']]+self::credentials($config),JSON_THROW_ON_ERROR));
+        $process->setInput(json_encode(['connection_only'=>$connectionOnly,'campus_scoped'=>SchoolContext::id()!==1,'archive_ou'=>AdSchoolScope::archive($config,SchoolContext::id()),'years'=>$config['years'],'server'=>$config['server'],'domain_dn'=>implode(',',array_map(fn($part)=>'DC='.$part,explode('.',$config['domain']))),'student_ou'=>$config['student_ou'],'group_ou'=>$config['group_ou']]+self::credentials($config),JSON_THROW_ON_ERROR));
         $process->setTimeout($connectionOnly?25:90);
         $process->run();
         if (!$process->isSuccessful()) throw new \RuntimeException('AD-opvraag mislukt. Controleer RSAT, DNS, verbinding en leesrechten van het Windows-serviceaccount.');
@@ -57,7 +58,7 @@ final class AdStudentPreview
     {
         $years=array_map('intval',$config['years']??[]);
         if (!$years || array_diff($years,[1,2,3,4,5,6,7])) throw new \RuntimeException('Ongeldig schoolbereik.');
-        if (SchoolContext::id()!==1 || !SchoolContext::canRunSchool(1) || LocalSchoolDemo::enabled()) throw new \RuntimeException('AD-controle niet vrijgegeven.');
+        if (!SchoolContext::canRunSchool(SchoolContext::id()) || LocalSchoolDemo::enabled()) throw new \RuntimeException('AD-controle niet vrijgegeven.');
         if (PHP_OS_FAMILY!=='Windows') throw new \RuntimeException('AD-controle vereist Windows met de ActiveDirectory PowerShell-module.');
         $students=DB::table('leerlingen as l')->leftJoin('klassen as k',function($join){
             $join->on('k.id','=','l.klasid')->where('k.schoolid',1);
@@ -66,6 +67,7 @@ final class AdStudentPreview
         $ad=self::readDirectory($config,false);
         if (!isset($ad['users'],$ad['ous'],$ad['groups']) || !is_array($ad['users']) || !is_array($ad['ous']) || !is_array($ad['groups'])) throw new \RuntimeException('AD gaf geen volledige inventaris terug.');
         $allUsers=collect($ad['users']);
+        if (SchoolContext::id()!==1) $allUsers=$allUsers->filter(fn($u)=>in_array(self::campusYear($u['dn'],$config['student_ou']),$years,true));
         $campusUsers=$allUsers->filter(fn($u)=>in_array(self::campusYear($u['dn'],$config['student_ou']),$years,true));
         $tichelrij=$allUsers->filter(fn($u)=>self::campusYear($u['dn'],$config['student_ou'])!==null && !in_array(self::campusYear($u['dn'],$config['student_ou']),$years,true));
         $studentUsers=$allUsers->filter(fn($u)=>str_ends_with(mb_strtolower($u['dn']),','.mb_strtolower($config['student_ou'])));
@@ -78,8 +80,8 @@ final class AdStudentPreview
         $groups=$classGroups->groupBy(fn($g)=>mb_strtolower($g['name']));
         $knownClasses=$students->pluck('klasnaam')->filter(fn($c)=>in_array(self::classYear((string)$c),$years,true))->unique()->sort()->values()->all();
         $localCounts=$students->groupBy(fn($s)=>mb_strtolower(trim((string)$s->gebruikersnaam)))->map->count();
-        $links=DB::table('ad_student_links')->where('school_id',1)->get()->keyBy('student_id');
-        $exclusions=DB::table('ad_identity_exclusions')->where('school_id',1)->where('domain',strtolower($config['domain']))->get()->groupBy('student_id');
+        $links=DB::table('ad_student_links')->where('school_id',SchoolContext::id())->get()->keyBy('student_id');
+        $exclusions=DB::table('ad_identity_exclusions')->where('school_id',SchoolContext::id())->where('domain',strtolower($config['domain']))->get()->groupBy('student_id');
         $byGuid=$allUsers->keyBy(fn($u)=>strtolower($u['guid']));
         $result=[];
         foreach ($students as $student) {
@@ -127,7 +129,7 @@ final class AdStudentPreview
                     $user=$matches->first();$current=$user['dn'];
                     if (!in_array(self::campusYear($current,$config['student_ou']),$years,true)) {
                         $sourceYear=self::campusYear($current,$config['student_ou']);
-                        $actions[]=in_array($sourceYear,[1,2],true) && in_array($year,[3,4,5,6,7],true)
+                        $actions[]=SchoolContext::id()===1 && in_array($sourceYear,[1,2],true) && in_array($year,[3,4,5,6,7],true)
                             ?'Campusovergang Tichelrij naar Speelhof: bestaande account verplaatsen (afzonderlijk goedkeuren)'
                             :'AD-account buiten schoolbereik: handmatige controle, geen actie';
                         $result[]=['id'=>$student->id,'candidates'=>[],'name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions];
@@ -165,7 +167,7 @@ final class AdStudentPreview
             }
             $result[]=['id'=>$student->id,'candidates'=>[],'name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions];
         }
-        $inactive=DB::table('leerlingen')->where('schoolid',1)->where('active',0)->pluck('gebruikersnaam')->map(fn($u)=>mb_strtolower(trim((string)$u)))->flip();
+        $inactive=DB::table('leerlingen')->where('schoolid',SchoolContext::id())->where('active',0)->pluck('gebruikersnaam')->map(fn($u)=>mb_strtolower(trim((string)$u)))->flip();
         $linkedGuids=$links->filter(fn($l)=>strcasecmp($l->domain,$config['domain'])===0 && $students->contains('id',$l->student_id))->pluck('object_guid')->map(fn($g)=>strtolower($g))->all();
         $unmatchedUsers=$campusUsers->filter(fn($u)=>!in_array(strtolower($u['guid']),$linkedGuids,true) && !$localCounts->has(mb_strtolower($u['sam'])) && !(!empty($u['upn']) && str_ends_with(mb_strtolower($u['upn']),'@'.mb_strtolower($config['upn_suffix'])) && $localCounts->has(mb_strtolower(explode('@',$u['upn'])[0]))));
         $unmatchedDetails=$unmatchedUsers->map(function($u) use ($inactive,$config) {

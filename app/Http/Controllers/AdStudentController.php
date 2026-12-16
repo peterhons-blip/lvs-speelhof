@@ -1,7 +1,7 @@
 <?php
 namespace App\Http\Controllers;
 
-use App\Services\{AdStudentPreview,AdPasswordTemplate,LibraryAccess,SchoolContext,LocalSchoolDemo};
+use App\Services\{AdStudentPreview,AdSchoolScope,AdPasswordTemplate,LibraryAccess,SchoolContext,LocalSchoolDemo};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{DB,Schema,Crypt};
 
@@ -10,13 +10,14 @@ final class AdStudentController extends Controller
     private function authorizeAd(Request $request, LibraryAccess $access): void
     {
         $access->requirePermission($request,'beheer.ad.manage');
-        abort_unless(SchoolContext::id()===1 && !session()->has('portal_preview') && !LocalSchoolDemo::enabled(),403);
+        abort_unless(SchoolContext::canRunSchool(SchoolContext::id()) && (SchoolContext::id()===1 || $access->role($request)==='ict_coordinator') && !session()->has('portal_preview') && !LocalSchoolDemo::enabled(),403);
     }
     private function settings(): array
     {
-        $row=DB::table('ad_sync_settings')->where('school_id',1)->first();
+        $row=DB::table('ad_sync_settings')->where('school_id',SchoolContext::id())->first();
         $saved=$row?json_decode($row->configuration,true,512,JSON_THROW_ON_ERROR):[];
-        $config=array_replace(AdStudentPreview::defaults(),$saved);
+        $config=array_replace(AdSchoolScope::defaults(SchoolContext::id()),$saved);
+        if (!empty($config['student_ou'])) $config['archive_ou']=AdSchoolScope::archive($config,SchoolContext::id());
         if (!array_key_exists('password_never_expires',$saved) && !empty($config['change_password'])) $config['password_never_expires']=false;
         $config['service_password_set']=!empty($config['service_password']);
         unset($config['service_password']);
@@ -24,26 +25,27 @@ final class AdStudentController extends Controller
     }
     public function index(Request $request,LibraryAccess $access)
     {
-        if (SchoolContext::id()>1) return redirect()->route('beheer.ad.campus');
         $this->authorizeAd($request,$access);
         $ready=Schema::hasTable('ad_sync_settings');
-        [$config,$passwordSet]=$ready?$this->settings():[AdStudentPreview::defaults(),false];
+        [$config,$passwordSet]=$ready?$this->settings():[AdSchoolScope::defaults(SchoolContext::id()),false];
         return view('beheer.ad-students',compact('ready','config','passwordSet')+['report'=>null]);
     }
     public function save(Request $request,LibraryAccess $access)
     {
         $this->authorizeAd($request,$access);
         abort_unless(Schema::hasTable('ad_sync_settings'),503);
+        abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
         $servicePassword=$request->input('service_password');
-        $request->request->remove('service_password');
+        $request->merge(['service_password'=>null]);
         $password=$request->input('initial_password');
-        $request->request->remove('initial_password');
+        $request->merge(['initial_password'=>null]);
         if ($password!==null && $password!=='' && (!is_string($password) || !AdPasswordTemplate::valid($password))) return redirect()->route('beheer.ad.index')->withErrors(['initial_password'=>'Ongeldig sjabloon. Gebruik vaste tekst of een van de beschikbare variabelen (maximaal 128 tekens).']);
         $data=$request->validate([
             'years'=>'required|array|min:1|max:7','years.*'=>'required|integer|between:1,7|distinct',
             'server'=>'required|string|max:253|regex:/^[a-zA-Z0-9.-]+$/D',
             'domain'=>'required|string|max:253|regex:/^[a-zA-Z0-9.-]+$/D',
             'student_ou'=>'required|string|max:500','group_ou'=>'required|string|max:500',
+            'archive_ou'=>'nullable|string|max:500',
             'upn_suffix'=>'required|string|max:253|regex:/^[a-zA-Z0-9.-]+$/D',
             'class_map'=>'nullable|string|max:20000',
             'mapping'=>'nullable|array|max:300','mapping.*.class'=>'required_with:mapping|string|max:100','mapping.*.ou'=>'nullable|string|max:500','mapping.*.group'=>'nullable|string|max:100',
@@ -52,8 +54,13 @@ final class AdStudentController extends Controller
         $config=collect($data)->except(['initial_password','class_map','change_password','mapping'])->all();
         $config['years']=array_map('intval',$data['years']);
         sort($config['years']);
+        if ($request->input('ad_tab')!=='connection') $config['archive_ou']=$this->settings()[0]['archive_ou']??'';
+        $config['archive_ou']=AdSchoolScope::archive($config,SchoolContext::id());
         // Preserve account defaults when saving another tab.
         [$previous]=$this->settings();
+        if ($request->input('ad_tab')!=='connection') foreach (['server','domain','student_ou','group_ou','years'] as $key) {
+            if ($config[$key]!==$previous[$key]) return back()->withErrors(['ad'=>'Wijzig het verbindingsprofiel via Verbindingsinstellingen.']);
+        }
         foreach (['change_password','password_never_expires','cannot_change_password','account_enabled','account_expiry','title','department','company','description','check_password_options','check_organization'] as $key) $config[$key]=$previous[$key];
         if ($request->input('ad_tab')==='accounts') {
             $account=$request->validate([
@@ -71,7 +78,7 @@ final class AdStudentController extends Controller
         if (isset($data['mapping'])) {
             foreach ($data['mapping'] as $entry) {
                 $class=$entry['class'];
-                if (!DB::table('klassen')->where('schoolid',1)->where('klasnaam',$class)->exists()) return redirect()->route('beheer.ad.index')->withErrors(['class_map'=>'Onbekende LVS-klas.']);
+                if (!DB::table('klassen')->where('schoolid',SchoolContext::id())->where('klasnaam',$class)->exists()) return redirect()->route('beheer.ad.index')->withErrors(['class_map'=>'Onbekende LVS-klas.']);
                 if (empty($entry['ou']) && empty($entry['group'])) { unset($map[$class]); continue; }
                 if (empty($entry['ou']) || empty($entry['group'])) return redirect()->route('beheer.ad.index')->withErrors(['class_map'=>'Selecteer zowel OU als groep, of laat beide leeg voor automatisch.']);
                 $map[$class]=['ou'=>$entry['ou'],'group'=>$entry['group']];
@@ -81,7 +88,7 @@ final class AdStudentController extends Controller
             if (!is_string($class) || !is_array($mapping) || !isset($mapping['ou'],$mapping['group']) || !is_string($mapping['ou']) || !is_string($mapping['group']) || !in_array(AdStudentPreview::classYear($mapping['group']),$config['years'],true) || preg_match('/(?: LK|^[1-7]de)$/iD',$mapping['group']) || !in_array(AdStudentPreview::campusYear($mapping['ou'],$config['student_ou']),$config['years'],true)) return redirect()->route('beheer.ad.index')->withErrors(['class_map'=>'Elke klaskoppeling vereist een OU binnen de leerlingen-OU en een groepsnaam.']);
         }
         $config['class_map']=$map;
-        $stored=json_decode((string)(DB::table('ad_sync_settings')->where('school_id',1)->value('configuration')??'{}'),true,512,JSON_THROW_ON_ERROR);
+        $stored=json_decode((string)(DB::table('ad_sync_settings')->where('school_id',SchoolContext::id())->value('configuration')??'{}'),true,512,JSON_THROW_ON_ERROR);
         $config['auth_mode']=$previous['auth_mode'];
         $config['service_username']=$previous['service_username'];
         $config['service_password']=$stored['service_password']??null;
@@ -90,6 +97,7 @@ final class AdStudentController extends Controller
             $auth=$request->validate(['auth_mode'=>'required|in:windows,service','service_username'=>'nullable|string|max:254']);
             $config['auth_mode']=$auth['auth_mode'];
             $config['service_username']=trim($auth['service_username']??'');
+            if ($config['auth_mode']==='service' && (!$servicePassword) && ($config['server']!==$previous['server'] || $config['domain']!==$previous['domain'] || $config['service_username']!==$previous['service_username'])) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Vul het serviceaccountwachtwoord opnieuw in wanneer de verbinding of het account wijzigt.'])->with('ad_tab','connection');
             if ($servicePassword!==null && $servicePassword!=='') {
                 if (!is_string($servicePassword)||strlen($servicePassword)>512) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Ongeldig serviceaccountwachtwoord.'])->with('ad_tab','connection');
                 $config['service_password']=Crypt::encryptString($servicePassword);
@@ -98,8 +106,16 @@ final class AdStudentController extends Controller
         }
         $fields=['configuration'=>json_encode($config,JSON_THROW_ON_ERROR),'updated_at'=>now()];
         if (is_string($password) && $password!=='') $fields['initial_password']=Crypt::encryptString($password);
-        DB::table('ad_sync_settings')->updateOrInsert(['school_id'=>1],$fields);
-        return redirect()->route('beheer.ad.index')->with('success','Instellingen opgeslagen. AD blijft uitsluitend lezen.')->with('ad_tab',in_array($request->input('ad_tab'),['connection','accounts','classes'],true)?$request->input('ad_tab'):'overview');
+        $lock=\Illuminate\Support\Facades\Cache::lock(AdSchoolScope::lockKey(),60);
+        if (!$lock->get()) return back()->withErrors(['ad'=>'Er loopt al een AD-actie.']);
+        try {
+            DB::transaction(function()use($config,$fields){
+                DB::table('scholen')->where('id',1)->lockForUpdate()->first();
+                AdSchoolScope::validate($config,SchoolContext::id());
+                DB::table('ad_sync_settings')->updateOrInsert(['school_id'=>SchoolContext::id()],$fields);
+            });
+        } finally {$lock->release();}
+        return redirect()->route('beheer.ad.index')->with('success','Instellingen voor deze school opgeslagen. Er is niets gewijzigd in AD.')->with('ad_tab',in_array($request->input('ad_tab'),['connection','accounts','classes'],true)?$request->input('ad_tab'):'overview');
     }
     public function connection(Request $request,LibraryAccess $access)
     {
@@ -110,7 +126,7 @@ final class AdStudentController extends Controller
             $result=AdStudentPreview::readDirectory($config);
             if (($result['connected']??false)!==true) throw new \RuntimeException('Geen verbinding.');
         } catch (\Throwable $e) { return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Verbindingstest mislukt. Controleer opgeslagen server, domein, OU-paden, ADWS en leesrechten.'])->with('ad_tab','connection'); }
-        return redirect()->route('beheer.ad.index')->with('ad_connection',['server'=>$config['server'],'identity'=>$result['identity']??'Onbekend','min_length'=>(int)$result['min_length'],'complexity'=>(bool)$result['complexity'],'time'=>now()->format('d/m/Y H:i:s')])->with('ad_tab','connection');
+        return redirect()->route('beheer.ad.index')->with('ad_connection.'.SchoolContext::id(),['server'=>$config['server'],'identity'=>$result['identity']??'Onbekend','min_length'=>(int)$result['min_length'],'complexity'=>(bool)$result['complexity'],'time'=>now()->format('d/m/Y H:i:s')])->with('ad_tab','connection');
     }
 
     public function manual(Request $request,LibraryAccess $access)
@@ -118,31 +134,33 @@ final class AdStudentController extends Controller
         $this->authorizeAd($request,$access);
         abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
         abort_unless(Schema::hasTable('ad_sync_settings'),503);
+        if (SchoolContext::id()!==1) abort_unless($this->settings()[0]['auth_mode']==='service',403);
         $data=$request->validate(['student_id'=>'required|integer|min:0','operation'=>'required|in:create,move,transfer','first'=>'required_if:student_id,0|nullable|string|max:64','last'=>'required_if:student_id,0|nullable|string|max:64','username'=>'required_if:student_id,0|nullable|string|max:20|regex:/^[a-zA-Z0-9._-]+$/D','class_id'=>'required_if:student_id,0|nullable|integer|min:1','confirm'=>'nullable|in:1','token'=>'nullable|string|max:64']);
         [$config,$passwordSet]=$this->settings();$ready=true;$report=null;
         $apply=$request->boolean('confirm');
         $external=(int)$data['student_id']===0?collect($data)->only(['first','last','username','class_id'])->all():null;
         if ($external!==null && $data['operation']!=='create') abort(422);
-        $pending=$request->session()->pull('ad_manual_pending');
+        abort_if(SchoolContext::id()!==1 && $data['operation']==='transfer',403);
+        $pending=$request->session()->pull('ad_manual_pending.'.SchoolContext::id());
         if ($apply && (!$pending || $pending['id']!==(int)$data['student_id'] || ($pending['external']??null)!==$external || $pending['operation']!==$data['operation'] || $pending['expires']<time() || !hash_equals($pending['token'],(string)($data['token']??'')))) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Bevestiging verlopen. Maak een nieuwe test.'])->with('ad_tab','manual');
         try {
-            $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',180);
+            $lock=\Illuminate\Support\Facades\Cache::lock(AdSchoolScope::lockKey(),180);
             if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.'])->with('ad_tab','manual');
             try {
-                if ($apply) \Illuminate\Support\Facades\Log::notice('AD manual action started',['school_id'=>1,'student_id'=>(int)$data['student_id'],'actor'=>$access->staffId($request),'operation'=>$data['operation']]);
+                if ($apply) \Illuminate\Support\Facades\Log::notice('AD manual action started',['school_id'=>SchoolContext::id(),'student_id'=>(int)$data['student_id'],'actor'=>$access->staffId($request),'operation'=>$data['operation']]);
                 $manual=\App\Services\AdManualStudent::run($config,(int)$data['student_id'],$data['operation'],$apply,$apply?$pending['hash']:null,$external);
             } finally { $lock->release(); }
         } catch (\Throwable $e) {
             $safeMessages=['Niet vrijgegeven.','Ongeldige actie.','Onbekende klas.','Leerling buiten bereik.','Ongeldige gebruikersnaam.','Meerdere of tegenstrijdige LVS-identiteiten.','Gebruikersnaam bestaat in LVS met andere gegevens. Selecteer de bestaande leerling.','SAM-naam te lang.','Doel buiten bereik.','Stel eerst een wachtwoordsjabloon in.','Geen bevestigde AD-respons.','Serviceaccount niet volledig ingesteld.','Stel eerst een afzonderlijk AD-serviceaccount in voor schrijfoperaties.','Ongeldig wachtwoordsjabloon.','Gegenereerd wachtwoord heeft een ongeldige lengte.'];
             $message=in_array($e->getMessage(),$safeMessages,true)?$e->getMessage():'Technische fout tijdens AD-actie. Controleer de Laravel-log op de foutcategorie.';
-            \Illuminate\Support\Facades\Log::warning('AD manual action failed',['school_id'=>1,'operation'=>$data['operation'],'apply'=>$apply,'exception_type'=>get_class($e),'reason'=>in_array($e->getMessage(),$safeMessages,true)?$e->getMessage():'unexpected']);
+            \Illuminate\Support\Facades\Log::warning('AD manual action failed',['school_id'=>SchoolContext::id(),'operation'=>$data['operation'],'apply'=>$apply,'exception_type'=>get_class($e),'reason'=>in_array($e->getMessage(),$safeMessages,true)?$e->getMessage():'unexpected']);
             return redirect()->route('beheer.ad.index')->withErrors(['ad'=>$message.($apply?' Controleer AD op eventuele deelwijzigingen voordat je opnieuw test.':' Er is geen schrijfopdracht uitgevoerd.')])->with('ad_tab','manual');
         }
         if ($manual['status']==='preview') {
             $manual['token']=bin2hex(random_bytes(24));
-            $request->session()->put('ad_manual_pending',['id'=>(int)$data['student_id'],'operation'=>$data['operation'],'external'=>$external,'hash'=>$manual['hash'],'token'=>$manual['token'],'expires'=>time()+300]);
+            $request->session()->put('ad_manual_pending.'.SchoolContext::id(),['id'=>(int)$data['student_id'],'operation'=>$data['operation'],'external'=>$external,'hash'=>$manual['hash'],'token'=>$manual['token'],'expires'=>time()+300]);
         }
-        if ($apply) \Illuminate\Support\Facades\Log::notice('AD manual action',['school_id'=>1,'student_id'=>(int)$data['student_id'],'actor'=>$access->staffId($request),'operation'=>$data['operation'],'status'=>$manual['status'],'stage'=>$manual['stage']??null]);
+        if ($apply) \Illuminate\Support\Facades\Log::notice('AD manual action',['school_id'=>SchoolContext::id(),'student_id'=>(int)$data['student_id'],'actor'=>$access->staffId($request),'operation'=>$data['operation'],'status'=>$manual['status'],'stage'=>$manual['stage']??null]);
         return response()->view('beheer.ad-students',compact('ready','config','passwordSet','report','manual','data'))->header('Cache-Control','no-store');
     }
 
@@ -153,21 +171,21 @@ final class AdStudentController extends Controller
         $data=$request->validate(['confirm'=>'nullable|in:1','token'=>'nullable|string|max:64']);
         [$config,$passwordSet]=$this->settings();$ready=true;$report=null;
         $apply=$request->boolean('confirm');
-        $pending=$request->session()->pull('ad_structure_pending');
+        $pending=$request->session()->pull('ad_structure_pending.'.SchoolContext::id());
         if ($apply && (!$pending || $pending['actor']!==$access->staffId($request) || $pending['expires']<time() || !hash_equals($pending['token'],(string)($data['token']??'')))) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Structuurbevestiging verlopen.'])->with('ad_tab','classes');
-        $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',300);
+        $lock=\Illuminate\Support\Facades\Cache::lock(AdSchoolScope::lockKey(),300);
         if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.'])->with('ad_tab','classes');
         try {
-            if ($apply) \Illuminate\Support\Facades\Log::notice('AD structure started',['actor'=>$access->staffId($request),'school_id'=>1]);
+            if ($apply) \Illuminate\Support\Facades\Log::notice('AD structure started',['actor'=>$access->staffId($request),'school_id'=>SchoolContext::id()]);
             $structure=\App\Services\AdClassStructure::run($config,$apply,$apply?$pending['hash']:null);
             $structureToken=null;
             if ($structure['status']==='preview') {
                 $structureToken=bin2hex(random_bytes(24));
-                $request->session()->put('ad_structure_pending',['token'=>$structureToken,'hash'=>$structure['hash'],'actor'=>$access->staffId($request),'expires'=>time()+300]);
+                $request->session()->put('ad_structure_pending.'.SchoolContext::id(),['token'=>$structureToken,'hash'=>$structure['hash'],'actor'=>$access->staffId($request),'expires'=>time()+300]);
             }
             if ($apply) {
-                $request->session()->forget(['ad_batch_pending','ad_manual_pending']);
-                \Illuminate\Support\Facades\Log::notice('AD structure finished',['actor'=>$access->staffId($request),'school_id'=>1,'status'=>$structure['status'],'done'=>$structure['done']??[]]);
+                $request->session()->forget(['ad_batch_pending.'.SchoolContext::id(),'ad_manual_pending.'.SchoolContext::id()]);
+                \Illuminate\Support\Facades\Log::notice('AD structure finished',['actor'=>$access->staffId($request),'school_id'=>SchoolContext::id(),'status'=>$structure['status'],'done'=>$structure['done']??[]]);
             }
         } catch (\Throwable $e) {return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Structuurcontrole niet bevestigd. Controleer AD en de serviceaccountrechten.'])->with('ad_tab','classes');}
         finally {$lock->release();}
@@ -177,10 +195,10 @@ final class AdStudentController extends Controller
     public function batchProgress(Request $request)
     {
         abort_unless($request->hasValidSignature(),403);
-        $data=$request->validate(['id'=>'required|uuid','actor'=>'required|integer|min:1']);
+        $data=$request->validate(['id'=>'required|uuid','actor'=>'required|integer|min:1','school'=>'sometimes|integer|min:1']);
         // This endpoint deliberately does not start a session. The short-lived signed
         // capability exposes only aggregate counters for this single random run.
-        return response()->json(\Illuminate\Support\Facades\Cache::store('file')->get('ad-batch-progress:1:'.$data['actor'].':'.$data['id'],['phase'=>'waiting','done'=>0,'total'=>0]))->header('Cache-Control','no-store, private')->header('Referrer-Policy','no-referrer');
+        return response()->json(\Illuminate\Support\Facades\Cache::store('file')->get('ad-batch-progress:'.(int)$request->query('school',1).':'.$data['actor'].':'.$data['id'],['phase'=>'waiting','done'=>0,'total'=>0]))->header('Cache-Control','no-store, private')->header('Referrer-Policy','no-referrer');
     }
 
     public function batch(Request $request,LibraryAccess $access)
@@ -192,14 +210,15 @@ final class AdStudentController extends Controller
         if ($config['auth_mode']!=='service') return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Stel eerst het AD-serviceaccount in.'])->with('ad_tab','batch');
         $input=$request->validate(['confirm'=>'nullable|in:1','token'=>'nullable|string|max:64','selected'=>'nullable|array|max:100','limit'=>'nullable|in:5,10,25,50,100','progress_id'=>'nullable|uuid','batch_type'=>'nullable|in:standard,transfer','selected.*'=>'integer|distinct','offset'=>'nullable|integer|min:0|max:10000']);
         $apply=$request->boolean('confirm');
-        $pending=$request->session()->pull('ad_batch_pending');
+        $pending=$request->session()->pull('ad_batch_pending.'.SchoolContext::id());
         $batchType=$apply?($pending['type']??'standard'):($input['batch_type']??'standard');
-        $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',1800);
+        abort_if(SchoolContext::id()!==1 && $batchType==='transfer',403);
+        $lock=\Illuminate\Support\Facades\Cache::lock(AdSchoolScope::lockKey(),1800);
         if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.'])->with('ad_tab','batch');
-        $batch=[];$batchToken=null;$batchDone=$apply;$batchDiagnostics=[];$eligibleCount=0;$attempts=0;$nextOffset=0;$offset=0;$batchCategories=[];$batchLimit=(int)($apply?($pending['limit']??5):($batchType==='transfer'?100:($input['limit']??$request->session()->get('ad_batch_limit',5))));
+        $batch=[];$batchToken=null;$batchDone=$apply;$batchDiagnostics=[];$eligibleCount=0;$attempts=0;$nextOffset=0;$offset=0;$batchCategories=[];$batchLimit=(int)($apply?($pending['limit']??5):($batchType==='transfer'?100:($input['limit']??$request->session()->get('ad_batch_limit.'.SchoolContext::id(),5))));
         if (!in_array($batchLimit,[5,10,25,50,100],true)) $batchLimit=5;
-        if ($batchType==='standard') $request->session()->put('ad_batch_limit',$batchLimit);
-        $progressKey=isset($input['progress_id'])?'ad-batch-progress:1:'.$access->staffId($request).':'.$input['progress_id']:null;
+        if ($batchType==='standard') $request->session()->put('ad_batch_limit.'.SchoolContext::id(),$batchLimit);
+        $progressKey=isset($input['progress_id'])?'ad-batch-progress:'.SchoolContext::id().':'.$access->staffId($request).':'.$input['progress_id']:null;
         $progress=function(string $phase,int $done,int $total) use ($progressKey) {
             if ($progressKey) \Illuminate\Support\Facades\Cache::store('file')->put($progressKey,['phase'=>$phase,'done'=>$done,'total'=>$total],now()->addMinutes(30));
         };
@@ -259,7 +278,7 @@ final class AdStudentController extends Controller
                 }
                 $nextOffset=$offset+$attempts;
                 $batchToken=bin2hex(random_bytes(24));
-                $request->session()->put('ad_batch_pending',['token'=>$batchToken,'actor'=>$access->staffId($request),'expires'=>time()+300,'limit'=>$batchLimit,'type'=>$batchType,'items'=>$batch]);
+                $request->session()->put('ad_batch_pending.'.SchoolContext::id(),['token'=>$batchToken,'actor'=>$access->staffId($request),'expires'=>time()+300,'limit'=>$batchLimit,'type'=>$batchType,'items'=>$batch]);
                 $report=null;
             } else {
                 if (!$pending || $pending['actor']!==$access->staffId($request) || $pending['expires']<time() || !hash_equals($pending['token'],(string)($input['token']??''))) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Bulkbevestiging verlopen. Maak een nieuwe test.'])->with('ad_tab','batch');
@@ -279,7 +298,7 @@ final class AdStudentController extends Controller
                 foreach ($items as $item) {
                     $progress('apply',count($batch),count($items));
                     if ($stopped) { $batch[]=array_merge($item,['result'=>['status'=>'skipped']]); continue; }
-                    $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>1,'actor_id'=>$access->staffId($request),'student_id'=>$item['id'],'operation'=>$item['operation'],'status'=>'started','created_at'=>now(),'updated_at'=>now()]);
+                    $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>SchoolContext::id(),'actor_id'=>$access->staffId($request),'student_id'=>$item['id'],'operation'=>$item['operation'],'status'=>'started','created_at'=>now(),'updated_at'=>now()]);
                     try {
                         [$current]=$this->settings();
                         $result=\App\Services\AdManualStudent::run($current,$item['id'],$item['operation'],true,$item['plan']['hash']);
@@ -301,13 +320,13 @@ final class AdStudentController extends Controller
         abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
         $data=$request->validate(['student_id'=>'required|integer|min:1','guid'=>'required|uuid','kind'=>'required|in:link,exclusion']);
         [$config]=$this->settings();
-        $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',180);
+        $lock=\Illuminate\Support\Facades\Cache::lock(AdSchoolScope::lockKey(),180);
         if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.']);
         try {
             $table=$data['kind']==='link'?'ad_student_links':'ad_identity_exclusions';
-            DB::table($table)->where('school_id',1)->where('student_id',$data['student_id'])->where('domain',strtolower($config['domain']))->where('object_guid',strtolower($data['guid']))->delete();
-            $request->session()->forget(['ad_batch_pending','ad_manual_pending']);
-            \Illuminate\Support\Facades\Log::notice('AD identity decision undone',['school_id'=>1,'student_id'=>$data['student_id'],'actor'=>$access->staffId($request),'kind'=>$data['kind']]);
+            DB::table($table)->where('school_id',SchoolContext::id())->where('student_id',$data['student_id'])->where('domain',strtolower($config['domain']))->where('object_guid',strtolower($data['guid']))->delete();
+            $request->session()->forget(['ad_batch_pending.'.SchoolContext::id(),'ad_manual_pending.'.SchoolContext::id()]);
+            \Illuminate\Support\Facades\Log::notice('AD identity decision undone',['school_id'=>SchoolContext::id(),'student_id'=>$data['student_id'],'actor'=>$access->staffId($request),'kind'=>$data['kind']]);
         } finally { $lock->release(); }
         return redirect()->route('beheer.ad.index')->with('ad_tab','identities')->with('success','Beslissing ongedaan gemaakt. Er is niets gewijzigd in AD. Start een nieuwe testsynchronisatie.');
     }
@@ -321,24 +340,24 @@ final class AdStudentController extends Controller
         [$config]=$this->settings();
         $student=\App\Services\AdManualStudent::students($config)->firstWhere('id',(int)$data['student_id']);
         abort_unless($student,404);
-        $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',180);
+        $lock=\Illuminate\Support\Facades\Cache::lock(AdSchoolScope::lockKey(),180);
         if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.']);
         try {
             $ad=AdStudentPreview::readDirectory($config,false);
             $candidates=\App\Services\AdIdentity::candidates($ad['users'],(string)$student->voornaam,(string)$student->naam);
             $candidate=collect($candidates)->first(fn($u)=>strcasecmp($u['guid'],$data['guid'])===0);
-            if (!$candidate || !in_array(AdStudentPreview::campusYear($candidate['dn'],$config['student_ou']),[1,2,3,4,5,6,7],true)) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Kandidaat niet meer beschikbaar of buiten leerlingenstructuur.']);
+            if (!$candidate || !in_array(AdStudentPreview::campusYear($candidate['dn'],$config['student_ou']),(SchoolContext::id()===1?[1,2,3,4,5,6,7]:$config['years']),true)) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Kandidaat niet meer beschikbaar of buiten leerlingenstructuur.']);
             if (($data['decision']??'link')==='exclude') {
-                if (DB::table('ad_student_links')->where('school_id',1)->where('student_id',$student->id)->exists()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Maak eerst de bestaande koppeling ongedaan.']);
-                DB::table('ad_identity_exclusions')->updateOrInsert(['school_id'=>1,'student_id'=>$student->id,'domain'=>strtolower($config['domain']),'object_guid'=>strtolower($candidate['guid'])],['actor_id'=>$access->staffId($request),'created_at'=>now(),'updated_at'=>now()]);
-                $request->session()->forget(['ad_batch_pending','ad_manual_pending']);
+                if (DB::table('ad_student_links')->where('school_id',SchoolContext::id())->where('student_id',$student->id)->exists()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Maak eerst de bestaande koppeling ongedaan.']);
+                DB::table('ad_identity_exclusions')->updateOrInsert(['school_id'=>SchoolContext::id(),'student_id'=>$student->id,'domain'=>strtolower($config['domain']),'object_guid'=>strtolower($candidate['guid'])],['actor_id'=>$access->staffId($request),'created_at'=>now(),'updated_at'=>now()]);
+                $request->session()->forget(['ad_batch_pending.'.SchoolContext::id(),'ad_manual_pending.'.SchoolContext::id()]);
                 return redirect()->route('beheer.ad.index')->with('success','Naamgenoot geregistreerd. Start een nieuwe testsynchronisatie. Er is niets gewijzigd in AD.');
             }
-            if (DB::table('ad_identity_exclusions')->where('school_id',1)->where('student_id',$student->id)->where('domain',strtolower($config['domain']))->where('object_guid',strtolower($candidate['guid']))->exists()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Maak eerst de eerdere beslissing over deze naamgenoot ongedaan.']);
+            if (DB::table('ad_identity_exclusions')->where('school_id',SchoolContext::id())->where('student_id',$student->id)->where('domain',strtolower($config['domain']))->where('object_guid',strtolower($candidate['guid']))->exists()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Maak eerst de eerdere beslissing over deze naamgenoot ongedaan.']);
             $username=mb_strtolower(trim($student->gebruikersnaam));
             if (collect($ad['users'])->contains(fn($u)=>strcasecmp($u['guid'],$candidate['guid'])!==0 && (strcasecmp($u['sam'],$username)===0 || strcasecmp((string)$u['upn'],$username.'@'.$config['upn_suffix'])===0))) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Conflicterend AD-account gevonden.']);
-            DB::table('ad_student_links')->insert(['school_id'=>1,'student_id'=>$student->id,'domain'=>strtolower($config['domain']),'object_guid'=>strtolower($candidate['guid']),'actor_id'=>$access->staffId($request),'created_at'=>now(),'updated_at'=>now()]);
-            $request->session()->forget(['ad_batch_pending','ad_manual_pending']);
+            DB::table('ad_student_links')->insert(['school_id'=>SchoolContext::id(),'student_id'=>$student->id,'domain'=>strtolower($config['domain']),'object_guid'=>strtolower($candidate['guid']),'actor_id'=>$access->staffId($request),'created_at'=>now(),'updated_at'=>now()]);
+            $request->session()->forget(['ad_batch_pending.'.SchoolContext::id(),'ad_manual_pending.'.SchoolContext::id()]);
         } catch (\Throwable $e) { return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Koppeling niet opgeslagen. Mogelijk is leerling of AD-account al gekoppeld.']); }
         finally { $lock->release(); }
         return redirect()->route('beheer.ad.index')->with('success','AD-identiteit gekoppeld. Voer opnieuw een testsynchronisatie uit. Er is niets gewijzigd in AD.');
@@ -349,7 +368,7 @@ final class AdStudentController extends Controller
         $this->authorizeAd($request,$access);
         abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
         abort_unless(Schema::hasTable('ad_departure_tracking') && Schema::hasTable('ad_student_links') && Schema::hasTable('ad_identity_exclusions'),503);
-        $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',1800);
+        $lock=\Illuminate\Support\Facades\Cache::lock(AdSchoolScope::lockKey(),1800);
         if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.'])->with('ad_tab','departures');
         try {
             [$cfg]=$this->settings();
@@ -359,7 +378,7 @@ final class AdStudentController extends Controller
                 \App\Services\AdDeparture::observe($cfg,$directory,now('Europe/Brussels')->format('Y-m-d'));
                 return $count;
             });
-            $request->session()->put('ad_departure_exceptions',\App\Services\AdDeparture::exceptions($cfg,$directory));
+            $request->session()->put('ad_departure_exceptions.'.SchoolContext::id(),\App\Services\AdDeparture::exceptions($cfg,$directory));
             return redirect()->route('beheer.ad.index')->with('success',"$count nieuwe gecontroleerde koppelingen. Geen AD-wijzigingen uitgevoerd.")->with('ad_tab','departures');
         } catch (\Throwable $e) {
             return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Registratie mislukt. Controleer AD-verbinding en instellingen.'])->with('ad_tab','departures');
@@ -372,7 +391,7 @@ final class AdStudentController extends Controller
         abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
         abort_unless(Schema::hasTable('ad_unknown_accounts'),503);
         $data=$request->validate(['operation'=>'required|in:scan,archive,delete,keep,ignore,reset','ids'=>'required_unless:operation,scan|array|max:25','ids.*'=>'uuid|distinct']);
-        $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',1800);
+        $lock=\Illuminate\Support\Facades\Cache::lock(AdSchoolScope::lockKey(),1800);
         if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.'])->with('ad_tab','departures');
         $done=0;
         try {
@@ -393,7 +412,7 @@ final class AdStudentController extends Controller
                 foreach ($ids as $guid) {
                     if (microtime(true)>=$deadline) throw new \RuntimeException('time budget');
                     $candidate=$selected->get($guid);
-                    $key=['school_id'=>1,'domain'=>strtolower($cfg['domain']),'object_guid'=>$guid];
+                    $key=['school_id'=>SchoolContext::id(),'domain'=>strtolower($cfg['domain']),'object_guid'=>$guid];
                     if ($op==='reset') {DB::table('ad_unknown_accounts')->where($key)->delete();$done++;continue;}
                     $fields=['username'=>$candidate['sam'],'name'=>$candidate['name'],'actor_id'=>$access->staffId($request),'updated_at'=>now()];
                     $status=in_array($op,['keep','ignore'],true)?$op:'unconfirmed';
@@ -408,10 +427,10 @@ final class AdStudentController extends Controller
                 }
                 $inventory=\App\Services\AdUnknownAccounts::inventory($cfg,AdStudentPreview::readDirectory($cfg,false));
             }
-            $request->session()->put('ad_unknown_inventory',$inventory);
+            $request->session()->put('ad_unknown_inventory.'.SchoolContext::id(),$inventory);
             return redirect()->route('beheer.ad.index')->with('success',$data['operation']==='scan'?'Onbekende accounts gecontroleerd.':"$done acties uitgevoerd.")->with('ad_tab','departures');
         } catch (\Throwable $e) {
-            $request->session()->forget('ad_unknown_inventory');
+            $request->session()->forget('ad_unknown_inventory.'.SchoolContext::id());
             return redirect()->route('beheer.ad.index')->withErrors(['ad'=>"$done acties voltooid. Controle gestopt; vernieuw de inventaris en controleer AD."])->with('ad_tab','departures');
         } finally {$lock->release();}
     }
@@ -421,7 +440,7 @@ final class AdStudentController extends Controller
         $this->authorizeAd($request,$access);
         abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
         $data=$request->validate(['student_id'=>'required|integer|min:1','guid'=>'required|uuid']);
-        $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',1800);
+        $lock=\Illuminate\Support\Facades\Cache::lock(AdSchoolScope::lockKey(),1800);
         if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.'])->with('ad_tab','departures');
         try {
             [$cfg]=$this->settings();
@@ -430,17 +449,17 @@ final class AdStudentController extends Controller
             if (!$candidate || !$candidate['allowed']) throw new \RuntimeException('identity');
             $row=DB::transaction(function() use ($candidate,$cfg,$access,$request) {
                 $domain=strtolower($cfg['domain']);
-                $link=DB::table('ad_student_links')->where('school_id',1)->where('student_id',$candidate['id'])->first();
-                if (!$link) DB::table('ad_student_links')->insert(['school_id'=>1,'student_id'=>$candidate['id'],'domain'=>$domain,'object_guid'=>$candidate['guid'],'actor_id'=>$access->staffId($request),'created_at'=>now(),'updated_at'=>now()]);
+                $link=DB::table('ad_student_links')->where('school_id',SchoolContext::id())->where('student_id',$candidate['id'])->first();
+                if (!$link) DB::table('ad_student_links')->insert(['school_id'=>SchoolContext::id(),'student_id'=>$candidate['id'],'domain'=>$domain,'object_guid'=>$candidate['guid'],'actor_id'=>$access->staffId($request),'created_at'=>now(),'updated_at'=>now()]);
                 elseif ($link->domain!==$domain || strtolower($link->object_guid)!==$candidate['guid']) throw new \RuntimeException('link');
                 $day=now('Europe/Brussels')->format('Y-m-d');
-                DB::table('ad_departure_tracking')->insertOrIgnore(['school_id'=>1,'student_id'=>$candidate['id'],'domain'=>$domain,'object_guid'=>$candidate['guid'],'username'=>$candidate['sam'],'first_seen'=>$day,'last_seen'=>$day,'observations'=>1,'status'=>$candidate['enabled']?'pending':'disabled','created_at'=>now(),'updated_at'=>now()]);
-                $row=DB::table('ad_departure_tracking')->where('school_id',1)->where('student_id',$candidate['id'])->first();
+                DB::table('ad_departure_tracking')->insertOrIgnore(['school_id'=>SchoolContext::id(),'student_id'=>$candidate['id'],'domain'=>$domain,'object_guid'=>$candidate['guid'],'username'=>$candidate['sam'],'first_seen'=>$day,'last_seen'=>$day,'observations'=>1,'status'=>$candidate['enabled']?'pending':'disabled','created_at'=>now(),'updated_at'=>now()]);
+                $row=DB::table('ad_departure_tracking')->where('school_id',SchoolContext::id())->where('student_id',$candidate['id'])->first();
                 if (!$row || $row->object_guid!==$candidate['guid'] || !in_array($row->status,['pending','disabled'],true)) throw new \RuntimeException('tracking');
                 return $row;
             });
-            $request->session()->forget('ad_departure_exceptions');
-            $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>1,'actor_id'=>$access->staffId($request),'student_id'=>$row->student_id,'operation'=>'archive','status'=>'started','created_at'=>now(),'updated_at'=>now()]);
+            $request->session()->forget('ad_departure_exceptions.'.SchoolContext::id());
+            $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>SchoolContext::id(),'actor_id'=>$access->staffId($request),'student_id'=>$row->student_id,'operation'=>'archive','status'=>'started','created_at'=>now(),'updated_at'=>now()]);
             DB::table('ad_departure_tracking')->where('id',$row->id)->update(['status'=>'unconfirmed','updated_at'=>now()]);
             try {$result=\App\Services\AdDeparture::disable($cfg,$row,'archive');} catch (\Throwable $e) {$result=['status'=>'unconfirmed','stage'=>'exception'];}
             DB::table('ad_batch_history')->where('id',$audit)->update(['status'=>$result['status'],'stage'=>substr((string)($result['stage']??''),0,100),'updated_at'=>now()]);
@@ -460,25 +479,25 @@ final class AdStudentController extends Controller
         if (isset($data['id'],$data['ids'])) abort(422);
         $ids=array_map('intval',$data['ids']??[$data['id']]);
         $operation=$data['operation'];
-        $lock=\Illuminate\Support\Facades\Cache::lock('ad-manual-school-1',3600);
+        $lock=\Illuminate\Support\Facades\Cache::lock(AdSchoolScope::lockKey(),3600);
         if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.'])->with('ad_tab','departures');
         $done=0;
         try {
             @set_time_limit(900);
             [$cfg]=$this->settings();
-            $rows=DB::table('ad_departure_tracking')->where('school_id',1)->whereIn('id',$ids)->get()->keyBy('id');
+            $rows=DB::table('ad_departure_tracking')->where('school_id',SchoolContext::id())->whereIn('id',$ids)->get()->keyBy('id');
             $allowed=$operation==='delete'?['archived']:['pending','disabled'];
             if ($rows->count()!==count($ids) || $rows->contains(fn($r)=>!in_array($r->status,$allowed,true))) throw new \RuntimeException('selection');
             foreach ($rows as $row) {
-                $student=DB::table('leerlingen')->where('schoolid',1)->where('id',$row->student_id)->first();
-                if (!$student || $student->active || strcasecmp(trim((string)$student->gebruikersnaam),$row->username)!==0 || DB::table('leerlingen')->where('gebruikersnaam',$row->username)->count()!==1 || $row->domain!==strtolower($cfg['domain']) || DB::table('ad_student_links')->where('school_id',1)->where('student_id',$row->student_id)->where('domain',$row->domain)->where('object_guid',$row->object_guid)->count()!==1) throw new \RuntimeException('identity');
+                $student=DB::table('leerlingen')->where('schoolid',SchoolContext::id())->where('id',$row->student_id)->first();
+                if (!$student || $student->active || strcasecmp(trim((string)$student->gebruikersnaam),$row->username)!==0 || DB::table('leerlingen')->where('gebruikersnaam',$row->username)->count()!==1 || $row->domain!==strtolower($cfg['domain']) || DB::table('ad_student_links')->where('school_id',SchoolContext::id())->where('student_id',$row->student_id)->where('domain',$row->domain)->where('object_guid',$row->object_guid)->count()!==1) throw new \RuntimeException('identity');
             }
             $deadline=microtime(true)+720;
             foreach ($ids as $id) {
                 if (microtime(true)>=$deadline) throw new \RuntimeException('time budget');
                 $row=$rows->get($id);
                 [$cfg]=$this->settings();
-                $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>1,'actor_id'=>$access->staffId($request),'student_id'=>$row->student_id,'operation'=>$operation,'status'=>'started','created_at'=>now(),'updated_at'=>now()]);
+                $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>SchoolContext::id(),'actor_id'=>$access->staffId($request),'student_id'=>$row->student_id,'operation'=>$operation,'status'=>'started','created_at'=>now(),'updated_at'=>now()]);
                 DB::table('ad_departure_tracking')->where('id',$row->id)->update(['status'=>'unconfirmed','updated_at'=>now()]);
                 try {$result=\App\Services\AdDeparture::disable($cfg,$row,$operation);} catch (\Throwable $e) {$result=['status'=>'unconfirmed','stage'=>'exception'];}
                 DB::table('ad_batch_history')->where('id',$audit)->update(['status'=>$result['status'],'stage'=>substr((string)($result['stage']??''),0,100),'updated_at'=>now()]);
