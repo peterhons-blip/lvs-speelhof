@@ -631,6 +631,40 @@ final class CentralSchoolLoginTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_tichelrij_ad_profile_is_prepared_once_without_copying_secrets(): void
+    {
+        (require database_path('migrations/2026_12_13_120000_create_ad_sync_settings.php'))->up();
+        $source=['domain'=>'ad.example.invalid','server'=>'dc.ad.example.invalid',
+            'student_ou'=>'OU=Leerlingen,DC=ad,DC=example,DC=invalid',
+            'group_ou'=>'OU=Groepen,DC=ad,DC=example,DC=invalid',
+            'upn_suffix'=>'example.invalid','years'=>[3,4,5,6,7],
+            'auth_mode'=>'service','service_username'=>'test-only','service_password'=>'encrypted-test-only',
+            'company'=>'Testschool','department'=>'Speelhof','class_map'=>['3A'=>['ou'=>'example','group'=>'3A']]];
+        DB::table('ad_sync_settings')->insert(['school_id'=>1,'configuration'=>json_encode($source),'initial_password'=>'encrypted-template']);
+        $migration=require database_path('migrations/2026_12_16_235100_prepare_tichelrij_ad_profile.php');
+        $migration->up();
+        $this->assertDatabaseMissing('ad_sync_settings',['school_id'=>2]);
+        DB::table('school_portal_settings')->where('school_id',2)->update(['portal_slug'=>'tichelrij']);
+        $migration->up();
+        $row=DB::table('ad_sync_settings')->where('school_id',2)->first();
+        $profile=json_decode($row->configuration,true);
+        foreach (['domain','server','student_ou','group_ou','upn_suffix','company'] as $key) self::assertSame($source[$key],$profile[$key]);
+        self::assertSame([1,2],$profile['years']);
+        self::assertSame('Tichelrij',$profile['department']);
+        self::assertSame('OU=Uitgeschreven leerlingen Tichelrij,'.$source['student_ou'],$profile['archive_ou']);
+        self::assertSame('windows',$profile['auth_mode']);
+        self::assertSame('',$profile['service_username']);
+        self::assertArrayNotHasKey('service_password',$profile);
+        self::assertSame([],$profile['class_map']);
+        self::assertNull($row->initial_password);
+        $profile['department']='Aangepast';
+        DB::table('ad_sync_settings')->where('school_id',2)->update(['configuration'=>json_encode($profile)]);
+        $migration->up();
+        self::assertSame($profile,json_decode(DB::table('ad_sync_settings')->where('school_id',2)->value('configuration'),true));
+        self::assertSame($source,json_decode(DB::table('ad_sync_settings')->where('school_id',1)->value('configuration'),true));
+        $this->assertDatabaseHas('ad_sync_settings',['school_id'=>1,'initial_password'=>'encrypted-template']);
+    }
+
     public function test_secondary_ad_settings_are_scoped_and_legacy_writes_remain_blocked(): void
     {
         $this->prepareIctLogin();
