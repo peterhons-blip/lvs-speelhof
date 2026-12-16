@@ -67,5 +67,39 @@
 <div class="connection-nav"><button class="library-button library-button-primary" type="submit">Instellingen opslaan</button>
 <a class="library-button library-button-secondary" href="{{ route('platform.schools.index') }}">Terug naar scholen</a></div>
 </form>
+<section class="platform-section">
+<h2>{{ $smart?'Smartschool testen':'SMTP testen' }}</h2>
+<p>Tests gebruiken de laatst opgeslagen instellingen van {{ $name }}. Sla wijzigingen eerst op.</p>
+@if($configured)
+<form class="connection-nav" method="post" action="{{ route('platform.connections.test',[$school,$kind]) }}">
+@csrf
+@if($smart)
+<button class="library-button library-button-secondary" name="check" value="oauth">OAuth-instellingen controleren</button>
+<button class="library-button library-button-secondary" name="check" value="soap">SOAP testen</button>
+@else
+<button class="library-button library-button-secondary" name="check" value="smtp">SMTP-verbinding testen</button>
+@endif
+</form>
+@if($smart)<small>De SOAP-test leest groepen en klassen met de synchronisatiecode. Een testbericht gebruikt de code voor berichten.</small>@endif
+@else
+<p>Sla deze koppeling op om de tests te activeren.</p>
+@endif
+@if($school===\App\Services\SchoolContext::id() && app(\App\Services\SchoolPortalSettings::class)->externalMessagesAllowed() && \App\Services\SchoolContext::canRunSchool($school))
+@if($smart && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.smartschool_test.send'))
+<div class="connection-nav"><a class="library-button library-button-secondary" href="{{ route('beheer.smartschool-test.create') }}">Smartschool-testbericht</a></div>
+<small>Kies op de volgende pagina de ontvanger en bevestig de verzending.</small>
+@elseif(!$smart && $configured)
+<h3>Testmail versturen</h3>
+<form method="post" action="{{ route('platform.connections.test',[$school,$kind]) }}">
+@csrf
+<div class="platform-field"><label for="recipient">E-mailadres ontvanger</label><input id="recipient" name="recipient" type="email" required maxlength="254"></div>
+<p><label><input type="checkbox" name="confirm_send" value="1" required> Ik wil één echte testmail naar dit adres sturen.</label></p>
+<button class="library-button library-button-primary" name="check" value="mail">Testmail versturen</button>
+</form>
+@endif
+@else
+<p>Testberichten versturen kan alleen vanuit een actieve school waarvoor verzending is vrijgegeven.</p>
+@endif
+</section>
 </div></main>
 @endsection

@@ -414,6 +414,8 @@ final class CentralSchoolLoginTest extends TestCase
             'wsdl'=>'https://test-a.smartschool.be/Webservices/V3?wsdl','accesscode'=>'synthetic-soap','identifier'=>'username'])
             ->assertRedirect($base.'smartschool');
         $this->get($base.'smartschool')->assertOk()->assertDontSee('synthetic-client-secret')->assertDontSee('synthetic-soap');
+        $this->post($base.'smartschool/test',['_token'=>'csrf','check'=>'oauth'])->assertSessionHas('success');
+        $this->post($base.'smtp/test',['_token'=>'csrf','check'=>'mail'])->assertForbidden();
         self::assertSame('client-a',Central::oauth(1)['client_id']);
         self::assertFalse(Central::oauthReady(2));
     }

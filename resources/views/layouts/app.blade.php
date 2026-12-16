@@ -283,7 +283,7 @@
                                     @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.birthdays.manage'))
                                     <a href="{{ route('beheer.birthdays.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.birthdays.*') ? 'is-active' : '' }}" @if(request()->routeIs('beheer.birthdays.*')) aria-current="page" @endif>Verjaardagsberichten</a>
                                     @endif
-                                    @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.smartschool_test.send'))
+                                    @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.smartschool_test.send') && (!\App\Services\SchoolContext::mayManagePlatform(app(\App\Services\LibraryAccess::class)->staffId(request())??0) || !\Illuminate\Support\Facades\Schema::hasTable('school_connections') || request()->routeIs('beheer.smartschool-test.*')))
                                     <a href="{{ route('beheer.smartschool-test.create') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.smartschool-test.*') ? 'is-active' : '' }}">Smartschool-testbericht</a>
                                     @endif
                                     @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.sent_items.view') && (!\Illuminate\Support\Facades\Route::has('logs.index') || app(\App\Services\LibraryAccess::class)->role(request()) !== 'ict_coordinator' || session()->has('portal_preview')))

@@ -83,11 +83,44 @@ final class SchoolConnections
         $cfg=self::saved($id,'smtp');
         if (!$cfg && $id!==1) throw new \RuntimeException('SMTP ontbreekt voor deze school.');
         if (!$cfg || !app()->environment('production')) return Mail::getFacadeRoot();
+        return self::smtpMailer($cfg);
+    }
+
+    private static function smtpMailer(array $cfg)
+    {
         // Build a fresh transport. Never mutate the default mailer or global configuration.
         $mailer=Mail::build(['transport'=>'smtp','scheme'=>$cfg['scheme'],'host'=>$cfg['host'],
             'port'=>(int)$cfg['port'],'username'=>$cfg['username'],'password'=>$cfg['password'],
             'require_tls'=>true,'timeout'=>20]);
         $mailer->alwaysFrom($cfg['from_address'],$cfg['from_name']);
         return $mailer;
+    }
+
+    public static function checkSmtp(array $cfg): void
+    {
+        $transport=self::smtpMailer($cfg)->getSymfonyTransport();
+        try {
+            $transport->start();
+            $transport->executeCommand("NOOP\r\n",[250]);
+        } finally {
+            $transport->stop();
+        }
+    }
+
+    public static function checkSoap(array $cfg): void
+    {
+        $wsdl=$cfg['sync_wsdl']??$cfg['wsdl'];
+        $code=$cfg['sync_accesscode']??$cfg['accesscode'];
+        $client=new \SoapClient($wsdl,[
+            'trace'=>false,'exceptions'=>true,'connection_timeout'=>10,
+            'stream_context'=>stream_context_create(['http'=>['timeout'=>20,'follow_location'=>0],
+                'ssl'=>['verify_peer'=>true,'verify_peer_name'=>true]]),
+        ]);
+        $answer=$client->getAllGroupsAndClasses($code);
+        $xml=is_string($answer)?base64_decode($answer,true):false;
+        if (!$xml || strlen($xml)>10000000 || stripos($xml,'<!DOCTYPE')!==false || stripos($xml,'<!ENTITY')!==false
+            || @simplexml_load_string($xml,\SimpleXMLElement::class,LIBXML_NONET)===false) {
+            throw new \RuntimeException('Ongeldig antwoord');
+        }
     }
 }

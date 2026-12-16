@@ -26,6 +26,53 @@ final class PlatformSchoolsController extends Controller
         return (int)$access->staffId($request);
     }
 
+    public function testConnection(Request $request,LibraryAccess $access,int $school,string $kind)
+    {
+        $this->authorizePlatform($request,$access);
+        abort_if(\App\Services\LocalSchoolDemo::enabled(),403);
+        $target=redirect()->route('platform.connections',[$school,$kind]);
+        $cfg=SchoolConnections::saved($school,$kind);
+        if (!$cfg) return $target->withErrors(['test'=>'Sla eerst de instellingen op.']);
+        $action=$request->input('check');
+        abort_unless(in_array($action,$kind==='smartschool'?['oauth','soap']:['smtp','mail'],true),422);
+        if ($action==='oauth') {
+            $valid=filled($cfg['client_id']) && filled($cfg['client_secret']) && Central::platformHost($cfg['url'])
+                && (!Central::enabled() || Central::oauthReady($school));
+            return $valid ? $target->with('success','OAuth-instellingen zijn volledig. Alleen een echte aanmelding bevestigt of Smartschool de client accepteert.')
+                : $target->withErrors(['test'=>'Controleer de OAuth-client, het platform en de redirect URI.']);
+        }
+        abort_unless(app()->environment('production'),403);
+        if ($action==='mail') {
+            abort_unless($school===SchoolContext::id() && SchoolContext::canRunSchool($school)
+                && app(SchoolPortalSettings::class)->externalMessagesAllowed(),403);
+            $validation=Validator::make($request->only('recipient','confirm_send'),[
+                'recipient'=>'required|string|email:rfc|max:254','confirm_send'=>'accepted']);
+            if ($validation->fails()) return $target->withErrors(['test'=>'Vul één geldig e-mailadres in en bevestig de verzending.']);
+        }
+        try {
+            if ($action==='soap') {
+                SchoolConnections::checkSoap($cfg);
+                return $target->with('success','SOAP werkt. Smartschool gaf de groepen en klassen terug. Er is niets geïmporteerd.');
+            }
+            if ($action==='smtp') {
+                SchoolConnections::checkSmtp($cfg);
+                return $target->with('success','De SMTP-server antwoordt via een beveiligde verbinding. Er is geen mail verzonden.');
+            }
+            $recipient=$request->input('recipient');
+            $html='<div style="font:16px/1.6 Arial;color:#18344c;max-width:560px;margin:auto;border-top:5px solid #218566;padding:24px">'
+                .'<strong>'.e($cfg['from_name']).'</strong><h2>Testmail van het schoolportaal</h2>'
+                .'<p>Je ontvangt deze mail omdat een beheerder de mailinstellingen heeft getest.</p>'
+                .'<p>Afzender &middot; '.e($cfg['from_address']).'<br>Verzonden op '.now('Europe/Brussels')->format('d/m/Y H:i').' (Belgische tijd)</p></div>';
+            $sent=SchoolConnections::mailer()->html($html,fn($message)=>$message->to($recipient)->subject('Testmail schoolportaal'));
+            if (!$sent) throw new \RuntimeException('Verzending geannuleerd');
+            return $target->with('success','De SMTP-server heeft de testmail aanvaard. Controleer je inbox en spammap.');
+        } catch (\Throwable) {
+            return $target->withErrors(['test'=>$action==='soap'
+                ? 'SOAP-test mislukt. Controleer het WSDL-adres, de synchronisatiecode en het recht om groepen op te halen.'
+                : 'SMTP-test mislukt. Controleer de server, poort, beveiliging, gebruikersnaam en het wachtwoord.']);
+        }
+    }
+
     public function connections(Request $request,LibraryAccess $access,int $school,string $kind)
     {
         $actor=$this->authorizePlatform($request,$access);
