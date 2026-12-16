@@ -600,7 +600,7 @@ final class CentralSchoolLoginTest extends TestCase
         DB::table('users')->where('id',22)->update(['groupId'=>1]);
         $this->withSession($this->pending(2))->get(self::CALLBACK.'?code=demo-code&state='.self::STATE)
             ->assertRedirect(self::ORIGIN)->assertSessionHas('ss_user.local_staff_id',22)->assertSessionHas('ss_user.school_id',2);
-        Http::assertSent(fn($request)=>$request['client_id']==='client-b');
+        Http::assertSent(fn($request)=>$request->url()==='https://oauth.smartschool.be/OAuth/index/token' && $request['client_id']==='client-b');
     }
 
     public function test_queued_sync_rechecks_opt_in_before_reading_any_run(): void
