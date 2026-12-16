@@ -698,6 +698,26 @@ final class CentralSchoolLoginTest extends TestCase
         self::assertSame($source,json_decode(DB::table('ad_sync_settings')->where('school_id',1)->value('configuration'),true));
     }
 
+    public function test_ad_student_queries_use_bound_school_even_with_same_year_elsewhere(): void
+    {
+        DB::table('klassen')->insert([
+            ['id'=>201,'schoolid'=>1,'klasnaam'=>'1A'],
+            ['id'=>202,'schoolid'=>2,'klasnaam'=>'1B'],
+        ]);
+        DB::table('leerlingen')->insert([
+            ['id'=>301,'schoolid'=>1,'klasid'=>201,'voornaam'=>'Primary','naam'=>'Student','gebruikersnaam'=>'primary.test','geboortedatum'=>'2012-01-01','active'=>1],
+            ['id'=>302,'schoolid'=>2,'klasid'=>202,'voornaam'=>'Secondary','naam'=>'Student','gebruikersnaam'=>'secondary.test','geboortedatum'=>'2013-01-01','active'=>1],
+            ['id'=>303,'schoolid'=>2,'klasid'=>201,'voornaam'=>'Cross','naam'=>'Student','gebruikersnaam'=>'cross.test','geboortedatum'=>'2013-01-01','active'=>1],
+        ]);
+        $this->app->forgetScopedInstances();
+        app(SchoolContext::class)->bind(2);
+        $manual=\App\Services\AdManualStudent::students(['years'=>[1,2]]);
+        self::assertSame([302],$manual->pluck('id')->values()->all());
+        $preview=\App\Services\AdStudentPreview::students();
+        self::assertSame([302,303],$preview->pluck('id')->values()->all());
+        self::assertNull($preview->firstWhere('id',303)->klasnaam);
+    }
+
     public function test_secondary_ad_settings_are_scoped_and_legacy_writes_remain_blocked(): void
     {
         $this->prepareIctLogin();

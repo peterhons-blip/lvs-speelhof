@@ -337,8 +337,10 @@
     <p>Test één bestaande LVS-leerling. Verplaatsen gebruikt altijd de actuele LVS-klas; er wordt geen klas in LVS gewijzigd. Alleen een ICT-coördinator kan deze acties bevestigen.</p>
     @if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
     <form method="post" action="{{ route('beheer.ad.manual') }}">@csrf
+    @php($manualStudents=\App\Services\AdManualStudent::students($config))
+    @if($manualStudents->isEmpty())<p class="ad-field-help">{{ empty($config['years'])?'Selecteer eerst leerjaren onder Verbinding en bewaar de instellingen.':'Geen actieve leerlingen gevonden in de ingestelde leerjaren. Controleer de klassen en leerlingensynchronisatie.' }}</p>@endif
     <div class="library-field"><label for="ad-manual-student">Leerling</label><select required name="student_id" id="ad-manual-student"><option value="">Selecteer leerling</option>
-    @foreach(\App\Services\AdManualStudent::students($config) as $student)<option value="{{ $student->id }}">{{ $student->naam }} {{ $student->voornaam }} · {{ $student->klasnaam }} · {{ $student->gebruikersnaam }}</option>@endforeach
+    @foreach($manualStudents as $student)<option value="{{ $student->id }}">{{ $student->naam }} {{ $student->voornaam }} · {{ $student->klasnaam }} · {{ $student->gebruikersnaam }}</option>@endforeach
     </select></div>
     <div class="ad-actions"><button class="library-button ad-secondary" name="operation" value="move">Verplaats naar LVS-klas testen</button><button class="library-button ad-secondary" name="operation" value="transfer" @disabled($adSchool!==1)>Campusovergang testen</button><button class="library-button library-button-primary" name="operation" value="create">Toevoegen aan AD testen</button></div></form>
     <details class="ad-advanced" style="margin-top:20px"><summary>Nieuw account handmatig invoeren (zonder LVS-leerling)</summary>

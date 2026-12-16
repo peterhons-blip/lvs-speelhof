@@ -16,8 +16,8 @@ final class AdManualStudent
     public static function students(array $config)
     {
         return DB::table('leerlingen as l')->join('klassen as k',function($join){
-            $join->on('k.id','=','l.klasid')->where('k.schoolid',1);
-        })->where('l.schoolid',1)->where('l.active',1)->orderBy('l.naam')->orderBy('l.voornaam')
+            $join->on('k.id','=','l.klasid')->where('k.schoolid',SchoolContext::id());
+        })->where('l.schoolid',SchoolContext::id())->where('l.active',1)->orderBy('l.naam')->orderBy('l.voornaam')
           ->get(['l.id','l.gebruikersnaam','l.voornaam','l.naam','k.klasnaam'])
           ->filter(fn($s)=>in_array(AdStudentPreview::classYear($s->klasnaam),array_map('intval',$config['years']),true));
     }

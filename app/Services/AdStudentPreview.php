@@ -54,15 +54,20 @@ final class AdStudentPreview
         return $ad;
     }
 
+    public static function students()
+    {
+        return DB::table('leerlingen as l')->leftJoin('klassen as k',function($join){
+            $join->on('k.id','=','l.klasid')->where('k.schoolid',SchoolContext::id());
+        })->where('l.schoolid',SchoolContext::id())->where('l.active',1)->orderBy('l.id')->get(['l.id','l.gebruikersnaam','l.voornaam','l.naam','k.klasnaam']);
+    }
+
     public static function compare(array $config): array
     {
         $years=array_map('intval',$config['years']??[]);
         if (!$years || array_diff($years,[1,2,3,4,5,6,7])) throw new \RuntimeException('Ongeldig schoolbereik.');
         if (!SchoolContext::canRunSchool(SchoolContext::id()) || LocalSchoolDemo::enabled()) throw new \RuntimeException('AD-controle niet vrijgegeven.');
         if (PHP_OS_FAMILY!=='Windows') throw new \RuntimeException('AD-controle vereist Windows met de ActiveDirectory PowerShell-module.');
-        $students=DB::table('leerlingen as l')->leftJoin('klassen as k',function($join){
-            $join->on('k.id','=','l.klasid')->where('k.schoolid',1);
-        })->where('l.schoolid',1)->where('l.active',1)->orderBy('l.id')->get(['l.id','l.gebruikersnaam','l.voornaam','l.naam','k.klasnaam']);
+        $students=self::students();
         if (!$students->count()) throw new \RuntimeException('Geen actieve leerlingen gevonden. Controle afgebroken.');
         $ad=self::readDirectory($config,false);
         if (!isset($ad['users'],$ad['ous'],$ad['groups']) || !is_array($ad['users']) || !is_array($ad['ous']) || !is_array($ad['groups'])) throw new \RuntimeException('AD gaf geen volledige inventaris terug.');
