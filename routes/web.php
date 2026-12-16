@@ -36,9 +36,9 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
     Route::get('/platform/scholen/nieuw',[\App\Http\Controllers\PlatformSchoolsController::class,'create'])->name('platform.schools.create');
     Route::post('/platform/scholen',[\App\Http\Controllers\PlatformSchoolsController::class,'store'])->middleware('throttle:5,1')->name('platform.schools.store');
     Route::post('/platform/scholen/{school}/koppeling/{kind}/test',[\App\Http\Controllers\PlatformSchoolsController::class,'testConnection'])
-        ->whereNumber('school')->whereIn('kind',['smartschool','smtp'])->middleware('throttle:5,1')->name('platform.connections.test');
+        ->whereNumber('school')->whereIn('kind',['smartschool','smtp'])->middleware('throttle:5,1,school-connection-test')->name('platform.connections.test');
     Route::match(['get','post'],'/platform/scholen/{school}/koppeling/{kind}',[\App\Http\Controllers\PlatformSchoolsController::class,'connections'])
-        ->whereNumber('school')->whereIn('kind',['smartschool','smtp'])->middleware('throttle:30,1')->name('platform.connections');
+        ->whereNumber('school')->whereIn('kind',['smartschool','smtp'])->middleware('throttle:30,1,school-connection-form')->name('platform.connections');
     Route::get('/platform/scholen/{school}/instellen',[\App\Http\Controllers\PlatformSchoolsController::class,'edit'])->whereNumber('school')->name('platform.schools.edit');
     Route::post('/platform/scholen/{school}/instellen',[\App\Http\Controllers\PlatformSchoolsController::class,'update'])->whereNumber('school')->middleware('throttle:10,1')->name('platform.schools.update');
     Route::post('/platform/scholen/{school}/smartschool-opvraag',[\App\Http\Controllers\PlatformSchoolsController::class,'discoverSmartschool'])->whereNumber('school')->middleware('throttle:5,1')->name('platform.schools.discover');
