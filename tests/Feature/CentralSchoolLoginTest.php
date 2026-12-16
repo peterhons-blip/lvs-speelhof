@@ -775,4 +775,19 @@ final class CentralSchoolLoginTest extends TestCase
         $this->assertDatabaseHas('users',['id'=>22,'groupId'=>2,'allowed_login'=>0,'smartschool_active'=>1]);
         $this->assertDatabaseHas('staff_direct_imports',['user_id'=>22,'school_id'=>2]);
     }
+
+    public function test_staff_account_page_uses_configured_campus_names_even_when_school_is_not_released(): void
+    {
+        $this->installLinks();
+        (require database_path('migrations/2026_12_16_234000_create_staff_direct_imports.php'))->up();
+        DB::table('scholen')->where('id',2)->update(['schoolnaam'=>'Testschool']);
+        DB::table('school_portal_settings')->where('school_id',2)->update(['school_name'=>'Testschool','campus'=>'Campus B']);
+        DB::table('scholen')->insert(['id'=>3,'schoolnaam'=>'Testschool']);
+        DB::table('school_portal_settings')->insert(['school_id'=>3,'school_name'=>'Testschool','campus'=>'Campus C',
+            'portal_slug'=>'testschool-c','smartschool_host'=>'test-c.smartschool.be','modules'=>'[]']);
+        $this->withSession(['ss_user'=>$this->identity(1)])
+            ->get(self::ORIGIN.'/platform/scholen/accounts')->assertOk()
+            ->assertViewHas('schools',fn($schools)=>$schools->get(2)==='Testschool Campus B' && $schools->get(3)==='Testschool Campus C')
+            ->assertSee('Testschool Campus B')->assertSee('Testschool Campus C');
+    }
 }

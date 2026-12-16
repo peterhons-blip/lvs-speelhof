@@ -246,7 +246,17 @@ final class PlatformSchoolsController extends Controller
             StaffSchoolLinks::link($data['accounts'],$actor);
             return back()->with('success','Accounts gekoppeld. Wisselen kan via de schoolnaam bovenaan.');
         }
-        $schools=DB::table('scholen')->orderBy('schoolnaam')->pluck('schoolnaam','id');
+        // Use the same presentation names as the school cards, including campuses
+        // in preparation that do not appear in the released school directory.
+        $configured=Schema::hasTable('school_portal_settings')
+            ? DB::table('school_portal_settings')->get(['school_id','school_name','campus'])->keyBy('school_id')
+            : collect();
+        $schools=DB::table('scholen')->get(['id','schoolnaam'])->mapWithKeys(function($school)use($configured){
+            $id=(int)$school->id;
+            $settings=$configured->get($id);
+            return [$id=>SchoolPortalSettings::displayName($settings?->school_name??$school->schoolnaam,
+                $settings?->campus??($id===1?config('portal_tenancy.campus'):null))];
+        })->sort(SORT_NATURAL|SORT_FLAG_CASE);
         $links=DB::table('staff_school_links')->get();
         $staff=StaffSchoolLinks::candidates()->orderBy('u.name')->orderBy('u.voornaam')->get()->keyBy('id');
         $available=$staff->except($links->pluck('user_id')->all())->groupBy('schoolid');
