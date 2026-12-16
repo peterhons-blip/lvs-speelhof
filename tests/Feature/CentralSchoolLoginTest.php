@@ -100,6 +100,7 @@ final class CentralSchoolLoginTest extends TestCase
                 ]);
             }
         });
+        Route::get('/__central/dashboard',fn()=>view('home'))->middleware('web');
         Route::get('/__central/context',function(){
             return response()->json(['school'=>SchoolContext::id(),'identity'=>session('ss_user')]);
         })->middleware('web');
@@ -699,6 +700,41 @@ final class CentralSchoolLoginTest extends TestCase
             ->assertSessionHas('ss_user.central_verified_at',$root['central_verified_at'])
             ->assertSessionMissing('ss_user.link_uuid')->assertSessionMissing('previous_school_filter');
         Http::assertNothingSent();
+    }
+
+    public function test_dashboard_prefers_the_school_logo_to_the_portal_mark(): void
+    {
+        config(['portal_tenancy.logo'=>'images/logo.jpg']);
+        $this->withSession(['ss_user'=>$this->identity(1)])
+            ->get(self::ORIGIN.'/__central/dashboard')->assertOk()
+            ->assertSee('src="'.asset('images/logo.jpg').'" alt="" class="portal-dashboard-brand-image"',false);
+    }
+
+    public function test_platform_shortcut_returns_to_directly_authenticated_primary_admin(): void
+    {
+        \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
+        $linked=\App\Services\StaffSchoolLinks::resolve($this->identity(1),2);
+        $this->withSession(['ss_user'=>$linked,'_token'=>'csrf'])
+            ->get(self::ORIGIN.'/__central/dashboard')->assertOk()
+            ->assertSee('name="platform_management"',false);
+        $this->get(self::ORIGIN.'/platform/scholen')->assertForbidden();
+        $this->post(self::ORIGIN.'/scholen-kiezen/1',['_token'=>'csrf','platform_management'=>1])
+            ->assertRedirect(self::ORIGIN.'/platform/scholen')
+            ->assertSessionHas('ss_user.local_staff_id',11)->assertSessionMissing('ss_user.link_uuid');
+        $this->get(self::ORIGIN.'/platform/scholen')->assertOk();
+    }
+
+    public function test_platform_shortcut_cannot_elevate_a_secondary_login_or_revoked_admin(): void
+    {
+        \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
+        $this->withSession(['ss_user'=>$this->identity(2),'_token'=>'csrf'])
+            ->get(self::ORIGIN.'/__central/dashboard')->assertOk()
+            ->assertDontSee('name="platform_management"',false);
+        $this->post(self::ORIGIN.'/scholen-kiezen/1',['_token'=>'csrf','platform_management'=>1])->assertForbidden();
+        $linked=\App\Services\StaffSchoolLinks::resolve($this->identity(1),2);
+        config(['portal_tenancy.platform_admin_ids'=>'']);
+        $this->withSession(['ss_user'=>$linked,'_token'=>'csrf'])
+            ->post(self::ORIGIN.'/scholen-kiezen/1',['_token'=>'csrf','platform_management'=>1])->assertForbidden();
     }
 
     public function test_a_link_does_not_confer_platform_management_from_a_secondary_login(): void

@@ -48,7 +48,7 @@
                     <p>Welkom in {{ $schoolBrand['name'] }}. Beheer leerlinginformatie, aanvragen en schooladministratie vanuit één centrale omgeving.</p>
                 </div>
                 <div class="portal-dashboard-brand" aria-hidden="true">
-                    @if($schoolBrand['mark_url']||$schoolBrand['logo_url'])<img src="{{ $schoolBrand['mark_url']?:$schoolBrand['logo_url'] }}" alt="" class="portal-dashboard-brand-image">@endif
+                    @if($schoolBrand['mark_url']||$schoolBrand['logo_url'])<img src="{{ $schoolBrand['logo_url']?:$schoolBrand['mark_url'] }}" alt="" class="portal-dashboard-brand-image">@endif
                 </div>
             </div>
 

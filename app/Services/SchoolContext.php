@@ -75,7 +75,13 @@ final class SchoolContext
     public static function mayManagePlatform(int $staffId): bool
     {
         if (self::id()!==1 || $staffId<1 || (request()->hasSession() && request()->session()->has('ss_user.link_uuid'))) return false;
+        return self::isPlatformAdminId($staffId);
+    }
+
+    /** Explicit allowlist only; this does not authorize a platform request. */
+    public static function isPlatformAdminId(int $staffId): bool
+    {
         $allowed=array_filter(array_map('trim',explode(',',(string)config('portal_tenancy.platform_admin_ids'))),fn($id)=>ctype_digit($id));
-        return in_array((string)$staffId,$allowed,true);
+        return $staffId>0 && in_array((string)$staffId,$allowed,true);
     }
 }

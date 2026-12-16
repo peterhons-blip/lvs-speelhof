@@ -163,6 +163,20 @@ final class CentralSchoolSession
         return is_array($identity) && ($identity['school_id']??null)===$school?self::verifiedStaff($identity):null;
     }
 
+    /** A linked campus may return to its original, independently verified platform admin.
+     * This is only a switch capability, not authorization in the secondary school.
+     */
+    public static function canReturnToPlatform(Request $request): bool
+    {
+        if (!self::enabled() || $request->session()->has('portal_preview')) return false;
+        $current=$request->session()->get('ss_user');
+        if (!is_array($current) || ($current['school_id']??0)<=1 || !isset($current['link_uuid'])) return false;
+        $primary=self::account($request,1);
+        return $primary!==null && !isset($primary['link_uuid'])
+            && SchoolContext::isPlatformAdminId($primary['local_staff_id'])
+            && mb_strtolower($primary['groupname'])===mb_strtolower(LibraryAccess::ROLES['ict_coordinator']);
+    }
+
     public static function choices(Request $request): Collection
     {
         return self::schools()->map(function($school)use($request){

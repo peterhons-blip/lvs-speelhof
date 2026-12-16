@@ -26,7 +26,7 @@
     @if($schoolBrand['favicon_url'])<link rel="icon" type="{{ $schoolBrand['favicon_type'] }}" href="{{ $schoolBrand['favicon_url'] }}">@endif
     @if($schoolBrand['mark_url'])<link rel="apple-touch-icon" href="{{ $schoolBrand['mark_url'] }}">@endif
     <link rel="stylesheet" href="{{ asset('css/lvs.css') }}">
-    <link rel="stylesheet" href="{{ asset('css/portal.css') }}?v=60">
+    <link rel="stylesheet" href="{{ asset('css/portal.css') }}?v=61">
     <link rel="stylesheet" href="{{ asset('css/lvs-modern.css') }}?v=6">
     @stack('styles')
 </head>
@@ -61,6 +61,11 @@
                 @endif
                 @if(!session('portal_preview') && app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && \App\Services\SchoolContext::mayManagePlatform(app(\App\Services\LibraryAccess::class)->staffId(request())??0))
                     <a href="{{ route('platform.schools.index') }}" class="portal-logout portal-platform-link" @if(request()->routeIs('platform.*') && !request()->routeIs('platform.connections')) aria-current="page" @endif>Platformbeheer</a>
+                @elseif(\App\Services\CentralSchoolSession::canReturnToPlatform(request()))
+                    <form method="post" action="{{ route('central.schools.select',1) }}">
+                        @csrf
+                        <button type="submit" name="platform_management" value="1" class="portal-logout portal-platform-link" title="Ga naar Platformbeheer via je aangemelde Speelhof-account">Platformbeheer</button>
+                    </form>
                 @endif
                 <a href="{{ route('logout') }}" class="portal-logout">Uitloggen</a>
             </div>

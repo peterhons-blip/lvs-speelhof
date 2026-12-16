@@ -58,6 +58,11 @@ final class CentralSchoolController extends Controller
     {
         $this->authorizeChoice($request);
         abort_unless(Central::school($school),404);
+        if ($request->boolean('platform_management')) {
+            abort_unless($school===1 && Central::canReturnToPlatform($request),403);
+            abort_unless(Central::switchTo($request,1),403);
+            return redirect()->route('platform.schools.index');
+        }
         $demoRole=$request->input('as','colleague');
         abort_unless(is_string($demoRole) && in_array($demoRole,['colleague','ict','teacher'],true),422);
         if (!$request->boolean('reauth') && Central::switchTo($request,$school)) {

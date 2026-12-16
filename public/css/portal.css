@@ -1154,6 +1154,8 @@ a.portal-page-link:hover,a.portal-page-link:focus-visible{border-color:#81b7c5;b
 
 /* Platform-wide administration belongs in the account bar, not the school navigation. */
 .portal-platform-link{margin-left:0;white-space:nowrap}
+button.portal-platform-link{background:transparent;cursor:pointer;font-family:inherit}
+button.portal-platform-link:hover,button.portal-platform-link:focus-visible{background:rgba(255,255,255,.13)}
 .portal-platform-link[aria-current="page"]{background:rgba(255,255,255,.17);border-color:#BCDCDD}
 
 /* Single-domain school choice and dedicated school login. */
