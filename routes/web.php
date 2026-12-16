@@ -48,6 +48,7 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
     Route::get('/platform/scholen/{school}/instellen',[\App\Http\Controllers\PlatformSchoolsController::class,'edit'])->whereNumber('school')->name('platform.schools.edit');
     Route::post('/platform/scholen/{school}/instellen',[\App\Http\Controllers\PlatformSchoolsController::class,'update'])->whereNumber('school')->middleware('throttle:10,1')->name('platform.schools.update');
     Route::post('/platform/scholen/{school}/smartschool-opvraag',[\App\Http\Controllers\PlatformSchoolsController::class,'discoverSmartschool'])->whereNumber('school')->middleware('throttle:5,1')->name('platform.schools.discover');
+    Route::match(['get','post'],'/platform/scholen/{school}/personeelsgroepen',[\App\Http\Controllers\PlatformSchoolsController::class,'staffGroups'])->whereNumber('school')->middleware('throttle:20,1')->name('platform.schools.staff-groups');
     Route::post('/platform/scholen/{school}/taken',[\App\Http\Controllers\PlatformSchoolsController::class,'updateTasks'])->whereNumber('school')->middleware('throttle:10,1')->name('platform.schools.tasks.update');
     Route::get('/platform/scholen/{school}/logo',[\App\Http\Controllers\PlatformSchoolsController::class,'logo'])->whereNumber('school')->name('platform.schools.logo');
     Route::post('/platform/scholen/{school}/logo',[\App\Http\Controllers\PlatformSchoolsController::class,'uploadLogo'])->whereNumber('school')->middleware('throttle:10,1')->name('platform.schools.logo.upload');

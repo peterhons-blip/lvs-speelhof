@@ -48,7 +48,7 @@ final class SchoolReadiness
             $sync=(object)['teacher_group'=>array_search('leerkracht',$active['groups'],true),
                 'administration_group'=>array_search('administratie',$active['groups'],true),
                 'service_accounts'=>implode("\n",$active['service_accounts']),'student_class_codes'=>'',
-                'groups'=>$active['groups']];
+                'groups'=>$active['groups'],'min_teachers'=>$active['min_teachers'],'min_administration'=>$active['min_administration'],'min_total'=>$active['min_total']];
         }
         $host=$id===1?CentralSchoolSession::school(1)?->host:DB::table('school_portal_settings')->where('school_id',$id)->value('smartschool_host');
         $wsdl=$cfg['sync_wsdl']??$cfg['wsdl']??'';
@@ -59,6 +59,7 @@ final class SchoolReadiness
         }
         $classes=SchoolPortalSettings::splitIdentifiers($sync->student_class_codes);
         if ((!$classes && $id!==1) || !$sync->teacher_group || !$sync->administration_group || $sync->teacher_group===$sync->administration_group) throw new \RuntimeException();
+        $sync->groups=StaffSyncSources::active($sync->groups??[$sync->teacher_group=>'leerkracht',$sync->administration_group=>'administratie'],$id);
         $client=new \SoapClient($wsdl,['trace'=>false,'exceptions'=>true,'connection_timeout'=>8,
             'stream_context'=>stream_context_create(['http'=>['timeout'=>12,'follow_location'=>0]])]);
         $code=$cfg['sync_accesscode']??$cfg['accesscode'];
@@ -81,8 +82,13 @@ final class SchoolReadiness
             }
             return $names;
         };
-        $teachers=$read($sync->teacher_group,true);
-        $admin=$read($sync->administration_group,true);
+        $teachers=[];$admin=[];
+        foreach ($sync->groups as $group=>$role) {
+            $members=$read((string)$group,true);
+            if (!$members) throw new \RuntimeException('Lege personeelsgroep.');
+            if ($role==='leerkracht') $teachers+=$members;
+            else $admin+=$members;
+        }
         $total=count($teachers+$admin);
         $students=[];
         $empty=0;

@@ -822,4 +822,50 @@ final class CentralSchoolLoginTest extends TestCase
         $this->get($url)->assertOk()->assertSee('Zoekactie niet gelukt')->assertSee('Smartschool antwoordde met foutcode 3.')->assertSee('missing.test');
         $this->assertDatabaseCount('staff_direct_imports',0);
     }
+
+    public function test_platform_admin_can_add_and_activate_school_two_staff_sources_without_switching(): void
+    {
+        (require database_path('migrations/2026_12_11_160000_create_school_staff_sync_sources.php'))->up();
+        (require database_path('migrations/2026_12_08_050000_create_school_sync_settings.php'))->up();
+        DB::table('school_sync_settings')->insert(['school_id'=>2,'teacher_group'=>'staff','administration_group'=>'office',
+            'student_class_codes'=>'A1','min_teachers'=>1,'min_administration'=>1,'min_total'=>2,'service_accounts'=>'ict']);
+        $primary=['Teachers A'=>'leerkracht','Office A'=>'administratie'];
+        \App\Services\StaffSyncSources::stage($primary,1);
+        \App\Services\StaffSyncSources::recordPreview($primary,'ok',1);
+        self::assertTrue(\App\Services\StaffSyncSources::activate(1));
+        $proposed=['staff'=>'leerkracht','office'=>'administratie','Campus Speelhof'=>'administratie'];
+        $service=\Mockery::mock(\App\Services\PlatformStaffGroups::class)->makePartial();
+        $service->shouldReceive('preview')->once()->with(2,$proposed)->andReturn('3 unieke accounts');
+        $this->app->instance(\App\Services\PlatformStaffGroups::class,$service);
+        $url=self::ORIGIN.'/platform/scholen/2/personeelsgroepen';
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf'])
+            ->get($url)->assertOk()->assertSee('Personeelsgroepen beheren');
+        $rows=collect($proposed)->map(fn($role,$name)=>compact('name','role'))->values()->all();
+        $this->post($url,['_token'=>'csrf','action'=>'stage','groups'=>$rows])->assertRedirect($url);
+        self::assertSame($proposed,\App\Services\StaffSyncSources::pending(2));
+        self::assertSame(['staff'=>'leerkracht','office'=>'administratie'],$service->groups(2));
+        $activate=['_token'=>'csrf','action'=>'activate','confirm'=>'1','hash'=>\App\Services\StaffSyncSources::hash($proposed)];
+        $this->post($url,$activate)->assertStatus(409);
+        $this->post($url,['_token'=>'csrf','action'=>'preview'])->assertRedirect($url);
+        $this->post($url,$activate)->assertRedirect($url);
+        self::assertSame($proposed,$service->groups(2));
+        self::assertSame($primary,\App\Services\StaffSyncSources::active([],1));
+        $this->assertDatabaseHas('school_portal_audit',['school_id'=>2,'event'=>'staff_groups_activated']);
+        $this->assertDatabaseCount('users',2);
+        Http::assertNothingSent();
+    }
+
+    public function test_platform_group_preview_counts_unique_members_and_rejects_student_groups(): void
+    {
+        $service=new \App\Services\PlatformStaffGroups;
+        $client=new class {
+            public function getAllAccountsExtended($code,$group,$recursive) {
+                return [['gebruikersnaam'=>$group==='extra'?'office':$group,'basisrol'=>$group==='students'?'leerling':'leerkracht']];
+            }
+        };
+        $sync=(object)['min_teachers'=>1,'min_administration'=>1,'min_total'=>2];
+        self::assertStringContainsString('Totaal: 2 unieke accounts',$service->check($client,'synthetic',$sync,['staff'=>'leerkracht','office'=>'administratie','extra'=>'administratie']));
+        $this->expectException(\RuntimeException::class);
+        $service->check($client,'synthetic',$sync,['staff'=>'leerkracht','students'=>'administratie']);
+    }
 }

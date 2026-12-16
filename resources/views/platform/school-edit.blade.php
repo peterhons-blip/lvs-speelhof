@@ -124,6 +124,13 @@
                 <p><label><input type="checkbox" id="ss-automatic" name="all_classes" value="1" @checked(!filled(old('student_class_codes',$sync->student_class_codes)))> Automatisch alle officiële klassen opnemen, ook nieuwe klassen.</label></p>
                 <small>Een handmatige selectie vervangt deze automatische keuze. Bij automatisch ophalen blijft het veld met klascodes leeg.</small>
                 @endif
+                @if($central && !$demo && \App\Services\StaffSyncSources::ready() && filled($sync->teacher_group??null) && filled($sync->administration_group??null))
+                    <div class="platform-info">
+                        <strong>Alle personeelsgroepen voor deze campus</strong>
+                        <p>Voeg extra groepen toe, bijvoorbeeld voor ICT-medewerkers van een andere campus. De ICT-keuzelijst en de personeelssynchronisatie gebruiken dezelfde actieve groepen.</p>
+                        <a class="library-button library-button-secondary" href="{{ route('platform.schools.staff-groups',$record->id) }}">Personeelsgroepen beheren</a>
+                    </div>
+                @endif
                 <p id="ss-current-groups" class="platform-muted">Leerkrachten · {{ old('teacher_group',$sync->teacher_group??'') ?: 'Geen groep gekozen' }}<br>Administratie · {{ old('administration_group',$sync->administration_group??'') ?: 'Geen groep gekozen' }}</p>
                 <div id="ss-directory" hidden>
                     <div class="platform-grid">

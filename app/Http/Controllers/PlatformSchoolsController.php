@@ -330,6 +330,70 @@ final class PlatformSchoolsController extends Controller
         return redirect()->route('platform.schools.edit',$id)->with('success','School geregistreerd als geblokkeerde omgeving. Stel de modules en koppelingen verder in.');
     }
 
+    public function staffGroups(Request $request,LibraryAccess $access,int $school,\App\Services\PlatformStaffGroups $groups)
+    {
+        $actor=$this->authorizePlatform($request,$access);
+        abort_unless(Central::enabled() && StaffSyncSources::ready() && Schema::hasTable('school_sync_settings')
+            && !\App\Services\LocalSchoolDemo::enabled(),409);
+        $record=DB::table('scholen')->where('id',$school)->first();
+        abort_unless($record,404);
+        try {
+            $active=$groups->groups($school);
+        } catch (\Throwable) {
+            return redirect()->route('platform.schools.edit',$school)->withErrors(['teacher_group'=>'Bewaar eerst de twee hoofdgroepen en synchronisatie-instellingen.']);
+        }
+        $back=fn()=>redirect()->route('platform.schools.staff-groups',$school);
+        if ($request->isMethod('post')) {
+            $action=$request->validate(['action'=>'required|in:stage,preview,activate'])['action'];
+            if ($action==='stage') {
+                $data=$request->validate(['groups'=>'required|array|min:2|max:50',
+                    'groups.*.name'=>'required|string|max:200','groups.*.role'=>'required|in:leerkracht,administratie']);
+                $proposed=StaffSyncSources::normalize($data['groups']);
+                DB::transaction(function()use($school,$actor,$proposed){
+                    DB::table('scholen')->where('id',$school)->lockForUpdate()->first();
+                    StaffSyncSources::stage($proposed,$school);
+                    StaffSchoolLinks::audit($school,$actor,'staff_groups_proposed',['groups']);
+                });
+                return $back()->with('success','Voorstel opgeslagen. Test eerst de groepen.');
+            }
+            abort_if(\App\Services\SchoolReadiness::state($school)==='blocked',403);
+            $pending=StaffSyncSources::pending($school);
+            abort_unless($pending,409,'Geen voorstel om te testen of activeren.');
+            if ($action==='preview') {
+                try {
+                    $result=$groups->preview($school,$pending);
+                    StaffSyncSources::recordPreview($pending,$result,$school);
+                    return $back()->with('success','Groepen getest. Controleer het resultaat en activeer het voorstel.');
+                } catch (\Throwable) {
+                    DB::table(StaffSyncSources::TABLE)->where('school_id',$school)
+                        ->where('pending_groups',json_encode($pending,JSON_THROW_ON_ERROR))
+                        ->update(['preview_hash'=>null,'preview_result'=>null,'updated_at'=>now()]);
+                    return $back()->withErrors(['groups'=>'Test mislukt. Controleer of alle groepen bestaan, alleen personeel bevatten en de minimumaantallen gehaald worden.']);
+                }
+            }
+            $data=$request->validate(['confirm'=>'accepted','hash'=>'required|string|size:64']);
+            DB::transaction(function()use($school,$actor,$data){
+                DB::table('scholen')->where('id',$school)->lockForUpdate()->first();
+                $current=StaffSyncSources::pending($school);
+                abort_unless($current && hash_equals(StaffSyncSources::hash($current),$data['hash']) && StaffSyncSources::activate($school),409,'Test het actuele voorstel eerst.');
+                if ($school>1) DB::table('school_sync_settings')->where('school_id',$school)->update([
+                    'teacher_group'=>(string)array_search('leerkracht',$current,true),
+                    'administration_group'=>(string)array_search('administratie',$current,true),'updated_at'=>now(),
+                ]);
+                StaffSchoolLinks::audit($school,$actor,'staff_groups_activated',['groups']);
+            });
+            return $back()->with('success','Personeelsgroepen actief voor deze campus. De ICT-keuzelijst gebruikt deze bronnen nu ook.');
+        }
+        $settings=DB::table('school_portal_settings')->where('school_id',$school)->first(['school_name','campus']);
+        $name=SchoolPortalSettings::displayName($settings?->school_name??$record->schoolnaam,$settings?->campus??($school===1?config('portal_tenancy.campus'):null));
+        $profile=SchoolConnections::saved($school,'smartschool');
+        $host=$profile?parse_url($profile['url'],PHP_URL_HOST):null;
+        $path=$profile?substr($profile['sync_wsdl']??$profile['wsdl'],strlen($profile['url'])):null;
+        $pending=StaffSyncSources::pending($school);
+        $state=StaffSyncSources::row($school);
+        return response()->view('platform.staff-groups',compact('school','name','active','pending','state','host','path'))->header('Cache-Control','private, no-store');
+    }
+
     public function edit(Request $request,LibraryAccess $access,int $school)
     {
         $this->authorizePlatform($request,$access);
@@ -362,6 +426,11 @@ final class PlatformSchoolsController extends Controller
             if (Schema::hasColumn('school_portal_settings','portal_slug')) $columns[]='portal_slug';
             $settings=DB::table('school_portal_settings')->where('school_id',$school)->first($columns);
             $selected=$settings?json_decode($settings->modules,true,512,JSON_THROW_ON_ERROR):[];
+            if ($sync && StaffSyncSources::row($school)?->active_groups!==null) {
+                $activeGroups=StaffSyncSources::active([],$school);
+                $sync->teacher_group=(string)array_search('leerkracht',$activeGroups,true);
+                $sync->administration_group=(string)array_search('administratie',$activeGroups,true);
+            }
         }
         $syncReady=Schema::hasTable('school_sync_settings');
         $tasksReady=Schema::hasTable('school_task_settings');
@@ -463,6 +532,12 @@ final class PlatformSchoolsController extends Controller
         ]);
         if ($validator->fails()) return back()->withErrors($validator)->withInput($request->except(['oauth_client_secret','soap_accesscode']));
         $data=$validator->validated();
+        if (StaffSyncSources::row($school)?->active_groups!==null && !empty($data['teacher_group']) && !empty($data['administration_group'])) {
+            $active=StaffSyncSources::active([],$school);
+            if ($data['teacher_group']!==(string)array_search('leerkracht',$active,true) || $data['administration_group']!==(string)array_search('administratie',$active,true)) {
+                return back()->withErrors(['teacher_group'=>'Wijzig actieve personeelsgroepen via Personeelsgroepen beheren.'])->withInput($request->except(['oauth_client_secret','soap_accesscode']));
+            }
+        }
         if (!empty($data['teacher_group']) || !empty($data['administration_group']) || !empty($data['student_class_codes'])) {
             if (!Schema::hasTable('school_sync_settings') || empty($data['teacher_group']) || empty($data['administration_group']) || !SchoolPortalSettings::splitIdentifiers($data['student_class_codes']??null) || empty($data['min_teachers']) || empty($data['min_administration']) || empty($data['min_total'])) return back()->withErrors(['teacher_group'=>'Vul beide groepen, de drie minimumaantallen en de gecontroleerde klascodes in.'])->withInput($request->except(['oauth_client_secret','soap_accesscode']));
             foreach (SchoolPortalSettings::splitIdentifiers($data['student_class_codes']) as $code) if(mb_strlen($code)>200 || preg_match('/[\x00-\x1f\x7f]/',$code)) return back()->withErrors(['student_class_codes'=>'Een klascode is ongeldig.'])->withInput($request->except(['oauth_client_secret','soap_accesscode']));
