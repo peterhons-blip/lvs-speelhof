@@ -8,6 +8,8 @@
 .link-grid select,.link-grid input[type=text]{display:block;width:100%;margin-top:8px;padding:12px;border:1px solid #b8cbd0;border-radius:9px}
 .link-confirm{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between}
 .link-row{border-top:1px solid #dce5e8;padding:16px 0}
+.link-alert{padding:14px 16px;margin:16px 0;border-radius:9px;border:1px solid #e6b5b5;background:#fff2f2;color:#8d2632;line-height:1.55;overflow-wrap:anywhere}
+#smartschool-zoeken{scroll-margin-top:110px}
 </style>
 @endpush
 @section('content')
@@ -38,6 +40,9 @@
             </div>
             <button type="submit" class="library-button library-button-secondary">Zoeken in Smartschool</button>
         </form>
+        @if(session('staff_lookup_error'))
+            <div class="link-alert" role="alert"><strong>Zoekactie niet gelukt</strong><div>{{ session('staff_lookup_error') }}</div></div>
+        @endif
         @if($found=session('staff_lookup'))
             <div class="link-row">
                 <h3>{{ $found['person']['first'] }} {{ $found['person']['last'] }}</h3>

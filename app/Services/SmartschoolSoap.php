@@ -243,6 +243,11 @@ class SmartschoolSoap
         return $codes[$code] ?? null;
     }
 
+    public function getStaffByUsername(string $username,array $excluded=[]): ?array
+    {
+        return app(StaffDirectImports::class)->lookupWithClient($this->client,$this->accesscode,$username,$excluded);
+    }
+
     public function getUserDetails(string $userIdentifier)
     {
         return $this->client->getUserDetails(

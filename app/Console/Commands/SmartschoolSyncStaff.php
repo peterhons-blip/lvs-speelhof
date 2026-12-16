@@ -144,14 +144,13 @@ class SmartschoolSyncStaff extends Command
         // alone as departure. Keep group safety thresholds based on the original lists.
         $directVerified=[];$directUnverified=[];
         if (DB::getSchemaBuilder()->hasTable('staff_direct_imports')) {
-            $direct=app(\App\Services\StaffDirectImports::class);
             foreach (DB::table('staff_direct_imports')->where('school_id',$schoolId)->get() as $import) {
                 $username=$import->username;
                 $local=$existing[$username]??null;
                 if (!$local || (int)$local->id!==(int)$import->user_id) continue;
                 try {
                     if ($import->host!==\App\Services\StaffDirectImports::host($schoolId)) throw new \RuntimeException();
-                    $person=$direct->parse($soap->getUserDetails($username),$username,$serviceAccounts);
+                    $person=$soap->getStaffByUsername($username,$serviceAccounts);
                 } catch (\Throwable) {
                     $this->warn('Een afzonderlijk toegevoegd personeelsaccount kon niet gecontroleerd worden. De bestaande registratie vervalt na 36 uur zonder bevestiging.');
                     $directUnverified[]=$username;

@@ -734,7 +734,7 @@ final class CentralSchoolLoginTest extends TestCase
         $url=self::ORIGIN.'/platform/scholen/accounts';
         $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf'])
             ->post($url,['_token'=>'csrf','staff_lookup_action'=>'search','school'=>2,'username'=>'extra.collega'])
-            ->assertRedirect($url)->assertSessionHas('staff_lookup.person.username','extra.collega');
+            ->assertRedirect($url.'#smartschool-zoeken')->assertSessionHas('staff_lookup.person.username','extra.collega');
         $this->assertDatabaseMissing('users',['smartschool_gebruikersnaam'=>'extra.collega']);
         $this->post($url,['_token'=>'csrf','staff_lookup_action'=>'import','school'=>2,'username'=>'extra.collega',
             'role'=>'ict_coordinator','confirm_import'=>'1','proof'=>$service->proof(2,$person)])->assertRedirect($url);
@@ -789,5 +789,37 @@ final class CentralSchoolLoginTest extends TestCase
             ->get(self::ORIGIN.'/platform/scholen/accounts')->assertOk()
             ->assertViewHas('schools',fn($schools)=>$schools->get(2)==='Testschool Campus B' && $schools->get(3)==='Testschool Campus C')
             ->assertSee('Testschool Campus B')->assertSee('Testschool Campus C');
+    }
+
+    public function test_username_lookup_prefers_specific_operation_and_has_a_legacy_fallback(): void
+    {
+        $service=new \App\Services\StaffDirectImports;
+        $client=new class {
+            public array $calls=[];
+            public function getUserDetailsByUsername($code,$username) { $this->calls[]='username'; return 3; }
+            public function getUserDetails($code,$username) {
+                $this->calls[]='legacy';
+                return json_encode(['gebruikersnaam'=>$username,'voornaam'=>'Test','naam'=>'Medewerker','basisrol'=>'leerkracht','status'=>'actief']);
+            }
+        };
+        self::assertSame('extra',$service->lookupWithClient($client,'synthetic','extra')['username']);
+        self::assertSame(['username','legacy'],$client->calls);
+    }
+
+    public function test_lookup_failure_keeps_school_and_username_and_displays_safe_feedback(): void
+    {
+        $this->installLinks();
+        (require database_path('migrations/2026_12_16_234000_create_staff_direct_imports.php'))->up();
+        $service=\Mockery::mock(\App\Services\StaffDirectImports::class)->makePartial();
+        $service->shouldReceive('lookup')->once()->with(2,'missing.test')
+            ->andThrow(new \App\Services\StaffLookupException('Smartschool antwoordde met foutcode 3.'));
+        $this->app->instance(\App\Services\StaffDirectImports::class,$service);
+        $url=self::ORIGIN.'/platform/scholen/accounts';
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf'])
+            ->post($url,['_token'=>'csrf','staff_lookup_action'=>'search','school'=>2,'username'=>'missing.test'])
+            ->assertRedirect($url.'#smartschool-zoeken')->assertSessionHas('staff_lookup_error','Smartschool antwoordde met foutcode 3.')
+            ->assertSessionHas('_old_input.username','missing.test')->assertSessionHas('_old_input.school',2);
+        $this->get($url)->assertOk()->assertSee('Zoekactie niet gelukt')->assertSee('Smartschool antwoordde met foutcode 3.')->assertSee('missing.test');
+        $this->assertDatabaseCount('staff_direct_imports',0);
     }
 }

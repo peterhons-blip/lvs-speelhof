@@ -217,23 +217,28 @@ final class PlatformSchoolsController extends Controller
                     'proof'=>'required_if:staff_lookup_action,import|nullable|string|size:64','confirm_import'=>'sometimes|accepted']);
                 if ($data['staff_lookup_action']==='import') $request->validate(['confirm_import'=>'required|accepted']);
                 $school=(int)$data['school'];$username=mb_strtolower(trim($data['username']));
+                $failure=fn(string $message)=>redirect()->route('platform.schools.accounts')->withFragment('smartschool-zoeken')
+                    ->withInput(['school'=>$school,'username'=>$username])->with('staff_lookup_error',$message);
                 try {
                     if ($data['staff_lookup_action']==='import') {
                         $direct->add($school,$username,$data['role'],$data['proof'],$actor);
                         return redirect()->route('platform.schools.accounts')->with('success','Personeelsaccount opgeslagen. Selecteer de accounts hieronder om te koppelen. Een bestaande rol en aanmeldblokkering blijven behouden.');
                     }
                     $person=$direct->lookup($school,$username);
-                    if (!$person) return back()->withErrors(['lookup'=>'Geen actief personeelsaccount gevonden voor deze gebruikersnaam.']);
+                    if (!$person) return $failure('Het account is niet actief, heeft geen geschikte personeelsrol of is uitgesloten als technisch account.');
                     $local=DB::table('users as u')->leftJoin('groups as g','g.id','=','u.groupId')->where('u.schoolid',$school)
                         ->whereRaw('LOWER(TRIM(u.smartschool_gebruikersnaam)) = ?',[$username])->first(['u.id','g.groupname','u.allowed_login']);
-                    return redirect()->route('platform.schools.accounts')->with('staff_lookup',[
+                    return redirect()->route('platform.schools.accounts')->withFragment('smartschool-zoeken')->with('staff_lookup',[
                         'school'=>$school,'person'=>array_intersect_key($person,array_flip(['username','first','last'])),
                         'proof'=>$direct->proof($school,$person),'local'=>$local?(array)$local:null,
                     ]);
+                } catch (\App\Services\StaffLookupException $e) {
+                    return $failure($e->getMessage());
                 } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e) {
+                    if ($e->getStatusCode()===409 || $e->getStatusCode()===422) return $failure('Het account kon niet worden toegevoegd. Zoek opnieuw en controleer de campusinstellingen.');
                     throw $e;
                 } catch (\Throwable) {
-                    return back()->withErrors(['lookup'=>'Account niet verifieerbaar. Controleer de exacte gebruikersnaam, het schoolplatform en de SOAP-toegang tot getUserDetails. Alleen herkenbare actieve personeelsaccounts kunnen worden toegevoegd.']);
+                    return $failure('Verbinding of verwerking mislukt. Controleer de SOAP-instellingen van de gekozen school en de toegang tot getUserDetailsByUsername en getUserDetails.');
                 }
             }
             if ($request->has('remove')) {
