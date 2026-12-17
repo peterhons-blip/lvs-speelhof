@@ -200,20 +200,153 @@ final class StudentAccessLetterPdf
         return $out;
     }
 
+    /** One Tichelrij letter per account. The supplied campus artwork contains no pupil data. */
+    private static function tichelrijPage(object $student,string $platform,string $signature,string $contact,
+        #[\SensitiveParameter] string $password,int $slot,string $footer,bool $compact=false): string
+    {
+        $out=''; $x=48; $right=550; $width=$right-$x;
+        $parents=$slot!==0;
+        $font=$compact?11:11.8; $leading=$compact?15.5:17.2;
+        $write=static function(string $value,float $left,float $baseline,float $size=11.8,bool $bold=false,string $color=self::NAVY) use (&$out): void {
+            $out.=$color." rg BT /".($bold?'F2':'F1')." $size Tf 1 0 0 1 $left ".(self::H-$baseline)." Tm (".self::literal($value).") Tj ET\n";
+        };
+        $drawImage=static function(string $name,float $left,float $top,float $w,float $h) use (&$out): void {
+            $out.="q $w 0 0 $h $left ".(self::H-$top-$h)." cm /$name Do Q\n";
+        };
+        $paragraph=static function(string $value,float &$y,float $gap=14) use ($write,$x,$width,$font,$leading,$compact): void {
+            foreach(self::lines($value,$font,$width) as $line) {
+                $write($line,$x,$y,self::fit($line,$font,$width));
+                $y+=$leading;
+            }
+            $y+=$compact?max(7,$gap-4):$gap;
+        };
+        $pair=static function(string $label,string $value,float $left,float $y,float $maxWidth,bool $bold=true) use ($write): void {
+            $size=11.8; $offset=self::width($label,$size,true);
+            $write($label,$left,$y,$size,true,self::MAGENTA);
+            $write($value,$left+$offset,$y,self::fit($value,$size,$maxWidth-$offset,$bold),$bold);
+        };
+        $drawImage('TichelrijHeader',41,36,514,70.1);
+        $pair('Leerling: ',trim($student->voornaam.' '.$student->naam),$x,135,315);
+        $pair('Klas: ',(string)($student->klasnaam??'—'),$x,152,315);
+        $pair('Datum: ',now('Europe/Brussels')->locale('nl')->translatedFormat('j F Y'),372,132,178,false);
+        $pair('Betreft: ',$parents?'Smartschool-co-account '.$slot:'Smartschool-account',372,149,178);
+        $write($parents?'Beste':'Beste leerling',$x,190,$font);
+        $y=226;
+        $paragraph($parents
+            ?'Op GO! Atheneum Sint-Truiden Campus Tichelrij gebruiken wij Smartschool als ons centraal digitaal schoolplatform. Via uw persoonlijk ouderaccount (co-account) blijft u vlot op de hoogte van het reilen en zeilen op school en kunt u de schoolloopbaan van uw kind mee opvolgen.'
+            :'Op GO! Atheneum Sint-Truiden Campus Tichelrij gebruiken wij Smartschool als ons centraal digitaal schoolplatform. Via je persoonlijk leerlingenaccount heb je altijd en overal toegang tot je lesmateriaal en blijf je vlot op de hoogte van alles wat er op school gebeurt.',$y,19);
+        $write($parents?'Via Smartschool kunt u onder meer:':'Via Smartschool kan je onder meer:',$x,$y,$font);
+        $y+=$leading;
+        $items=$parents?[
+            'communiceren met leerkrachten, leerlingenbegeleiding en directie;',
+            'de schoolagenda, taken en toetsen in de planner raadplegen;',
+            'de resultaten en evaluaties van uw kind bekijken;',
+            'mededelingen opvolgen.',
+        ]:[
+            'je lessenrooster, taken en toetsen in de planner raadplegen;',
+            'vakdocumenten en lesmateriaal downloaden;',
+            'taken en opdrachten digitaal indienen;',
+            'berichten sturen naar je leerkrachten en leerlingenbegeleiding;',
+            'je resultaten en evaluaties bekijken;',
+            'belangrijke mededelingen opvolgen.',
+        ];
+        foreach ($items as $item) {
+            $write('•',$x+9,$y,$font);
+            $write($item,$x+21,$y,self::fit($item,$font,$width-21));
+            $y+=$leading;
+        }
+        $y+=$compact?13:19;
+        $paragraph($parents
+            ?'Vanaf vandaag kunt u zich aanmelden met onderstaande gegevens (ook via de gratis Smartschool-app op uw smartphone):'
+            :'Vanaf vandaag kan je je aanmelden met onderstaande gegevens (ook via de gratis Smartschool-app op jouw smartphone):',$y,0);
+        foreach (['Gebruikersnaam: '=> (string)$student->gebruikersnaam,'Wachtwoord: '=>$password] as $label=>$value) {
+            $offset=self::width($label,$font);
+            $write($label,$x,$y,$font);
+            $write($value,$x+$offset,$y,self::fit($value,$font,$width-$offset));
+            $y+=$leading;
+        }
+        $y+=$compact?12:19;
+        $write('Het Smartschoolplatform vind je op het adres:',$x,$y,$font);
+        $y+=$leading;
+        $write($platform,$x,$y,self::fit($platform,$font,$width));
+        $y+=$leading+($compact?10:17);
+        $paragraph($parents
+            ?'Wij raden aan om Smartschool minstens wekelijks te raadplegen, zodat u geen belangrijke informatie mist. Meer informatie over het gebruik van Smartschool vindt u terug in het schoolreglement.'
+            :'Raadpleeg Smartschool dagelijks. Meer informatie over het gebruik van Smartschool vind je terug in het schoolreglement.',$y,16);
+        // Diagonal pink/blue footer, as in the campus originals.
+        $shade=$parents?'0.902 0.957 0.965':'0.969 0.859 0.886';
+        $out.=$shade." rg 0 106 m 595 159 l 595 0 l 0 0 l h f\n";
+        $y=max($y,$parents?645:658);
+        if ($y+48>725) throw new \RuntimeException('Brief past niet op één pagina.');
+        $write('Met vriendelijke groeten,',$x,$y,$font);
+        $write($signature,$x,$y+17,self::fit($signature,$font,310,true),true,self::MAGENTA);
+        $write($contact,$x,$y+30,self::fit($contact,$font,310));
+        $write('Smartschoolbeheerder',$x,$y+47,$font,true);
+        $write('Atheneum Sint-Truiden',$x,774,12,true,self::MAGENTA);
+        if ($footer==='') {
+            $write('Campus Tichelrij',$x,792,10,true);
+            $write('Tichelrijlaan 1',$x,807,10);
+            $write('3800 Sint-Truiden',$x,822,10);
+            $write('011 68 21 24',150,792,10);
+            $write('www.atheneumsinttruiden.be',150,807,10);
+            $write('info.tichelrij@atheneumsinttruiden.be',150,822,9.7,true,self::MAGENTA);
+        } else {
+            $write('Campus Tichelrij',$x,790,10,true);
+            $lineY=804;
+            foreach (self::lines($footer,9.2,310) as $line) {
+                if ($lineY>830) throw new \RuntimeException('Brief past niet op één pagina.');
+                $write($line,$x,$lineY,self::fit($line,9.2,310));
+                $lineY+=12;
+            }
+        }
+        $drawImage($parents?'TichelrijParentBadges':'TichelrijStudentBadges',369,759,194,77);
+        return $out;
+    }
+
+    /** Keep each co-account's credentials isolated in Tichelrij mail attachments. */
+    public static function attachments(object $student,string $school,string $platform,string $signature,string $contact,
+        #[\SensitiveParameter] array $passwords,?string $logoPath=null,string $footer='',string $template='speelhof'): array
+    {
+        $attachments=[];
+        $render=fn(array $codes)=>self::render($student,$school,$platform,$signature,$contact,$codes,$logoPath,$footer,$template);
+        if (isset($passwords[0])) $attachments['Smartschool-leerling.pdf']=$render([0=>$passwords[0]]);
+        if ($template==='tichelrij') {
+            foreach ([1,2] as $slot) if (isset($passwords[$slot])) $attachments['Smartschool-co-account-'.$slot.'.pdf']=$render([$slot=>$passwords[$slot]]);
+        } elseif (isset($passwords[1],$passwords[2])) {
+            $attachments['Smartschool-co-accounts.pdf']=$render([1=>$passwords[1],2=>$passwords[2]]);
+        }
+        return $attachments;
+    }
+
     public static function render(object $student,string $school,string $platform,string $signature,string $contact,
-        #[\SensitiveParameter] array $passwords,?string $logoPath=null,string $footer=''): string
+        #[\SensitiveParameter] array $passwords,?string $logoPath=null,string $footer='',string $template='speelhof'): string
     {
         $art=resource_path('letters');
-        $images=['Pattern'=>self::imageData($art.'/pattern.jpg'),'Smartschool'=>self::imageData($art.'/smartschool-logo.jpg')];
-        if (!$images['Pattern'] || !$images['Smartschool']) throw new \RuntimeException('Briefsjabloon ontbreekt.');
-        if ($logo=self::imageData($logoPath)) $images['Logo']=$logo;
         $pages=[];
-        foreach ([false,true] as $parents) {
-            if ($parents?!isset($passwords[1],$passwords[2]):!isset($passwords[0])) continue;
-            try { $pages[]=self::page($student,$school,$platform,$signature,$contact,$passwords,$parents,$images,$footer); }
-            catch (\RuntimeException $e) {
-                if ($e->getMessage()!=='Brief past niet op één pagina.') throw $e;
-                $pages[]=self::page($student,$school,$platform,$signature,$contact,$passwords,$parents,$images,$footer,true);
+        if ($template==='tichelrij') {
+            $images=['TichelrijHeader'=>self::imageData($art.'/tichelrij-header.jpg'),
+                'TichelrijStudentBadges'=>self::imageData($art.'/tichelrij-badges-student.jpg'),
+                'TichelrijParentBadges'=>self::imageData($art.'/tichelrij-badges-parent.jpg')];
+            if (in_array(null,$images,true)) throw new \RuntimeException('Briefsjabloon ontbreekt.');
+            foreach ([0,1,2] as $slot) {
+                if (!isset($passwords[$slot])) continue;
+                try { $pages[]=self::tichelrijPage($student,$platform,$signature,$contact,$passwords[$slot],$slot,$footer); }
+                catch (\RuntimeException $e) {
+                    if ($e->getMessage()!=='Brief past niet op één pagina.') throw $e;
+                    $pages[]=self::tichelrijPage($student,$platform,$signature,$contact,$passwords[$slot],$slot,$footer,true);
+                }
+            }
+        } else {
+            $images=['Pattern'=>self::imageData($art.'/pattern.jpg'),'Smartschool'=>self::imageData($art.'/smartschool-logo.jpg')];
+            if (!$images['Pattern'] || !$images['Smartschool']) throw new \RuntimeException('Briefsjabloon ontbreekt.');
+            if ($logo=self::imageData($logoPath)) $images['Logo']=$logo;
+            foreach ([false,true] as $parents) {
+                if ($parents?!isset($passwords[1],$passwords[2]):!isset($passwords[0])) continue;
+                try { $pages[]=self::page($student,$school,$platform,$signature,$contact,$passwords,$parents,$images,$footer); }
+                catch (\RuntimeException $e) {
+                    if ($e->getMessage()!=='Brief past niet op één pagina.') throw $e;
+                    $pages[]=self::page($student,$school,$platform,$signature,$contact,$passwords,$parents,$images,$footer,true);
+                }
             }
         }
         if (!$pages) throw new \RuntimeException('Geen brief geselecteerd.');

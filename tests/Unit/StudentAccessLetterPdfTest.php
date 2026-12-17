@@ -49,6 +49,40 @@ final class StudentAccessLetterPdfTest extends TestCase
         self::assertStringContainsString('/Count 2',$pdf);
     }
 
+    public function test_tichelrij_uses_three_pages_and_isolated_parent_attachments(): void
+    {
+        $args=[$this->student(),'Atheneum Sint-Truiden | Campus Tichelrij','https://tichelrij.smartschool.be',
+            'Tom Bronckaers','tom.bronckaers@example.invalid'];
+        $codes=[0=>'TEST-PUPIL-32',1=>'TEST-PARENT-15',2=>'TEST-PARENT-27'];
+        $pdf=StudentAccessLetterPdf::render(...[...$args,$codes,null,'','tichelrij']);
+        self::assertStringContainsString('/Count 3',$pdf);
+        self::assertStringContainsString('Smartschool-co-account 1',$pdf);
+        self::assertStringContainsString('Smartschool-co-account 2',$pdf);
+        self::assertStringContainsString('/TichelrijHeader ',$pdf);
+        self::assertStringContainsString('/TichelrijStudentBadges Do',$pdf);
+        self::assertStringContainsString('/TichelrijParentBadges Do',$pdf);
+        self::assertStringContainsString('Tichelrijlaan 1',$pdf);
+        $attachments=StudentAccessLetterPdf::attachments(...[...$args,$codes,null,'','tichelrij']);
+        self::assertSame(['Smartschool-leerling.pdf','Smartschool-co-account-1.pdf','Smartschool-co-account-2.pdf'],array_keys($attachments));
+        foreach (array_values($attachments) as $slot=>$letter) {
+            self::assertStringContainsString('/Count 1',$letter);
+            foreach ($codes as $index=>$code) {
+                if ($index===$slot) self::assertStringContainsString($code,$letter);
+                else self::assertStringNotContainsString($code,$letter);
+            }
+        }
+        $parents=StudentAccessLetterPdf::render(...[...$args,[1=>$codes[1],2=>$codes[2]],null,'','tichelrij']);
+        self::assertStringContainsString('/Count 2',$parents);
+        self::assertStringNotContainsString($codes[0],$parents);
+        self::assertCount(2,StudentAccessLetterPdf::attachments(...[...$args,[1=>$codes[1],2=>$codes[2]],null,'','tichelrij']));
+        // The original combined parent letter remains unchanged for Speelhof.
+        $speelhof=StudentAccessLetterPdf::attachments(...[...$args,$codes]);
+        self::assertSame(['Smartschool-leerling.pdf','Smartschool-co-accounts.pdf'],array_keys($speelhof));
+        self::assertStringContainsString($codes[1],$speelhof['Smartschool-co-accounts.pdf']);
+        self::assertStringContainsString($codes[2],$speelhof['Smartschool-co-accounts.pdf']);
+        self::assertStringNotContainsString($codes[0],$speelhof['Smartschool-co-accounts.pdf']);
+    }
+
     public function test_access_password_uses_school_format_with_distinct_nonsequential_digits(): void
     {
         self::assertSame('VeEl',StudentAccessLetterPassword::prefix('Vermeulen','Éline'));

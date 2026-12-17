@@ -10,8 +10,13 @@ final class StudentAccessLetters
     public static function settings(): array
     {
         $saved=SchoolConnections::saved(SchoolContext::id(),'student_letters')??[];
-        return array_replace(['track_new'=>false,'auto_new'=>false,'auto_generation'=>'','recipient'=>'','signer'=>'Smartschoolbeheer','contact'=>'',
+        return array_replace(['track_new'=>false,'auto_new'=>false,'auto_generation'=>'','recipient'=>'','signer'=>SchoolContext::id()===2?'Tom Bronckaers':'Smartschoolbeheer','contact'=>SchoolContext::id()===2?'tom.bronckaers@atheneumsinttruiden.be':'',
             'footer'=>SchoolContext::id()===1?'Speelhoflaan 9  ·  3800 Sint-Truiden  ·  011/68.43.47  ·  info.speelhof@atheneumsinttruiden.be':''],$saved);
+    }
+
+    public static function letterTemplate(): string
+    {
+        return SchoolContext::id()===2?'tichelrij':'speelhof';
     }
 
     public static function trackNew(int $studentId): bool
@@ -201,10 +206,10 @@ final class StudentAccessLetters
     public static function preview(): string
     {
         [$name,$url,$signer,$contact,$logo,$footer]=self::stationery();
-        $student=(object)['voornaam'=>'Voorbeeld','naam'=>'Leerling','gebruikersnaam'=>'voorbeeld.leerling','klasnaam'=>'4 ZW'];
+        $student=(object)['voornaam'=>'Voorbeeld','naam'=>'Leerling','gebruikersnaam'=>'voorbeeld.leerling','klasnaam'=>self::letterTemplate()==='tichelrij'?'1 A1a':'4 ZW'];
         // Explicitly fictitious account and codes; never call Smartschool, SMTP or change the database.
         return StudentAccessLetterPdf::render($student,$name,$url,$signer,$contact,
-            [0=>'LeVo5829',1=>'LeVo3057',2=>'LeVo8174'],$logo,$footer);
+            [0=>'LeVo5829',1=>'LeVo3057',2=>'LeVo8174'],$logo,$footer,self::letterTemplate());
     }
 
     /** Compose one print email for one pupil; passwords appear only in the PDF attachments. */
@@ -281,7 +286,7 @@ final class StudentAccessLetters
             $passwords=StudentAccessLetterCodes::read($studentId,(string)$student->gebruikersnaam,$status);
             if ($passwords===null) return null;
             [$schoolName,$platform,$signer,$contact,$logo,$footer]=self::stationery();
-            return StudentAccessLetterPdf::render($student,$schoolName,$platform,$signer,$contact,$passwords,$logo,$footer);
+            return StudentAccessLetterPdf::render($student,$schoolName,$platform,$signer,$contact,$passwords,$logo,$footer,self::letterTemplate());
         } finally {
             unset($passwords);
             foreach (array_reverse($locks) as $lock) $lock->release();
@@ -338,12 +343,9 @@ final class StudentAccessLetters
             $passwords=StudentAccessLetterPassword::forSlots((string)$student->naam,(string)$student->voornaam,$slots);
             // Build PDFs first. Encoding/layout failures must never cause a password reset.
             $args=[$student,$schoolName,$platform,$signer,$contact];
-            $pdf=StudentAccessLetterPdf::render(...[...$args,$passwords,$logo,$footer]);
-            $attachments=[];
-            if ($mail) {
-                if (isset($passwords[0])) $attachments['Smartschool-leerling.pdf']=StudentAccessLetterPdf::render(...[...$args,[0=>$passwords[0]],$logo,$footer]);
-                if (isset($passwords[1],$passwords[2])) $attachments['Smartschool-co-accounts.pdf']=StudentAccessLetterPdf::render(...[...$args,[1=>$passwords[1],2=>$passwords[2]],$logo,$footer]);
-            }
+            $template=self::letterTemplate();
+            $pdf=StudentAccessLetterPdf::render(...[...$args,$passwords,$logo,$footer,$template]);
+            $attachments=$mail?StudentAccessLetterPdf::attachments(...[...$args,$passwords,$logo,$footer,$template]):[];
             $message=$mail?self::mailMessage($student,$schoolName,$scope,$recipient,$attachments):null;
             $key=['school_id'=>$school,'student_id'=>$studentId];
             $start=['status'=>'started','scope'=>$scope,'actor_id'=>$actor,'confirmed_slots'=>0,'processed_at'=>null,'updated_at'=>now()];

@@ -19,6 +19,17 @@ final class StudentAccessLettersTest extends TestCase
         app(SchoolContext::class)->bind(2);
     }
 
+    public function test_campus_template_and_defaults_are_school_scoped(): void
+    {
+        self::assertSame('tichelrij',StudentAccessLetters::letterTemplate());
+        self::assertSame('Tom Bronckaers',StudentAccessLetters::settings()['signer']);
+        self::assertFalse(StudentAccessLetters::settings()['auto_new']);
+        self::assertSame('',StudentAccessLetters::settings()['recipient']);
+        app(SchoolContext::class)->bind(1);
+        self::assertSame('speelhof',StudentAccessLetters::letterTemplate());
+        self::assertSame('Smartschoolbeheer',StudentAccessLetters::settings()['signer']);
+    }
+
     public function test_new_imports_only_register_for_review_and_are_school_scoped(): void
     {
         StudentAccessLetters::trackNew(8);

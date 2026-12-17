@@ -3,7 +3,7 @@ $letterAccess=app(\App\Services\LibraryAccess::class);
 @endphp
 @if((int)$student->active===1 && $letterAccess->role(request())==='ict_coordinator' && $letterAccess->staffId(request())!==null && !session()->has('portal_preview'))
 <section class="library-form-card" id="aanmeldbrieven">
-    <div class="portal-users-table-heading"><div><h2>Smartschool · Aanmeldbrieven</h2><p>Stel tijdelijke wachtwoorden in en maak printklare A4-brieven.</p></div><a class="library-button library-button-secondary" href="{{ route('beheer.students.letters') }}">Instellingen en historiek</a></div>
+    <div class="portal-users-table-heading"><div><h2>Smartschool · Aanmeldbrieven</h2><p>Stel tijdelijke wachtwoorden in en maak printklare A4-brieven. @if(\App\Services\StudentAccessLetters::letterTemplate()==='tichelrij') Elke co-account krijgt een eigen brief. @endif</p></div><a class="library-button library-button-secondary" href="{{ route('beheer.students.letters') }}">Instellingen en historiek</a></div>
     @if(\Illuminate\Support\Facades\Schema::hasTable('student_access_letters'))
         @php($letterStatus=$letterStatus??\App\Services\StudentAccessLetters::status((int)$student->id))
         <p class="library-help">Laatste status: <strong>{{ \App\Services\StudentAccessLetters::statusLabel($letterStatus->status??null) }}</strong>@if($letterStatus) · {{ $letterStatus->updated_at }} @endif</p>
