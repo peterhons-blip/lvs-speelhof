@@ -271,6 +271,14 @@ final class PlatformSchoolsController extends Controller
     public function index(Request $request,LibraryAccess $access)
     {
         $this->authorizePlatform($request,$access);
+        if ($request->boolean('health')) {
+            abort_if(\App\Services\LocalSchoolDemo::enabled(),403);
+            $health=app(\App\Services\PlatformHealth::class);
+            return response()->view('platform.health',[
+                'shared'=>$health->shared(app(\App\Services\WindowsOperationsStatus::class)),
+                'campuses'=>$health->campuses(),
+            ])->header('Cache-Control','private, no-store');
+        }
         $ready=Schema::hasTable('school_portal_settings') && Schema::hasTable('school_portal_audit');
         $columns=['school_id','portal_host','smartschool_host','school_name','campus'];
         if ($ready && Schema::hasColumn('school_portal_settings','portal_slug')) $columns[]='portal_slug';
