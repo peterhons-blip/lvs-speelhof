@@ -301,22 +301,22 @@ final class StudentAccessLetters
         $last=$singleLine($student->naam);
         $class=$singleLine($student->klasnaam??'');
         $schoolName=$singleLine($schoolName);
-        $name=$first.' '.$last;
+        $classLabel=$class!==''?$class:'Niet ingevuld';
         $date=now('Europe/Brussels')->format('d/m/Y');
         $escape=static fn(string $value)=>htmlspecialchars($value,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
         // Keep four Excel columns even if a source field contains whitespace.
         // Prevent spreadsheet formula interpretation of imported text.
         $cells=array_map(static fn(string $value)=>preg_match('/^[=+\-@]/u',$value)?"'".$value:$value,
-            [$username,$first,$last,$class]);
+            [$class,$last,$first,$username]);
         $row=implode("\t",$cells);
         $print='Druk de PDF-bijlagen af en overhandig ze persoonlijk aan de juiste leerling en/of ouders. Verwijder deze e-mail na afdruk.';
         $laptop='Controleer of de leerling al in de laptoplijst staat. Voeg de leerling toe indien die nog ontbreekt.';
         $copy='Kopieer uitsluitend de onderstaande regel en plak die in de eerste vrije rij van de Excel-laptoplijst (vier kolommen).';
         $text="Aanmeldbrieven Smartschool\n\n"
-            ."Leerling: $name\nGebruikersnaam: $username\nKlas: ".($class!==''?$class:'Niet ingevuld')
+            ."Klas: $classLabel\nNaam: $last\nVoornaam: $first\nGebruikersnaam: $username"
             ."\nCampus: $schoolName\nDatum: $date\nAccounts: $scopeLabel\nPDF-bijlagen: ".count($attachments)
-            ."\n\n$print\n\nLaptoplijst\n$laptop\n$copy\nGebruikersnaam | Voornaam | Naam | Klas\n$row";
-        $details=['Leerling'=>$name,'Gebruikersnaam'=>$username,'Klas'=>$class!==''?$class:'Niet ingevuld',
+            ."\n\n$print\n\nLaptoplijst\n$laptop\n$copy\nKlas | Naam | Voornaam | Gebruikersnaam\n$row";
+        $details=['Klas'=>$classLabel,'Naam'=>$last,'Voornaam'=>$first,'Gebruikersnaam'=>$username,
             'Campus'=>$schoolName,'Datum'=>$date,'Accounts'=>$scopeLabel,'PDF-bijlagen'=>(string)count($attachments)];
         $detailRows='';
         foreach ($details as $label=>$value) {
@@ -333,10 +333,10 @@ final class StudentAccessLetters
             .'<p>'.$escape($print).'</p>'
             .'<h2 style="font-size:18px;margin:24px 0 8px;color:#c4104e;">Laptoplijst</h2>'
             .'<p style="margin:0 0 8px;">'.$escape($laptop).'</p><p>'.$escape($copy).'</p>'
-            .'<p style="font-size:13px;color:#516477;margin-bottom:5px;">Gebruikersnaam · Voornaam · Naam · Klas</p>'
+            .'<p style="font-size:13px;color:#516477;margin-bottom:5px;">Klas · Naam · Voornaam · Gebruikersnaam</p>'
             .'<table style="border-collapse:collapse;background:#f1f8f9;"><tr>'.$excelCells.'</tr></table></div>';
         $message=(new Email())->to(new Address($recipient))
-            ->subject('Smartschool • afdrukbrieven · '.$name.($class!==''?' · '.$class:''))
+            ->subject('Smartschool • afdrukbrieven · '.$classLabel.' · '.$last.' · '.$first.' · '.$username)
             ->text($text)->html($html);
         foreach ($attachments as $filename=>$content) $message->attach($content,$filename,'application/pdf');
         return $message;

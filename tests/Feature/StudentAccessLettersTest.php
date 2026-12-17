@@ -77,13 +77,16 @@ final class StudentAccessLettersTest extends TestCase
             'Smartschool-co-accounts.pdf'=>'fixture parent PDF',
         ]);
         self::assertSame('print@example.invalid',$mail->getTo()[0]->getAddress());
-        self::assertStringContainsString('Emma Voorbeeld · 7 ZK',$mail->getSubject());
+        self::assertStringContainsString('7 ZK · Voorbeeld · Emma · emma.voorbeeld',$mail->getSubject());
         $body=$mail->getTextBody();
         self::assertStringContainsString('Campus: Testschool | Campus B',$body);
         self::assertStringContainsString('Accounts: Leerling en beide co-accounts (3 accounts)',$body);
         self::assertStringContainsString('PDF-bijlagen: 2',$body);
         self::assertStringContainsString('Controleer of de leerling al in de laptoplijst staat.',$body);
-        self::assertStringEndsWith("emma.voorbeeld\tEmma\tVoorbeeld\t7 ZK",$body);
+        self::assertStringContainsString("Klas: 7 ZK\nNaam: Voorbeeld\nVoornaam: Emma\nGebruikersnaam: emma.voorbeeld",$body);
+        self::assertStringEndsWith("7 ZK\tVoorbeeld\tEmma\temma.voorbeeld",$body);
+        self::assertStringContainsString("Klas | Naam | Voornaam | Gebruikersnaam",$body);
+        self::assertStringContainsString("Klas · Naam · Voornaam · Gebruikersnaam",$mail->getHtmlBody());
         self::assertStringContainsString('Laptoplijst',$mail->getHtmlBody());
         self::assertSame(2,count($mail->getAttachments()));
         self::assertStringNotContainsString('fixture student PDF',$body);
@@ -136,7 +139,7 @@ final class StudentAccessLettersTest extends TestCase
             'Smartschool-co-accounts.pdf'=>'fixture',
         ]);
         self::assertStringContainsString('Co-account 1 en 2 (2 accounts)',$mail->getTextBody());
-        self::assertStringEndsWith("voorbeeld.test\tVoor beeld\t<Test>\t'=1+1 A",$mail->getTextBody());
+        self::assertStringEndsWith("'=1+1 A\t<Test>\tVoor beeld\tvoorbeeld.test",$mail->getTextBody());
         self::assertStringContainsString('&lt;Test&gt;',$mail->getHtmlBody());
         self::assertStringContainsString('Campus &amp; school',$mail->getHtmlBody());
         self::assertStringNotContainsString('<Test>',$mail->getHtmlBody());
