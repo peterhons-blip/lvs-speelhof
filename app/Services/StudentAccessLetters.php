@@ -132,25 +132,35 @@ final class StudentAccessLetters
     /** Conservative historical/other-campus check; never show matching personal data. */
     public static function automaticCandidate(int $id): bool
     {
+        return self::automaticCandidateRejection($id)===null;
+    }
+
+    /** Local administrative identifiers are unique per school, not per portal.
+     * Names and usernames remain cross-campus safeguards against resetting a returning pupil.
+     */
+    public static function automaticCandidateRejection(int $id): ?string
+    {
         $school=SchoolContext::id();
         $status=self::status($id);
         if (!$status || $status->status!=='queued' || (int)$status->confirmed_slots!==0
-            || $status->actor_id!==null || $status->processed_at!==null) return false;
+            || $status->actor_id!==null || $status->processed_at!==null) return 'Geen onbewerkte registratie in de automatische wachtrij';
         $student=DB::table('leerlingen')->where('schoolid',$school)->where('id',$id)->where('active',1)->first();
-        if (!$student) return false;
+        if (!$student) return 'Leerling niet actief of niet gevonden binnen deze campus';
         $username=mb_strtolower(trim((string)$student->gebruikersnaam));
         $first=mb_strtolower(trim((string)$student->voornaam));
         $last=mb_strtolower(trim((string)$student->naam));
-        if ($username==='' || $first==='' || $last==='') return false;
-        $known=DB::table('leerlingen')->where('id','<>',$id)->where(function ($q) use ($student,$username,$first,$last) {
-            $q->whereRaw('LOWER(TRIM(gebruikersnaam)) = ?',[$username])
-                ->orWhere(fn($n)=>$n->whereRaw('LOWER(TRIM(voornaam)) = ?',[$first])->whereRaw('LOWER(TRIM(naam)) = ?',[$last]));
-            foreach (['stamnummer','InformatInternNr'] as $column) {
-                $value=trim((string)($student->{$column}??''));
-                if ($value!=='' && $value!=='0') $q->orWhere($column,$value);
-            }
-        });
-        return !$known->exists();
+        if ($username==='' || $first==='' || $last==='') return 'Naam of gebruikersnaam ontbreekt';
+        $others=DB::table('leerlingen')->where('id','<>',$id);
+        if ((clone $others)->whereRaw('LOWER(TRIM(gebruikersnaam)) = ?',[$username])->exists())
+            return 'Gebruikersnaam komt al voor in het LVS (ook andere campus of inactief)';
+        if ((clone $others)->whereRaw('LOWER(TRIM(voornaam)) = ?',[$first])->whereRaw('LOWER(TRIM(naam)) = ?',[$last])->exists())
+            return 'Volledige naam komt al voor in het LVS (ook andere campus of inactief)';
+        foreach (['stamnummer'=>'Stamnummer','InformatInternNr'=>'Informat-internnummer'] as $column=>$label) {
+            $value=trim((string)($student->{$column}??''));
+            if ($value!=='' && $value!=='0' && (clone $others)->where('schoolid',$school)->where($column,$value)->exists())
+                return $label.' komt al voor binnen deze campus';
+        }
+        return null;
     }
 
     /** Missing or ambiguous login data is not evidence that an account has never been used. */
@@ -399,12 +409,22 @@ final class StudentAccessLetters
             if (!$student || trim((string)$student->gebruikersnaam)==='' || DB::table('leerlingen')->where('schoolid',$school)->where('gebruikersnaam',$student->gebruikersnaam)->count()!==1) {
                 throw new \RuntimeException('Leerlingidentiteit niet eenduidig.');
             }
-            $phase='Nieuwe inschrijving, bestaande identiteit of andere campus';
             $cfg=self::settings();
-            if ($actor===null && (!$mail || $scope!=='all' || !app()->runningInConsole()
-                || !self::automaticReady(app(SchoolPortalSettings::class)->sync()['class_codes'])
-                || !self::automaticCandidate($studentId))) {
-                throw new \RuntimeException('Automatische aanmeldbrief vereist controle.');
+            if ($actor===null) {
+                $phase='Automatische uitvoering niet toegestaan voor deze aanvraag';
+                if (!$mail || $scope!=='all' || !app()->runningInConsole()) {
+                    throw new \RuntimeException('Automatische aanmeldbrief vereist controle.');
+                }
+                $phase='Uitgangssynchronisatie of automatische instellingen niet bevestigd';
+                if (!self::automaticReady(app(SchoolPortalSettings::class)->sync()['class_codes'])) {
+                    throw new \RuntimeException('Automatische aanmeldbrief vereist controle.');
+                }
+                $phase='Nieuwe inschrijving controleren';
+                $rejection=self::automaticCandidateRejection($studentId);
+                if ($rejection!==null) {
+                    $phase=$rejection;
+                    throw new \RuntimeException('Automatische aanmeldbrief vereist controle.');
+                }
             }
             $log('LVS-identiteit en registratie gecontroleerd','LVS',200);
             $phase='Afdrukmailbox en SMTP';

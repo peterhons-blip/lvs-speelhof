@@ -252,7 +252,7 @@ final class StudentAccessLettersTest extends TestCase
         });
         DB::table('school_connections')->insert(['school_id'=>2,'kind'=>'student_letters','updated_by'=>1,
             'payload'=>Crypt::encryptString(json_encode(['school'=>2,'kind'=>'student_letters','values'=>['track_new'=>true]]))]);
-        DB::table('leerlingen')->insert(['id'=>8,'schoolid'=>2,'active'=>1,'gebruikersnaam'=>'test.leerling','voornaam'=>'Test','naam'=>'Leerling','stamnummer'=>'123']);
+        DB::table('leerlingen')->insert(['id'=>8,'schoolid'=>2,'active'=>1,'gebruikersnaam'=>'test.leerling','voornaam'=>'Test','naam'=>'Leerling','stamnummer'=>'123','InformatInternNr'=>'456']);
         self::assertTrue(StudentAccessLetters::trackNew(8));
         self::assertFalse(StudentAccessLetters::trackNew(8));
         self::assertFalse(StudentAccessLetters::automaticCandidate(8));
@@ -260,8 +260,16 @@ final class StudentAccessLettersTest extends TestCase
         self::assertTrue(StudentAccessLetters::automaticCandidate(8));
         DB::table('leerlingen')->insert(['id'=>9,'schoolid'=>1,'active'=>0,'gebruikersnaam'=>'TEST.LEERLING','voornaam'=>'Test','naam'=>'Leerling','stamnummer'=>'987']);
         self::assertFalse(StudentAccessLetters::automaticCandidate(8));
-        DB::table('leerlingen')->where('id',9)->update(['gebruikersnaam'=>'ander','voornaam'=>'Ander','naam'=>'Account','stamnummer'=>'123']);
-        self::assertFalse(StudentAccessLetters::automaticCandidate(8));
+        self::assertStringContainsString('Gebruikersnaam',StudentAccessLetters::automaticCandidateRejection(8));
+        DB::table('leerlingen')->where('id',9)->update(['gebruikersnaam'=>'ander','voornaam'=>'Test','naam'=>'Leerling']);
+        self::assertStringContainsString('Volledige naam',StudentAccessLetters::automaticCandidateRejection(8));
+        DB::table('leerlingen')->where('id',9)->update(['voornaam'=>'Ander','naam'=>'Account','stamnummer'=>'123','InformatInternNr'=>'456']);
+        // The same administrative numbers at a different campus do not prove an existing identity.
+        self::assertTrue(StudentAccessLetters::automaticCandidate(8));
+        DB::table('leerlingen')->where('id',9)->update(['schoolid'=>2]);
+        self::assertSame('Stamnummer komt al voor binnen deze campus',StudentAccessLetters::automaticCandidateRejection(8));
+        DB::table('leerlingen')->where('id',9)->update(['stamnummer'=>'987']);
+        self::assertSame('Informat-internnummer komt al voor binnen deze campus',StudentAccessLetters::automaticCandidateRejection(8));
         DB::table('leerlingen')->where('id',9)->delete();
         foreach (['started','mailed','downloaded','unconfirmed','skipped'] as $status) {
             DB::table('student_access_letters')->where('school_id',2)->where('student_id',8)->update(['status'=>$status]);
