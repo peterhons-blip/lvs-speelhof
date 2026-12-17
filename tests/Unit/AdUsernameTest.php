@@ -11,6 +11,8 @@ final class AdUsernameTest extends TestCase
         self::assertSame('firmando.musafirikal', AdUsername::forStudent('firmando.musafirikalonda'));
         self::assertTrue(AdUsername::matchesLvsUser('firmando.musafirikal','firmando.musafirikalonda'));
         self::assertFalse(AdUsername::matchesLvsUser('firmando.musafirikal','different.user'));
+        self::assertTrue(AdUsername::matchesUpn('firmando.musafirikal','firmando.musafirikalonda@atheneumsinttruiden.be','atheneumsinttruiden.be'));
+        self::assertFalse(AdUsername::matchesUpn('firmando.musafirikal','firmando.musafirikalonda@example.be','atheneumsinttruiden.be'));
     }
 
     public function test_short_username_is_kept_and_normalized(): void
