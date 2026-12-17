@@ -175,4 +175,26 @@ final class SchoolLayoutRenderTest extends TestCase
             ->assertSessionHas('task_preview',fn($result)=>$result['ok'] && str_contains($result['message'],'12') && !str_contains($result['message'],'fictieve-naam'));
         self::assertSame(1,DB::table('scheduled_task_runs')->count());
     }
+
+    public function test_student_directory_renders_scoped_filters_and_bulk_controls(): void
+    {
+        Schema::table('leerlingen',function(Blueprint $t){
+            $t->string('stamnummer')->nullable();
+            $t->string('InformatInternNr')->nullable();
+        });
+        Route::get('/__test-student-directory',[\App\Http\Controllers\StudentManagementController::class,'index'])->middleware('web');
+        $this->withSession(['ss_user'=>$this->identity('ict.b','Beheerder B',22,'ICT-coördinator')])
+            ->get('/__test-student-directory?status=active')->assertOk()
+            ->assertSee('Leerlingenbeheer')->assertSee('ZichtbaarB')->assertDontSee('GeheimA')
+            ->assertSee('directory-tab is-current',false)->assertSee('id="students-bulk-form"',false)
+            ->assertSee('Portaalrechten wijzigen')->assertSee('Aanmeldbrieven');
+
+        DB::table('school_portal_role_permissions')->insert([
+            'school_id'=>2,'role'=>'leerkracht','permission'=>'beheer.students.manage',
+        ]);
+        $this->withSession(['ss_user'=>$this->identity('collega','Collega B',21,'leerkracht')])
+            ->get('/__test-student-directory?status=active')->assertOk()
+            ->assertSee('ZichtbaarB')->assertDontSee('GeheimA')
+            ->assertDontSee('id="students-bulk-form"',false)->assertDontSee('name="ids[]"',false);
+    }
 }

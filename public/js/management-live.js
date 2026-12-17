@@ -126,7 +126,8 @@
         if (!n) { e.preventDefault(); alert('Selecteer eerst minstens één persoon.'); return; }
         if (action && !action.value) { e.preventDefault(); alert('Kies eerst een bulkactie.'); return; }
         const message = summary?.textContent || ('Deze actie toepassen op ' + n + ' geselecteerde personen?');
-        if (!confirm(message + '\n\nWeet je zeker dat je deze wijziging wilt uitvoeren?')) e.preventDefault();
+        const warning = form.dataset.bulkWarning ? '\n\n' + form.dataset.bulkWarning : '';
+        if (!confirm(message + warning + '\n\nWeet je zeker dat je deze wijziging wilt uitvoeren?')) e.preventDefault();
     });
     updateAction();
     updateSelection();
