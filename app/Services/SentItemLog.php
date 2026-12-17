@@ -39,6 +39,26 @@ class SentItemLog
         }
     }
 
+    /** Credential letters bypass Laravel's MessageSent event intentionally.
+     * Record only envelope metadata, never the mail body, attachment or SMTP diagnostics.
+     */
+    public function recordCredentialLetter(#[\SensitiveParameter] \Symfony\Component\Mime\Email $message,bool $sent): void
+    {
+        try {
+            $from=$message->getFrom();
+            $sender=$from!==[]?$from[0]->getAddress():null;
+            foreach (['to'=>$message->getTo(),'cc'=>$message->getCc(),'bcc'=>$message->getBcc()] as $type=>$addresses) {
+                foreach ($addresses as $address) {
+                    $this->record('email',$address->getAddress(),$sender,$message->getSubject(),
+                        $sent?'sent':'failed','Smartschool-aanmeldbrieven',null,
+                        $sent?null:'SMTP-verzending niet bevestigd. Controleer de afdrukmailbox.',$type);
+                }
+            }
+        } catch (\Throwable) {
+            // Audit failures must never cause a retry of an already attempted credential mail.
+        }
+    }
+
     public function sourceFromStack(): string
     {
         $classes = array_column(debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS, 18), 'class');

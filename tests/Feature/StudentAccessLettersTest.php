@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Services\{SchoolContext,StudentAccessLetters,StudentAccessLetterCodes};
+use App\Services\{SchoolContext,StudentAccessLetters,StudentAccessLetterCodes,SentItemLog,SchoolAudit};
 use Illuminate\Support\Facades\{Cache,Crypt,DB,Schema,Storage};
 use Tests\TestCase;
 
@@ -25,7 +25,9 @@ final class StudentAccessLettersTest extends TestCase
         self::assertSame('Tom Bronckaers',StudentAccessLetters::settings()['signer']);
         self::assertFalse(StudentAccessLetters::settings()['auto_new']);
         self::assertSame('',StudentAccessLetters::settings()['recipient']);
-        app(SchoolContext::class)->bind(1);
+        $context=new SchoolContext();
+        $context->bind(1);
+        $this->app->instance(SchoolContext::class,$context);
         self::assertSame('speelhof',StudentAccessLetters::letterTemplate());
         self::assertSame('Smartschoolbeheer',StudentAccessLetters::settings()['signer']);
     }
@@ -73,6 +75,45 @@ final class StudentAccessLettersTest extends TestCase
         self::assertSame(2,count($mail->getAttachments()));
         self::assertStringNotContainsString('fixture student PDF',$body);
         self::assertStringNotContainsString('fixture parent PDF',$mail->getHtmlBody());
+    }
+
+    public function test_credential_mail_audit_is_school_scoped_and_contains_no_credentials(): void
+    {
+        Schema::create('portal_sent_items',function($table){
+            $table->id(); $table->unsignedBigInteger('school_id');
+            foreach (['channel','source','recipient','status'] as $field) $table->string($field);
+            foreach (['sender','recipient_type','subject','error_message'] as $field) $table->text($field)->nullable();
+            $table->integer('coaccount')->nullable(); $table->timestamp('created_at')->nullable();
+        });
+        $student=(object)['gebruikersnaam'=>'test.leerling','voornaam'=>'Test','naam'=>'Leerling','klasnaam'=>'1 A'];
+        $mail=StudentAccessLetters::mailMessage($student,'Campus Test','all','print@example.invalid',[
+            'Smartschool-leerling.pdf'=>'SECRET-FIXTURE-PASSWORD',
+            'Smartschool-co-account-1.pdf'=>'SECRET-FIXTURE-PARENT1',
+            'Smartschool-co-account-2.pdf'=>'SECRET-FIXTURE-PARENT2',
+        ])->from('sender@example.invalid');
+        app(SentItemLog::class)->recordCredentialLetter($mail,true);
+        $row=SchoolAudit::table('portal_sent_items')->first();
+        self::assertSame(2,(int)$row->school_id);
+        self::assertSame('email',$row->channel);
+        self::assertSame('Smartschool-aanmeldbrieven',$row->source);
+        self::assertSame('print@example.invalid',$row->recipient);
+        self::assertSame('sender@example.invalid',$row->sender);
+        self::assertSame($mail->getSubject(),$row->subject);
+        self::assertSame('to',$row->recipient_type);
+        self::assertSame('sent',$row->status);
+        self::assertNull($row->error_message);
+        self::assertSame(1,SchoolAudit::table('portal_sent_items')->count());
+
+        $context=new SchoolContext(); $context->bind(1);
+        $this->app->instance(SchoolContext::class,$context);
+        self::assertSame(0,SchoolAudit::table('portal_sent_items')->count());
+        app(SentItemLog::class)->recordCredentialLetter($mail,false);
+        $failed=SchoolAudit::table('portal_sent_items')->first();
+        self::assertSame(1,(int)$failed->school_id);
+        self::assertSame('failed',$failed->status);
+        self::assertSame('SMTP-verzending niet bevestigd. Controleer de afdrukmailbox.',$failed->error_message);
+        self::assertStringNotContainsString('SECRET-FIXTURE',json_encode(DB::table('portal_sent_items')->get(),JSON_THROW_ON_ERROR));
+        self::assertSame(2,DB::table('portal_sent_items')->count());
     }
 
     public function test_print_email_escapes_html_and_preserves_four_spreadsheet_fields(): void

@@ -116,14 +116,23 @@ final class SchoolConnections
     }
 
     /** Send credentials through a fresh TLS-required school SMTP transport, never an app log mailer. */
-    public static function sendCredentialLetter(int $school, \Symfony\Component\Mime\Email $message): void
+    public static function sendCredentialLetter(int $school, #[\SensitiveParameter] \Symfony\Component\Mime\Email $message): void
     {
         if ($school!==SchoolContext::id() || !app()->environment('production') || LocalSchoolDemo::enabled()
             || !SchoolRelease::permits($school,'messages')) throw new \RuntimeException('Afdrukmail niet vrijgegeven.');
         $cfg=self::smtp($school);
         if (empty($cfg['host']) || empty($cfg['from_address'])) throw new \RuntimeException('SMTP ontbreekt.');
         $message->from(new \Symfony\Component\Mime\Address($cfg['from_address'],$cfg['from_name']??''));
-        if (!self::smtpMailer($cfg)->getSymfonyTransport()->send($message)) throw new \RuntimeException('Verzending niet bevestigd.');
+        $sent=false;
+        try {
+            if (!self::smtpMailer($cfg)->getSymfonyTransport()->send($message)) throw new \RuntimeException('Verzending niet bevestigd.');
+            $sent=true;
+        } finally {
+            // The direct transport does not dispatch Laravel's MessageSent event.
+            // Context was verified above, so the existing school audit writer is safe.
+            try { app(SentItemLog::class)->recordCredentialLetter($message,$sent); }
+            catch (\Throwable) { /* Do not alter delivery outcome if logging is unavailable. */ }
+        }
     }
 
     public static function checkSmtp(array $cfg): void
