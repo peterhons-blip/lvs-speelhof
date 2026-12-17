@@ -336,6 +336,11 @@ class SmartschoolSyncLeerlingen extends Command
                     }
                     foreach ($identifiers as $column=>$value) $leerling->{$column}=$value;
                     $leerling->save();
+                    try {
+                        \App\Services\StudentAccessLetters::trackNew((int)$leerling->id);
+                    } catch (\Throwable) {
+                        $this->warn('Nieuwe leerling opgeslagen; registratie voor aanmeldbrieven niet bevestigd.');
+                    }
 
                     $label=trim($username.' — '.trim($voornaam.' '.$naam).' ('.$className.')');
                     $createdAccounts[$username]=trim(preg_replace('/[\\r\\n]+/u',' ',$label));

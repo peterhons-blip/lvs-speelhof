@@ -1,0 +1,78 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Services\{LibraryAccess, SchoolConnections, SchoolContext, StudentAccessLetters};
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\{DB, Schema};
+
+final class StudentAccessLetterController extends Controller
+{
+    private function authorizeLetters(Request $request, LibraryAccess $access): int
+    {
+        $access->requirePermission($request,'beheer.students.manage');
+        abort_unless(!$request->session()->has('portal_preview') && $access->role($request)==='ict_coordinator'
+            && $access->staffId($request)!==null && SchoolContext::canRunSchool(SchoolContext::id()),403);
+        return (int)$access->staffId($request);
+    }
+
+    public function index(Request $request, LibraryAccess $access)
+    {
+        $this->authorizeLetters($request,$access);
+        $ready=Schema::hasTable('student_access_letters') && Schema::hasTable('school_connections');
+        $settings=StudentAccessLetters::settings();
+        $records=$ready?DB::table('student_access_letters as a')
+            ->join('leerlingen as l',fn($j)=>$j->on('l.id','=','a.student_id')->on('l.schoolid','=','a.school_id'))
+            ->leftJoin('klassen as k',fn($j)=>$j->on('k.id','=','l.klasid')->on('k.schoolid','=','l.schoolid'))
+            ->where('a.school_id',SchoolContext::id())->orderByRaw("CASE WHEN a.status = 'review' THEN 0 ELSE 1 END")->orderByDesc('a.updated_at')
+            ->select('a.*','l.voornaam','l.naam','l.gebruikersnaam','l.active','k.klasnaam')->paginate(30):null;
+        return response()->view('beheer.students.letters',compact('ready','settings','records'))->header('Cache-Control','private, no-store');
+    }
+
+    public function save(Request $request, LibraryAccess $access)
+    {
+        $actor=$this->authorizeLetters($request,$access);
+        abort_unless(Schema::hasTable('student_access_letters') && Schema::hasTable('school_connections'),503);
+        $data=$request->validate(['recipient'=>'nullable|email:rfc|max:254','signer'=>'required|string|max:75','contact'=>'nullable|email:rfc|max:100','track_new'=>'nullable|in:1']);
+        if ($request->boolean('track_new') && empty($data['recipient'])) return back()->withErrors(['recipient'=>'Stel eerst een interne afdrukmailbox in.']);
+        SchoolConnections::store(SchoolContext::id(),'student_letters',[
+            'track_new'=>$request->boolean('track_new'),'recipient'=>$data['recipient']??'',
+            'signer'=>trim($data['signer']),'contact'=>$data['contact']??'',
+        ],$actor);
+        return back()->with('success','Instellingen voor deze campus opgeslagen.');
+    }
+
+    public function issue(Request $request, LibraryAccess $access, int $student)
+    {
+        $actor=$this->authorizeLetters($request,$access);
+        abort_unless(StudentAccessLetters::student($student),404);
+        $data=$request->validate(['scope'=>'required|in:student,parents,all','deliver'=>'required|in:pdf,mail','confirm'=>'accepted']);
+        if ($data['scope']!=='student') {
+            $access->requirePermission($request,'beheer.coaccounts.password.reset');
+            $request->validate(['contact_confirm'=>'accepted']);
+        }
+        try {
+            $pdf=StudentAccessLetters::issue($student,$data['scope'],$data['deliver']==='mail',$actor);
+        } catch (\Throwable $e) {
+            // Do not report exceptions or request arguments: SOAP and PDF data can contain credentials.
+            $safe=['Aanmeldbrieven zijn niet vrijgegeven.','Er loopt al een accountwijziging.','Leerlingidentiteit niet eenduidig.',
+                'Stel eerst het afdrukmailadres in.','Stel eerst SMTP in.','Smartschool-platform niet geldig.','Smartschool-identiteit of status niet bevestigd.',
+                'Co-account 1 is niet actief. Controleer de accountplaats eerst.','Co-account 2 is niet actief. Controleer de accountplaats eerst.',
+                'Tekens niet ondersteund door PDF-lettertype.','Brief past niet op één pagina.',
+                'Niet volledig bevestigd. Er kunnen wachtwoorden gewijzigd zijn. Controleer Smartschool en de afdrukmailbox voordat je opnieuw begint.'];
+            return back()->withErrors(['letters'=>in_array($e->getMessage(),$safe,true)?$e->getMessage():'Aanmeldbrieven niet bevestigd. Controleer de instellingen en de historiek.']);
+        }
+        if ($pdf===null) return back()->with('success','Wachtwoorden ingesteld en PDF-brieven aangeboden aan de afdrukmailbox.');
+        return response($pdf,200,['Content-Type'=>'application/pdf','Content-Disposition'=>'attachment; filename="smartschool-aanmeldbrieven.pdf"',
+            'Cache-Control'=>'private, no-store, max-age=0','Pragma'=>'no-cache','X-Content-Type-Options'=>'nosniff']);
+    }
+
+    public function dismiss(Request $request, LibraryAccess $access, int $student)
+    {
+        $this->authorizeLetters($request,$access);
+        abort_unless(Schema::hasTable('student_access_letters'),503);
+        DB::table('student_access_letters')->where(['school_id'=>SchoolContext::id(),'student_id'=>$student,'status'=>'review'])
+            ->update(['status'=>'skipped','updated_at'=>now()]);
+        return back()->with('success','Niet als nieuwe inschrijving verwerkt. Geen wachtwoord gewijzigd.');
+    }
+}

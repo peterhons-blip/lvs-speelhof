@@ -1,7 +1,7 @@
 @extends('layouts.app')
 @section('title','Co-accountbeheer')
 @section('breadcrumbs')
-@include('partials.breadcrumbs',['items'=>[['label'=>'Dashboard','url'=>route('home')],['label'=>'Beheer','url'=>route('beheer.dashboard')],['label'=>'Co-accountbeheer','url'=>route('beheer.coaccounts.index')],['label'=>$student->voornaam.' '.$student->naam]]])
+@include('partials.breadcrumbs',['items'=>[['label'=>'Dashboard','url'=>route('home')],['label'=>'Beheer','url'=>route('beheer.dashboard')],['label'=>'Leerlingenbeheer','url'=>app(\App\Services\LibraryAccess::class)->has(request(),'beheer.students.manage')?route('beheer.students.index'):route('beheer.coaccounts.index')],['label'=>$student->voornaam.' '.$student->naam]]])
 @endsection
 @section('content')
 <style>
@@ -11,7 +11,12 @@
 .ca-notice{margin:0 0 12px;padding:12px 16px;border:1px solid #e6d9ba;background:#fffaf0;color:#74501b;border-radius:8px;font-size:.86rem}.ca-notice strong{display:block;margin-bottom:4px}.ca-actions{display:block}.ca-action-buttons{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.ca-action-buttons button{width:auto!important;min-height:34px;font-size:.82rem;padding:7px 12px}.ca-panel{margin-top:10px;padding:14px;border:1px solid #dfe7ed;border-radius:8px;background:#fff;max-width:760px}.ca-panel[hidden]{display:none!important}.ca-panel form{margin:0!important}.ca-panel p{margin:0 0 10px}.ca-panel label{display:block;margin:8px 0}.ca-panel input[type=email]{display:block;width:100%;max-width:480px;box-sizing:border-box}.ca-panel .library-button{margin-top:10px}.ca-panel .ca-confirm{font-size:.87rem}.ca-actions .library-help{display:block;margin-top:8px}
 </style>
 <main class="library-page">
-<div class="library-page-head"><div><p class="portal-eyebrow">BEHEER / SMARTSCHOOL</p><h1>Co-accounts · {{ $student->voornaam }} {{ $student->naam }}</h1><p>{{ $student->klasnaam }} · {{ $student->gebruikersnaam }}</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.show',$student->id) }}">Vernieuwen</a><a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.index') }}">Terug naar zoeken</a></div></div>
+<div class="library-page-head"><div><p class="portal-eyebrow">BEHEER / SMARTSCHOOL</p><h1>{{ $student->voornaam }} {{ $student->naam }}</h1><p>{{ $student->klasnaam }} · {{ $student->gebruikersnaam }}</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.show',$student->id) }}">Vernieuwen</a><a class="library-button library-button-secondary" href="{{ app(\App\Services\LibraryAccess::class)->has(request(),'beheer.students.manage')?route('beheer.students.index'):route('beheer.coaccounts.index') }}">Terug naar leerlingen</a></div></div>
+<nav aria-label="Leerlingdossier" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">
+@if(app(\App\Services\LibraryAccess::class)->has(request(),'beheer.students.manage'))<a class="library-button library-button-secondary" href="{{ route('beheer.students.show',$student->id) }}">Leerlinggegevens</a>@endif
+<a class="library-button library-button-primary" href="{{ route('beheer.coaccounts.show',$student->id) }}">Co-accounts</a>
+@if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.students.manage'))<a class="library-button library-button-secondary" href="{{ route('beheer.students.show',$student->id) }}#aanmeldbrieven">Aanmeldbrieven</a>@endif
+</nav>
 @if(session('success'))
 <div class="library-message" role="status">{{ session('success') }}</div>
 @endif

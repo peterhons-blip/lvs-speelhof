@@ -22,7 +22,7 @@ try {
         return $false
     }
     $target='';$g=$null
-    if ($c.operation -ne 'password_options') {
+    if ($c.operation -notin @('password_options','reset_password')) {
     $target=(Get-ADOrganizationalUnit -Identity $c.target -Server $server @auth).DistinguishedName
     if (!(InScope $target)) { throw 'target' }
     $groupName=[string]$c.group
@@ -44,7 +44,7 @@ try {
         # Exact SAM/UPN collisions are blocked by the checks above and below.
         $collision=@(Get-ADObject -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth)
         if ($collision.Count -ne 0) { throw 'identity collision' }
-    } elseif ($c.operation -in @('move','password_options','transfer','reactivate')) {
+    } elseif ($c.operation -in @('move','password_options','transfer','reactivate','reset_password')) {
         if ($matches.Count -ne 1) { throw 'source' }
         $sourceDn=$matches[0].DistinguishedName
         if ($c.operation -eq 'reactivate') {
@@ -57,6 +57,11 @@ try {
         if ($c.reserved_guids -contains ([string]$matches[0].ObjectGUID)) { throw 'identity already linked to another student' }
         if (!$matches[0].Enabled -and $c.operation -ne 'reactivate') { throw 'disabled account' }
         $u=$matches[0];$source=$u.DistinguishedName;$guid=[string]$u.ObjectGUID
+        if ($c.operation -eq 'reset_password') {
+            if (!$c.linked_guid -or [string]$u.ObjectGUID -ne [string]$c.linked_guid) { throw 'unconfirmed password reset identity' }
+            $u=Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties memberOf,pwdLastSet,PasswordNeverExpires,CannotChangePassword,title,department,company,description
+            if ($c.change_password -and ($u.PasswordNeverExpires -or $u.CannotChangePassword)) { throw 'incompatible password options' }
+        }
         if ($c.operation -in @('move','transfer','reactivate')) { foreach ($dn in @($u.memberOf)) {
             if (!$dn -or $dn -eq $g.DistinguishedName -or !$dn.EndsWith(",$groupRoot",[StringComparison]::OrdinalIgnoreCase)) { continue }
             $existing=Get-ADGroup -Identity $dn -Server $server @auth
@@ -76,7 +81,7 @@ try {
     $organization=$null
     if ($c.check_organization) { $organization=[ordered]@{title=[string]$c.title;department=[string]$c.department;company=[string]$c.company;description=[string]$c.description} }
     $sha=[Security.Cryptography.SHA256]::Create()
-    $organizationState=if ($c.check_organization) { @([string]$u.title,[string]$u.department,[string]$u.company,[string]$u.description) -join '|' } else { '' }
+    $organizationState=if ($c.operation -eq 'reset_password') { [string]$u.CannotChangePassword } elseif ($c.check_organization) { @([string]$u.title,[string]$u.department,[string]$u.company,[string]$u.description) -join '|' } else { '' }
     $signature=(@($c.config_hash,$source,$guid,$target,[string]$g.ObjectGUID,[string]$u.pwdLastSet,[string]$u.PasswordNeverExpires,$organizationState,(@($old|Sort-Object)-join '|')) -join [Environment]::NewLine)
     $hash=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($signature))).Replace('-','')
     if (!$c.apply) {
@@ -84,6 +89,20 @@ try {
         exit 0
     }
     if ($c.expected -ne $hash) { throw 'stale preview' }
+    if ($c.operation -eq 'reset_password') {
+        $stage='password reset'
+        Set-ADAccountPassword -Identity $u.ObjectGUID -Server $server @auth -Reset -NewPassword (ConvertTo-SecureString $c.password -AsPlainText -Force)
+        $stage='verify password reset'
+        $check=Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties pwdLastSet
+        if (!(InScope $check.DistinguishedName) -or !$check.Enabled -or [string]$check.pwdLastSet -eq [string]$u.pwdLastSet) { throw 'verify reset' }
+        if ($c.change_password) {
+            $stage='password change at logon'
+            Set-ADUser -Identity $u.ObjectGUID -Server $server @auth -ChangePasswordAtLogon $true
+            if ([string](Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties pwdLastSet).pwdLastSet -ne '0') { throw 'verify reset options' }
+        }
+        @{status='success';stage='verify'} | ConvertTo-Json -Compress
+        exit 0
+    }
     if ($c.operation -eq 'create') {
         $stage='create'
         $params=@{Name=$c.name;GivenName=$c.first;Surname=$c.last;DisplayName=$c.name;SamAccountName=$sam;UserPrincipalName=$upn;Path=$target;Server=$server;Enabled=$false;PassThru=$true}

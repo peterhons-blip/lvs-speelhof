@@ -38,7 +38,8 @@ class StudentManagementController extends Controller
             ->when($statusFilter==='active', fn ($q) => $q->where('leerlingen.active', 1))
             ->when($statusFilter==='inactive', fn ($q) => $q->where(fn($x)=>$x->where('leerlingen.active',0)->orWhereNull('leerlingen.active')))
             ->when($search !== '', function ($query) use ($search) {
-                $term = '%'.addcslashes($search, '%_\\').'%';
+                foreach (preg_split('/\s+/u',$search) as $part) {
+                $term = '%'.addcslashes($part, '%_\\').'%';
                 $query->where(function ($q) use ($term) {
                     $q->where('leerlingen.voornaam', 'like', $term)
                         ->orWhere('leerlingen.naam', 'like', $term)
@@ -47,6 +48,7 @@ class StudentManagementController extends Controller
                         ->orWhere('leerlingen.stamnummer','like',$term)
                         ->orWhere('leerlingen.InformatInternNr','like',$term);
                 });
+                }
             })
             ->select('leerlingen.id', 'leerlingen.voornaam', 'leerlingen.naam', 'leerlingen.gebruikersnaam',
                 'leerlingen.active', 'leerlingen.geboortedatum', 'leerlingen.stamnummer','leerlingen.InformatInternNr','klassen.klasnaam')
@@ -54,7 +56,9 @@ class StudentManagementController extends Controller
             ->orderBy($sortColumns[$sort], $direction)
             ->orderBy('leerlingen.naam')->orderBy('leerlingen.voornaam', $sort==='leerling'?$direction:'asc')->orderBy('leerlingen.id')
             ->paginate(40)->withQueryString();
-        return view('beheer.students.index', compact('students', 'search', 'showInactive','classes','classId','statusFilter'));
+        $counts=DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())
+            ->selectRaw('COUNT(*) as total, SUM(CASE WHEN active=1 THEN 1 ELSE 0 END) as active')->first();
+        return view('beheer.students.index', compact('students', 'search', 'showInactive','classes','classId','statusFilter','counts'));
     }
 
     public function bulkRights(Request $request, LibraryAccess $access): RedirectResponse

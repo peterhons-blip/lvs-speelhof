@@ -12,20 +12,28 @@
 <main class="library-page portal-users-page">
     <div class="library-page-head">
         <div>
-            <p class="portal-eyebrow">PORTAALBEHEER / LEERLINGDETAILS</p>
+            <p class="portal-eyebrow">LEERLINGENBEHEER</p>
             <h1>{{ trim(($student->voornaam ?? '').' '.($student->naam ?? '')) }}</h1>
-            <p>Bekijk de synchronisatiegegevens en wijzig de contact- en persoonsgegevens.</p>
+            <p>{{ $student->klasnaam ?: 'Geen klas' }} · {{ $student->gebruikersnaam }} · {{ (int)$student->active===1?'Actief':'Inactief' }}</p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
-            @if(Route::has('beheer.coaccounts.show') && (int)$student->active===1 && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.view'))
-                <a class="library-button library-button-primary" href="{{ route('beheer.coaccounts.show',$student->id) }}">Co-accounts beheren</a>
-            @endif
             <a class="library-button library-button-secondary" href="{{ route('beheer.students.index') }}">Terug naar leerlingenbeheer</a>
         </div>
     </div>
     @if(session('success'))<div class="library-message" role="status">{{ session('success') }}</div>@endif
     @if($errors->any())<div class="library-errors" role="alert"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
 
+    <nav aria-label="Leerlingdossier" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">
+        <a class="library-button library-button-primary" href="{{ route('beheer.students.show',$student->id) }}">Leerlinggegevens</a>
+        @if((int)$student->active===1 && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.view'))
+        <a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.show',$student->id) }}">Co-accounts</a>
+        @endif
+        @if((int)$student->active===1 && app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && !session()->has('portal_preview'))
+        <a class="library-button library-button-secondary" href="#aanmeldbrieven">Aanmeldbrieven</a>
+        @endif
+        <a class="library-button library-button-secondary" href="#leerlingfoto">Foto</a>
+        @if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')<a class="library-button library-button-secondary" href="#portaalrechten">Portaalrechten</a>@endif
+    </nav>
     <section class="library-form-card">
         <h2>Smartschoolgegevens</h2>
 
@@ -44,7 +52,14 @@
         </dl>
     </section>
 
+    @include('beheer.students.access-letters')
+    @if((int)$student->active===1 && app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.ad.manage') && !session()->has('portal_preview'))
     <section class="library-form-card">
+        <div class="portal-users-table-heading"><div><h2>Active Directory</h2><p>Reset het wachtwoord van een bestaand gekoppeld AD-account. Nieuwe accounts maak je uitsluitend aan via Active Directory.</p></div><a class="library-button library-button-secondary" href="{{ route('beheer.ad.index') }}">AD-beheer</a></div>
+        <form method="post" action="{{ route('beheer.ad.manual') }}">@csrf<input type="hidden" name="student_id" value="{{ $student->id }}"><button class="library-button library-button-primary" name="operation" value="reset_password">AD-wachtwoord instellen / resetten</button></form>
+    </section>
+    @endif
+    <section class="library-form-card" id="leerlingfoto">
         <h2>Leerlingfoto</h2>
         <div class="student-photo-inline">
             @include('partials.student-photo',['studentId'=>$student->id,'large'=>true])
@@ -81,7 +96,7 @@
         $overrides=\Illuminate\Support\Facades\DB::table('portal_student_permissions')->where('leerling_id',$student->id)->pluck('allowed','permission')->all();
         $inherited=\Illuminate\Support\Facades\DB::table('portal_role_permissions')->where('role','leerling')->pluck('permission')->all();
     @endphp
-    <section class="library-form-card">
+    <section class="library-form-card" id="portaalrechten">
         <h2>Individuele portaalrechten leerling</h2>
         <p>Individuele keuzes hebben voorrang op de leerlingrol. Rechten van co-accounts blijven ongewijzigd.</p>
         <form method="post" action="{{ route('beheer.students.portal-rights',$student->id) }}">@csrf

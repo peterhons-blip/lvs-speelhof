@@ -1,0 +1,40 @@
+@extends('layouts.app')
+@section('title','Leerlingenbeheer · Aanmeldbrieven')
+@section('breadcrumbs')
+@include('partials.breadcrumbs',['items'=>[['label'=>'Dashboard','url'=>route('home')],['label'=>'Leerlingenbeheer','url'=>route('beheer.students.index')],['label'=>'Aanmeldbrieven']]])
+@endsection
+@section('content')
+<main class="library-page portal-users-page">
+    <div class="library-page-head"><div><h1>Aanmeldbrieven</h1><p>Smartschool-wachtwoorden en afdrukbrieven van deze campus.</p></div><a class="library-button library-button-secondary" href="{{ route('beheer.students.index') }}">Leerlingen</a></div>
+    @if(session('success'))<div class="library-message" role="status">{{ session('success') }}</div>@endif
+    @if($errors->any())<div class="library-errors" role="alert">{{ $errors->first() }}</div>@endif
+    @if(!$ready)
+        <div class="library-errors">De databankmigratie voor aanmeldbrieven ontbreekt.</div>
+    @else
+    <section class="library-form-card">
+        <h2>Instellingen afdrukbrieven</h2>
+        <form method="post" action="{{ route('beheer.students.letters.save') }}" class="portal-sync-form">@csrf
+            <div class="library-field"><label for="recipient">Interne afdrukmailbox</label><input id="recipient" name="recipient" type="email" maxlength="254" value="{{ old('recipient',$settings['recipient']) }}"><small>Gebruik een afgeschermde mailbox. De PDF bevat tijdelijke wachtwoorden.</small></div>
+            <div class="library-field"><label for="signer">Ondertekening</label><input id="signer" name="signer" maxlength="75" required value="{{ old('signer',$settings['signer']) }}"></div>
+            <div class="library-field"><label for="contact">Contactadres op brief</label><input id="contact" name="contact" type="email" maxlength="100" value="{{ old('contact',$settings['contact']) }}"></div>
+            <label><input type="checkbox" name="track_new" value="1" @checked($settings['track_new'])> Nieuwe LVS-leerlingen registreren voor aanmeldbrieven</label>
+            <p class="library-help">Nieuwe imports komen eerst ter controle. Een eerste import of campuswissel is niet automatisch een nieuwe Smartschool-inschrijving. Er worden geen bestaande wachtwoorden automatisch gereset.</p>
+            <div><button class="library-button library-button-primary">Instellingen opslaan</button></div>
+        </form>
+    </section>
+    <section class="library-form-card">
+        <h2>Nieuwe inschrijvingen en historiek</h2>
+        <p>Bevestig op het leerlingdossier welke accounts een nieuw tijdelijk wachtwoord mogen krijgen. Wachtwoorden worden niet bewaard in het LVS.</p>
+        <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Klas</th><th>Status</th><th>Laatst bijgewerkt</th><th>Acties</th></tr></thead><tbody>
+            @forelse($records as $record)
+            <tr><td><strong>{{ $record->voornaam }} {{ $record->naam }}</strong><br>{{ $record->gebruikersnaam }}</td><td>{{ $record->klasnaam ?: '—' }}</td>
+                <td>{{ ['review'=>'Nieuwe import · te controleren','skipped'=>'Overgeslagen','started'=>'Gestart · controle vereist','unconfirmed'=>'Niet volledig bevestigd','mailed'=>'Verzonden','downloaded'=>'PDF gegenereerd'][$record->status]??$record->status }} @if($record->confirmed_slots) · {{ $record->confirmed_slots }} wachtwoord(en) bevestigd @endif</td>
+                <td>{{ $record->updated_at }}</td><td><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="library-button library-button-secondary" href="{{ route('beheer.students.show',$record->student_id) }}#aanmeldbrieven">Open leerling</a>
+                @if($record->status==='review')<form method="post" action="{{ route('beheer.students.letters.dismiss',$record->student_id) }}">@csrf<button class="library-button library-button-secondary">Geen nieuwe inschrijving</button></form>@endif</div></td></tr>
+            @empty<tr><td colspan="5">Nog geen aanmeldbrieven geregistreerd.</td></tr>@endforelse
+        </tbody></table></div>
+        {{ $records->links() }}
+    </section>
+    @endif
+</main>
+@endsection

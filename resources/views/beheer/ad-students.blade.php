@@ -343,7 +343,7 @@
     <div class="library-field"><label for="ad-manual-student">Leerling</label><select required name="student_id" id="ad-manual-student"><option value="">Selecteer leerling</option>
     @foreach($manualStudents as $student)<option value="{{ $student->id }}">{{ $student->naam }} {{ $student->voornaam }} · {{ $student->klasnaam }} · {{ $student->gebruikersnaam }}</option>@endforeach
     </select></div>
-    <div class="ad-actions"><button class="library-button ad-secondary" name="operation" value="move">Verplaats naar LVS-klas testen</button><button class="library-button ad-secondary" name="operation" value="transfer" @disabled($adSchool!==1)>Campusovergang testen</button><button class="library-button library-button-primary" name="operation" value="create">Toevoegen aan AD testen</button></div></form>
+    <div class="ad-actions"><button class="library-button ad-secondary" name="operation" value="reset_password">Wachtwoord resetten testen</button><button class="library-button ad-secondary" name="operation" value="move">Verplaats naar LVS-klas testen</button><button class="library-button ad-secondary" name="operation" value="transfer" @disabled($adSchool!==1)>Campusovergang testen</button><button class="library-button library-button-primary" name="operation" value="create">Toevoegen aan AD testen</button></div></form>
     <details class="ad-advanced" style="margin-top:20px"><summary>Nieuw account handmatig invoeren (zonder LVS-leerling)</summary>
     <p class="ad-field-help">Maakt alleen een AD-account aan, geen leerling in LVS. Dit account zal bij een volgende testsynchronisatie als onbekend worden weergegeven.</p>
     <form method="post" action="{{ route('beheer.ad.manual') }}">@csrf
@@ -356,10 +356,10 @@
     </div><div class="ad-actions"><button class="library-button library-button-primary">Handmatig account testen</button></div></form></details>
     @if(isset($manual))
         @if($manual['status']==='preview')
-        <div class="ad-breakdown"><h3>Voorgestelde wijziging (nog niets uitgevoerd)</h3><dl>
+        <div class="ad-breakdown"><h3>{{ $data['operation']==='reset_password'?'Wachtwoordreset (nog niets uitgevoerd)':'Voorgestelde wijziging (nog niets uitgevoerd)' }}</h3><dl>
         @foreach(['name'=>'Leerling','username'=>'Gebruikersnaam','upn'=>'UPN','source'=>'Huidige locatie','target'=>'Doel-OU','group'=>'Klasgroep'] as $key=>$label)<div><dt>{{ $label }}</dt><dd style="overflow-wrap:anywhere">{{ $manual[$key]?:'—' }}</dd></div>@endforeach
         <div><dt>Oude rechtstreekse klasgroepen verwijderen</dt><dd>{{ implode('; ',$manual['remove'])?:'Geen' }}</dd></div></dl>
-        <p>Bevestigen voert een echte wijziging uit. Persoonlijke groepen blijven behouden. Bij een campusovergang wordt de klasgroep die exact overeenkomt met de oorspronkelijke klas-OU verwijderd. Andere groepen blijven behouden. Bevestiging is vijf minuten geldig.</p>
+        @if($data['operation']==='reset_password')<p>Het bestaande gekoppelde AD-account krijgt het wachtwoord volgens het ingestelde wachtwoordsjabloon. Het oude wachtwoord werkt niet meer. Er worden geen accounts aangemaakt of klasgroepen aangepast. Bevestiging is vijf minuten geldig.</p>@else<p>Bevestigen voert een echte wijziging uit. Persoonlijke groepen blijven behouden. Bij een campusovergang wordt de klasgroep die exact overeenkomt met de oorspronkelijke klas-OU verwijderd. Andere groepen blijven behouden. Bevestiging is vijf minuten geldig.</p>@endif
         <form method="post" action="{{ route('beheer.ad.manual') }}" onsubmit="return confirm('Echte wijziging in Active Directory uitvoeren voor deze leerling?')">@csrf
         <input type="hidden" name="student_id" value="{{ $data['student_id'] }}"><input type="hidden" name="operation" value="{{ $data['operation'] }}">@if((int)$data['student_id']===0)@foreach(['first','last','username','class_id'] as $field)<input type="hidden" name="{{ $field }}" value="{{ $data[$field] }}">@endforeach @endif<input type="hidden" name="token" value="{{ $manual['token'] }}"><input type="hidden" name="confirm" value="1">
         <div class="ad-actions"><button class="library-button library-button-primary">Bevestigen en uitvoeren</button></div></form></div>

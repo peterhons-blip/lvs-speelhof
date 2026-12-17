@@ -27,7 +27,7 @@ final class AdManualStudent
         if (!SchoolContext::canRunSchool(SchoolContext::id()) || LocalSchoolDemo::enabled() || PHP_OS_FAMILY!=='Windows') throw new \RuntimeException('Niet vrijgegeven.');
         AdSchoolScope::validate($config,SchoolContext::id());
         if (SchoolContext::id()!==1 && $operation==='transfer') throw new \RuntimeException('Ongeldige actie.');
-        if (!in_array($operation,['create','move','password_options','transfer','reactivate'],true)) throw new \RuntimeException('Ongeldige actie.');
+        if (!in_array($operation,['create','move','password_options','transfer','reactivate','reset_password'],true)) throw new \RuntimeException('Ongeldige actie.');
         if ($external!==null) {
             if ($operation!=='create' || $id!==0) throw new \RuntimeException('Ongeldige actie.');
             $class=DB::table('klassen')->where('schoolid',SchoolContext::id())->where('id',(int)$external['class_id'])->value('klasnaam');
@@ -70,6 +70,12 @@ final class AdManualStudent
         if ($operation==='password_options' && (empty($config['check_password_options']) || $external!==null)) throw new \RuntimeException('Wachtwoordcontrole niet ingeschakeld.');
         $link=$external===null?DB::table('ad_student_links')->where('school_id',SchoolContext::id())->where('student_id',$id)->first():null;
         if ($link && ($operation==='create' || strcasecmp($link->domain,$config['domain'])!==0)) throw new \RuntimeException('Bestaande AD-koppeling: handmatige controle nodig.');
+        if ($operation==='reset_password') {
+            if (!$link || $external!==null || !app()->environment('production') || ($config['auth_mode']??'')!=='service')
+                throw new \RuntimeException('Koppel eerst het bestaande AD-account aan deze leerling.');
+            if (DB::table('ad_student_links')->where('domain',$link->domain)->where('object_guid',$link->object_guid)->count()!==1)
+                throw new \RuntimeException('Meerdere of tegenstrijdige LVS-identiteiten.');
+        }
         if ($operation==='reactivate') {
             if (!$link || $external!==null || !app()->environment('production') || ($config['auth_mode']??'')!=='service' || !$config['account_enabled']) throw new \RuntimeException('Heractivering niet vrijgegeven.');
             $row=DB::table('ad_departure_tracking')->where('school_id',SchoolContext::id())->where('student_id',$id)->where('domain',strtolower($config['domain']))->where('object_guid',$link->object_guid)->where('username',$username)->where('status','returned')->first();
@@ -81,9 +87,9 @@ final class AdManualStudent
         $data['linked_guid']=$link?->object_guid;
         $data['ignored_guids']=$external===null?DB::table('ad_identity_exclusions')->where('school_id',SchoolContext::id())->where('student_id',$id)->where('domain',strtolower($config['domain']))->orderBy('object_guid')->pluck('object_guid')->all():[];
         $data['reserved_guids']=DB::table('ad_student_links')->where('domain',strtolower($config['domain']))->where(function($q) use ($id){$q->where('school_id','<>',SchoolContext::id())->orWhere('student_id','<>',$id);})->orderBy('object_guid')->pluck('object_guid')->all();
-        $encrypted=$operation==='create'?DB::table('ad_sync_settings')->where('school_id',SchoolContext::id())->value('initial_password'):null;
+        $encrypted=in_array($operation,['create','reset_password'],true)?DB::table('ad_sync_settings')->where('school_id',SchoolContext::id())->value('initial_password'):null;
         $data['config_hash']=hash('sha256',json_encode([array_diff_key($data,array_flip(['apply','expected'])),hash('sha256',(string)$encrypted),$config['auth_mode']??'windows',$config['service_username']??''],JSON_THROW_ON_ERROR));
-        if ($operation==='create') {
+        if (in_array($operation,['create','reset_password'],true)) {
             if (!$encrypted) throw new \RuntimeException('Stel eerst een wachtwoordsjabloon in.');
             if ($apply) {
                 $policy=AdStudentPreview::readDirectory($config);

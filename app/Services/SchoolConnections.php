@@ -115,6 +115,17 @@ final class SchoolConnections
         if (!$sent) throw new \RuntimeException('Verzending niet bevestigd.');
     }
 
+    /** Send credentials through a fresh TLS-required school SMTP transport, never an app log mailer. */
+    public static function sendCredentialLetter(int $school, \Symfony\Component\Mime\Email $message): void
+    {
+        if ($school!==SchoolContext::id() || !app()->environment('production') || LocalSchoolDemo::enabled()
+            || !SchoolRelease::permits($school,'messages')) throw new \RuntimeException('Afdrukmail niet vrijgegeven.');
+        $cfg=self::smtp($school);
+        if (empty($cfg['host']) || empty($cfg['from_address'])) throw new \RuntimeException('SMTP ontbreekt.');
+        $message->from(new \Symfony\Component\Mime\Address($cfg['from_address'],$cfg['from_name']??''));
+        if (!self::smtpMailer($cfg)->getSymfonyTransport()->send($message)) throw new \RuntimeException('Verzending niet bevestigd.');
+    }
+
     public static function checkSmtp(array $cfg): void
     {
         $transport=self::smtpMailer($cfg)->getSymfonyTransport();

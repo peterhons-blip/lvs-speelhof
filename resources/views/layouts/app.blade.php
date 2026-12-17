@@ -287,10 +287,10 @@
                                     <a href="{{ route('beheer.classes.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.classes.*') ? 'is-active' : '' }}">Klassenbeheer</a>
                                     @endif
                                     @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.students.manage'))
-                                    <a href="{{ route('beheer.students.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.students.*') ? 'is-active' : '' }}">Leerlingenbeheer</a>
+                                    <a href="{{ route('beheer.students.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.students.*','beheer.coaccounts.*') ? 'is-active' : '' }}">Leerlingenbeheer</a>
                                     @endif
-                                    @if(Route::has('beheer.coaccounts.index') && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.view'))
-                                    <a href="{{ route('beheer.coaccounts.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.coaccounts.*') ? 'is-active' : '' }}">Co-accountbeheer</a>
+                                    @if(!app(\App\Services\LibraryAccess::class)->has(request(),'beheer.students.manage') && Route::has('beheer.coaccounts.index') && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.view'))
+                                    <a href="{{ route('beheer.coaccounts.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.coaccounts.*') ? 'is-active' : '' }}">Leerlingenbeheer</a>
                                     @endif
                                     @if(Route::has('beheer.ad.index') && (\App\Services\SchoolContext::id()===1 || app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator') && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.ad.manage'))
                                     <a href="{{ route('beheer.ad.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.ad.*')?'is-active':'' }}">Active Directory</a>

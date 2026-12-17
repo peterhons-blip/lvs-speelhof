@@ -16,12 +16,25 @@
         <div>
             <p class="portal-eyebrow">PORTAALBEHEER / LEERLINGEN</p>
             <h1>Leerlingenbeheer</h1>
-            <p>Beheer bestaande leerlinggegevens uit het LVS. Gegevens uit Smartschool worden iedere nacht opnieuw gesynchroniseerd.</p>
+            <p>Leerlinggegevens, Smartschool-accounts, portaalrechten en administratie op één plek.</p>
         </div>
     </div>
-    @if(app(\App\Services\LibraryAccess::class)->has(request(),'beheer.students.edit'))
-        <p><a class="library-button library-button-primary" href="{{ route('beheer.students.photos') }}">Leerlingfoto's importeren (ZIP)</a></p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:0 0 16px">
+        @foreach(['active'=>['Actieve leerlingen',(int)$counts->active],'inactive'=>['Inactieve leerlingen',(int)$counts->total-(int)$counts->active],'all'=>['Totaal',(int)$counts->total]] as $key=>$stat)
+        <a href="{{ route('beheer.students.index',['status'=>$key]) }}" class="library-form-card" style="display:block;text-decoration:none;padding:16px;margin:0"><span>{{ $stat[0] }}</span><br><strong style="font-size:1.75rem;color:#173b60">{{ $stat[1] }}</strong></a>
+        @endforeach
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px">
+    @if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && !session()->has('portal_preview'))
+        <a class="library-button library-button-primary" href="{{ route('beheer.students.letters') }}">Aanmeldbrieven en wachtwoorden</a>
     @endif
+    @if(app(\App\Services\LibraryAccess::class)->has(request(),'beheer.students.edit'))
+        <a class="library-button library-button-secondary" href="{{ route('beheer.students.photos') }}">Leerlingfoto's importeren</a>
+    @endif
+    @if(app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.templates.manage') && !session()->has('portal_preview'))
+        <a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.template') }}">Co-account e-mailsjablonen</a>
+    @endif
+    </div>
     @if(session('success'))<div class="library-message" role="status">{{ session('success') }}</div>@endif
     @if($errors->any())<div class="library-errors" role="alert"><ul>@foreach($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
     <section class="library-form-card" data-live-management>
@@ -122,12 +135,12 @@
                     @forelse($students as $student)
                     <tr>
                         <td><input type="checkbox" data-bulk-id form="students-bulk-form" name="ids[]" value="{{ $student->id }}" aria-label="Selecteer {{ $student->voornaam }} {{ $student->naam }}"></td>
-                        <td><div class="student-photo-inline">@include('partials.student-photo',['studentId'=>$student->id])<strong>{{ trim(($student->naam ?? '').' '.($student->voornaam ?? '')) }}</strong></div></td>
+                        <td><div class="student-photo-inline">@include('partials.student-photo',['studentId'=>$student->id])<a href="{{ route('beheer.students.show',$student->id) }}"><strong>{{ trim(($student->naam ?? '').' '.($student->voornaam ?? '')) }}</strong></a></div></td>
                         <td>{{ $student->klasnaam ?: '—' }}</td>
                         <td>{{ $student->gebruikersnaam ?: '—' }}</td>
-                        <td>{{ (int) $student->active === 1 ? 'Actief' : 'Inactief' }}</td>
+                        <td><span style="display:inline-block;padding:4px 9px;border-radius:20px;background:{{ (int)$student->active===1?'#e4f4eb':'#eef1f4' }};color:{{ (int)$student->active===1?'#17633d':'#526273' }};font-weight:600">{{ (int) $student->active === 1 ? 'Actief' : 'Inactief' }}</span></td>
                         <td>{{ $student->stamnummer ?: "—" }}</td><td>{{ $student->InformatInternNr ?: "—" }}</td><td><div style="display:flex;gap:6px;flex-wrap:wrap">
-                            <a class="library-button library-button-secondary" href="{{ route('beheer.students.show', $student->id) }}">Bekijken / bewerken</a>
+                            <a class="library-button library-button-secondary" href="{{ route('beheer.students.show', $student->id) }}">Leerlingdossier</a>
                             @if(Route::has('beheer.coaccounts.show') && (int)$student->active===1 && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.view'))
                                 <a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.show',$student->id) }}">Co-accounts</a>
                             @endif

@@ -125,6 +125,18 @@ class SmartschoolSoap
         }
     }
 
+    /** Slot 0 is the main account. This explicit flow only supports slots 0, 1 and 2. */
+    public function setAccessLetterPassword(string $username,int $slot,#[\SensitiveParameter] string $password): void
+    {
+        if (!app(SchoolPortalSettings::class)->externalMessagesAllowed() || !in_array($slot,[0,1,2],true))
+            throw new \RuntimeException('Niet vrijgegeven.');
+        try {
+            $this->assertCoAccountWriteResult($this->client->savePassword($this->accesscode,$username,$password,$slot,1));
+        } catch (\Throwable) {
+            throw new \RuntimeException('Wachtwoordwijziging niet bevestigd.');
+        }
+    }
+
     private function assertCoAccountWriteResult(mixed $result): void
     {
         if($result!==0 && $result!=='0') throw new \RuntimeException('Smartschool write not confirmed');
