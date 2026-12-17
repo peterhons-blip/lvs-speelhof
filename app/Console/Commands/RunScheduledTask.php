@@ -230,7 +230,7 @@ class RunScheduledTask extends Command
             $summary=[];
             if(preg_match_all('/^(Leerkrachten|Klastitularissen): (\d+) koppelingen opgeslagen\./m',$output,$matches,PREG_SET_ORDER)) foreach($matches as $m) $summary[]=$m[1].': '.$m[2].' koppelingen';
             if ($summary) $summary[]='Controleer het log bij waarschuwingen.';
-            return $summary ? implode("\\n",$summary) : 'Geen bevestigde koppelingen opgeslagen; controleer het serverlog.';
+            return $summary ? implode("\n",$summary) : 'Geen bevestigde koppelingen opgeslagen; controleer het serverlog.';
         }
         if ($key === 'staff_sync') {
             if (preg_match('/Nieuw:\\s*(\\d+).*?Bijwerken:\\s*(\\d+).*?Uitschakelen:\\s*(\\d+)/u', $output, $m)) {
