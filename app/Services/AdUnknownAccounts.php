@@ -31,7 +31,7 @@ final class AdUnknownAccounts
             $local=$names->get($sam,collect())->concat($names->get(explode('@',$upn)[0],collect()));
             // New AD accounts use the first 20 characters of a longer LVS username.
             // Treat one unique same-school match as already accounted for.
-            $truncated=$students->filter(fn($s)=>(int)$s->schoolid===SchoolContext::id() && AdUsername::forStudent((string)$s->gebruikersnaam)===$sam);
+            $truncated=$students->filter(fn($s)=>(int)$s->schoolid===SchoolContext::id() && AdUsername::matchesLvsUser($sam,(string)$s->gebruikersnaam));
             $local=$local->concat($truncated)->unique('id');
             if ($local->count()===1 || in_array($guid,$links,true)) continue;
             $candidates=$students->filter(fn($a)=>(bool)AdIdentity::candidates([$u],(string)$a->voornaam,(string)$a->naam));
