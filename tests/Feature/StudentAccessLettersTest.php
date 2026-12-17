@@ -42,4 +42,39 @@ final class StudentAccessLettersTest extends TestCase
         $this->expectExceptionMessage('Aanmeldbrieven zijn niet vrijgegeven.');
         StudentAccessLetters::issue(8,'all',true,1);
     }
+
+    public function test_print_email_contains_pupil_details_and_four_excel_columns(): void
+    {
+        $student=(object)['gebruikersnaam'=>'emma.voorbeeld','voornaam'=>'Emma','naam'=>'Voorbeeld','klasnaam'=>'7 ZK'];
+        $mail=StudentAccessLetters::mailMessage($student,'Testschool | Campus B','all','print@example.invalid',[
+            'Smartschool-leerling.pdf'=>'fixture student PDF',
+            'Smartschool-co-accounts.pdf'=>'fixture parent PDF',
+        ]);
+        self::assertSame('print@example.invalid',$mail->getTo()[0]->getAddress());
+        self::assertStringContainsString('Emma Voorbeeld · 7 ZK',$mail->getSubject());
+        $body=$mail->getTextBody();
+        self::assertStringContainsString('Campus: Testschool | Campus B',$body);
+        self::assertStringContainsString('Accounts: Leerling en beide co-accounts (3 accounts)',$body);
+        self::assertStringContainsString('PDF-bijlagen: 2',$body);
+        self::assertStringContainsString('Controleer of de leerling al in de laptoplijst staat.',$body);
+        self::assertStringEndsWith("emma.voorbeeld\tEmma\tVoorbeeld\t7 ZK",$body);
+        self::assertStringContainsString('Laptoplijst',$mail->getHtmlBody());
+        self::assertSame(2,count($mail->getAttachments()));
+        self::assertStringNotContainsString('fixture student PDF',$body);
+        self::assertStringNotContainsString('fixture parent PDF',$mail->getHtmlBody());
+    }
+
+    public function test_print_email_escapes_html_and_preserves_four_spreadsheet_fields(): void
+    {
+        $student=(object)['gebruikersnaam'=>'voorbeeld.test','voornaam'=>"Voor\nbeeld",'naam'=>'<Test>','klasnaam'=>"=1+1\tA"];
+        $mail=StudentAccessLetters::mailMessage($student,'Campus & school','parents','print@example.invalid',[
+            'Smartschool-co-accounts.pdf'=>'fixture',
+        ]);
+        self::assertStringContainsString('Co-account 1 en 2 (2 accounts)',$mail->getTextBody());
+        self::assertStringEndsWith("voorbeeld.test\tVoor beeld\t<Test>\t'=1+1 A",$mail->getTextBody());
+        self::assertStringContainsString('&lt;Test&gt;',$mail->getHtmlBody());
+        self::assertStringContainsString('Campus &amp; school',$mail->getHtmlBody());
+        self::assertStringNotContainsString('<Test>',$mail->getHtmlBody());
+        self::assertSame(1,count($mail->getAttachments()));
+    }
 }

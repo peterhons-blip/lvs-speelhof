@@ -14,7 +14,7 @@
     <section class="library-form-card">
         <h2>Instellingen afdrukbrieven</h2>
         <form method="post" action="{{ route('beheer.students.letters.save') }}" class="portal-sync-form">@csrf
-            <div class="library-field"><label for="recipient">Interne afdrukmailbox</label><input id="recipient" name="recipient" type="email" maxlength="254" value="{{ old('recipient',$settings['recipient']) }}"><small>Gebruik een afgeschermde mailbox. De PDF bevat tijdelijke wachtwoorden.</small></div>
+            <div class="library-field"><label for="recipient">Interne afdrukmailbox</label><input id="recipient" name="recipient" type="email" maxlength="254" value="{{ old('recipient',$settings['recipient']) }}"><small>Gebruik een afgeschermde mailbox. Per leerling wordt één e-mail verstuurd met de gekozen PDF-brieven, leerlinggegevens en een regel voor de laptoplijst.</small></div>
             <div class="library-field"><label for="signer">Ondertekening</label><input id="signer" name="signer" maxlength="75" required value="{{ old('signer',$settings['signer']) }}"></div>
             <div class="library-field"><label for="contact">Contactadres op brief</label><input id="contact" name="contact" type="email" maxlength="100" value="{{ old('contact',$settings['contact']) }}"></div>
             <div class="library-field"><label for="footer">Contactgegevens in voettekst</label><input id="footer" name="footer" maxlength="180" value="{{ old('footer',$settings['footer']) }}" placeholder="Adres · postcode en gemeente · telefoon · e-mailadres"></div>

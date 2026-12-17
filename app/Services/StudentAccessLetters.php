@@ -65,6 +65,62 @@ final class StudentAccessLetters
             [0=>'LeVo5829',1=>'LeVo3057',2=>'LeVo8174'],$logo,$footer);
     }
 
+    /** Compose one print email for one pupil; passwords appear only in the PDF attachments. */
+    public static function mailMessage(object $student,string $schoolName,string $scope,string $recipient,array $attachments): Email
+    {
+        $scopeLabel=match($scope){
+            'student'=>'Leerling (1 account)',
+            'parents'=>'Co-account 1 en 2 (2 accounts)',
+            'all'=>'Leerling en beide co-accounts (3 accounts)',
+            default=>throw new \InvalidArgumentException('Ongeldige selectie.'),
+        };
+        $singleLine=static fn($value)=>trim(preg_replace('/[\s\p{C}]+/u',' ',(string)$value)??'');
+        $username=$singleLine($student->gebruikersnaam);
+        $first=$singleLine($student->voornaam);
+        $last=$singleLine($student->naam);
+        $class=$singleLine($student->klasnaam??'');
+        $schoolName=$singleLine($schoolName);
+        $name=$first.' '.$last;
+        $date=now('Europe/Brussels')->format('d/m/Y');
+        $escape=static fn(string $value)=>htmlspecialchars($value,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+        // Keep four Excel columns even if a source field contains whitespace.
+        // Prevent spreadsheet formula interpretation of imported text.
+        $cells=array_map(static fn(string $value)=>preg_match('/^[=+\-@]/u',$value)?"'".$value:$value,
+            [$username,$first,$last,$class]);
+        $row=implode("\t",$cells);
+        $print='Druk de PDF-bijlagen af en overhandig ze persoonlijk aan de juiste leerling en/of ouders. Verwijder deze e-mail na afdruk.';
+        $laptop='Controleer of de leerling al in de laptoplijst staat. Voeg de leerling toe indien die nog ontbreekt.';
+        $copy='Kopieer uitsluitend de onderstaande regel en plak die in de eerste vrije rij van de Excel-laptoplijst (vier kolommen).';
+        $text="Aanmeldbrieven Smartschool\n\n"
+            ."Leerling: $name\nGebruikersnaam: $username\nKlas: ".($class!==''?$class:'Niet ingevuld')
+            ."\nCampus: $schoolName\nDatum: $date\nAccounts: $scopeLabel\nPDF-bijlagen: ".count($attachments)
+            ."\n\n$print\n\nLaptoplijst\n$laptop\n$copy\nGebruikersnaam | Voornaam | Naam | Klas\n$row";
+        $details=['Leerling'=>$name,'Gebruikersnaam'=>$username,'Klas'=>$class!==''?$class:'Niet ingevuld',
+            'Campus'=>$schoolName,'Datum'=>$date,'Accounts'=>$scopeLabel,'PDF-bijlagen'=>(string)count($attachments)];
+        $detailRows='';
+        foreach ($details as $label=>$value) {
+            $detailRows.='<tr><th scope="row" style="text-align:left;padding:7px 12px;color:#516477;font-weight:normal;border-bottom:1px solid #e4ebef;">'
+                .$escape($label).'</th><td style="padding:7px 12px;border-bottom:1px solid #e4ebef;font-weight:bold;">'.$escape($value).'</td></tr>';
+        }
+        $excelCells='';
+        foreach ($cells as $cell) {
+            $excelCells.='<td style="border:1px solid #c9d8df;padding:10px 12px;white-space:nowrap;">'.$escape($cell).'</td>';
+        }
+        $html='<div style="font-family:Arial,sans-serif;color:#1b2e4a;font-size:15px;line-height:1.5;max-width:680px;">'
+            .'<h1 style="font-size:23px;margin:0 0 16px;">Aanmeldbrieven Smartschool</h1>'
+            .'<table style="border-collapse:collapse;background:#f1f8f9;width:100%;">'.$detailRows.'</table>'
+            .'<p>'.$escape($print).'</p>'
+            .'<h2 style="font-size:18px;margin:24px 0 8px;color:#c4104e;">Laptoplijst</h2>'
+            .'<p style="margin:0 0 8px;">'.$escape($laptop).'</p><p>'.$escape($copy).'</p>'
+            .'<p style="font-size:13px;color:#516477;margin-bottom:5px;">Gebruikersnaam · Voornaam · Naam · Klas</p>'
+            .'<table style="border-collapse:collapse;background:#f1f8f9;"><tr>'.$excelCells.'</tr></table></div>';
+        $message=(new Email())->to(new Address($recipient))
+            ->subject('Smartschool • afdrukbrieven · '.$name.($class!==''?' · '.$class:''))
+            ->text($text)->html($html);
+        foreach ($attachments as $filename=>$content) $message->attach($content,$filename,'application/pdf');
+        return $message;
+    }
+
     public static function issue(int $studentId,string $scope,bool $mail,int $actor): ?string
     {
         if (!app()->environment('production') || !SchoolContext::canRunSchool(SchoolContext::id())
@@ -112,6 +168,7 @@ final class StudentAccessLetters
                 if (isset($passwords[0])) $attachments['Smartschool-leerling.pdf']=StudentAccessLetterPdf::render(...[...$args,[0=>$passwords[0]],$logo,$footer]);
                 if (isset($passwords[1],$passwords[2])) $attachments['Smartschool-co-accounts.pdf']=StudentAccessLetterPdf::render(...[...$args,[1=>$passwords[1],2=>$passwords[2]],$logo,$footer]);
             }
+            $message=$mail?self::mailMessage($student,$schoolName,$scope,$recipient,$attachments):null;
             $key=['school_id'=>$school,'student_id'=>$studentId];
             DB::table('student_access_letters')->upsert([$key+[
                 'status'=>'started','scope'=>$scope,'actor_id'=>$actor,'confirmed_slots'=>0,'processed_at'=>null,
@@ -124,9 +181,6 @@ final class StudentAccessLetters
                     DB::table('student_access_letters')->where($key)->update(['confirmed_slots'=>++$confirmed,'updated_at'=>now()]);
                 }
                 if ($mail) {
-                    $message=(new Email())->to(new Address($recipient))->subject('Smartschool • afdrukbrieven · '.$student->voornaam.' '.$student->naam)
-                        ->text("In bijlage staan de tijdelijke aanmeldgegevens voor afdruk en persoonlijke overhandiging. Verwijder deze e-mail na afdruk.");
-                    foreach ($attachments as $name=>$content) $message->attach($content,$name,'application/pdf');
                     SchoolConnections::sendCredentialLetter($school,$message);
                 }
                 DB::table('student_access_letters')->where($key)->update(['status'=>$mail?'mailed':'downloaded','processed_at'=>now(),'updated_at'=>now()]);
