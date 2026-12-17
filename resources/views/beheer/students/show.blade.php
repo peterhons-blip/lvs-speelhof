@@ -65,10 +65,63 @@
     </section>
 
     @include('beheer.students.access-letters')
-    @if((int)$student->active===1 && app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.ad.manage') && !session()->has('portal_preview'))
+    @if((int)$student->active===1 && app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.ad.manage') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && !session()->has('portal_preview'))
     <section class="library-form-card">
         <div class="portal-users-table-heading"><div><h2>Active Directory</h2><p>Reset het wachtwoord van een bestaand AD-account. Een unieke overeenkomst wordt automatisch gevonden. Nieuwe accounts maak je uitsluitend aan via Active Directory.</p></div><a class="library-button library-button-secondary" href="{{ route('beheer.ad.index') }}">AD-beheer</a></div>
-        <form method="post" action="{{ route('beheer.ad.manual') }}">@csrf<input type="hidden" name="student_id" value="{{ $student->id }}"><button class="library-button library-button-primary" name="operation" value="reset_password">AD-wachtwoord instellen / resetten</button></form>
+        <div id="ad-password-status" data-url="{{ route('beheer.ad.passwordStatus',$student->id) }}">
+            <dl class="lvs-details-grid" aria-live="polite">
+                <div><dt>Wachtwoordstatus</dt><dd><strong data-ad-state>Wordt opgehaald…</strong></dd></div>
+                <div><dt>Vervaldatum wachtwoord</dt><dd data-ad-expiry>—</dd></div>
+                <div><dt>Wachtwoord laatst ingesteld</dt><dd data-ad-last-set>—</dd></div>
+            </dl>
+            <p class="library-help" data-ad-notice hidden></p>
+            <button type="button" class="library-button library-button-secondary" data-ad-refresh>AD-status verversen</button>
+        </div>
+        <script>
+        (() => {
+            const panel = document.getElementById('ad-password-status');
+            const state = panel.querySelector('[data-ad-state]');
+            const expiry = panel.querySelector('[data-ad-expiry]');
+            const lastSet = panel.querySelector('[data-ad-last-set]');
+            const notice = panel.querySelector('[data-ad-notice]');
+            const refresh = panel.querySelector('[data-ad-refresh]');
+            const labels = {valid:'Geldig',expired:'Wachtwoord vervallen',never:'Verloopt nooit',must_change:'Wijziging vereist bij volgende aanmelding',unknown:'Niet beschikbaar',busy:'AD is momenteel bezig'};
+            const format = value => {
+                if (!value) return '—';
+                const date = new Date(value);
+                return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('nl-BE',{dateStyle:'medium',timeStyle:'short',timeZone:'Europe/Brussels'}).format(date);
+            };
+            async function loadStatus() {
+                refresh.disabled = true;
+                state.textContent = 'Wordt opgehaald…';
+                state.style.color = '';
+                expiry.textContent = lastSet.textContent = '—';
+                notice.hidden = true;
+                try {
+                    const response = await fetch(panel.dataset.url,{headers:{Accept:'application/json'},cache:'no-store'});
+                    if (!response.ok) throw new Error('AD-status');
+                    const data = await response.json();
+                    state.textContent = labels[data.state] || labels.unknown;
+                    state.style.color = data.state === 'expired' ? '#b42318' : data.state === 'valid' || data.state === 'never' ? '#16734d' : '';
+                    expiry.textContent = data.state === 'never' ? 'Geen vervaldatum' : format(data.expires_at);
+                    lastSet.textContent = format(data.last_set_at);
+                    if (data.enabled === false || data.state === 'unknown' || data.state === 'busy') {
+                        notice.textContent = data.enabled === false ? 'AD-account is uitgeschakeld.' : data.state === 'busy' ? 'Probeer straks opnieuw.' : 'Geen betrouwbare AD-status ontvangen. Controleer de accountkoppeling of AD-verbinding.';
+                        notice.hidden = false;
+                    }
+                } catch {
+                    state.textContent = labels.unknown;
+                    notice.textContent = 'AD-status kon niet worden opgehaald. Probeer straks opnieuw.';
+                    notice.hidden = false;
+                } finally {
+                    refresh.disabled = false;
+                }
+            }
+            refresh.addEventListener('click',loadStatus);
+            loadStatus();
+        })();
+        </script>
+        <form style="margin-top:12px" method="post" action="{{ route('beheer.ad.manual') }}">@csrf<input type="hidden" name="student_id" value="{{ $student->id }}"><button class="library-button library-button-primary" name="operation" value="reset_password">AD-wachtwoord instellen / resetten</button></form>
     </section>
     @endif
     <section class="library-form-card" id="leerlingfoto">

@@ -10,10 +10,11 @@ try {
     if ($c.credential_user) {
         $auth.Credential=[System.Management.Automation.PSCredential]::new([string]$c.credential_user,(ConvertTo-SecureString $c.credential_password -AsPlainText -Force))
     }
+    if ($c.operation -eq 'password_status' -and $c.apply) { throw 'read only operation' }
     $server=$c.server
     if ((Get-ADRootDSE -Server $server @auth).defaultNamingContext -ne $c.domain_dn) { throw 'domain' }
     $root=(Get-ADOrganizationalUnit -Identity $c.student_ou -Server $server @auth).DistinguishedName
-    $groupRoot=(Get-ADOrganizationalUnit -Identity $c.group_ou -Server $server @auth).DistinguishedName
+    $groupRoot=if ($c.operation -ne 'password_status') { (Get-ADOrganizationalUnit -Identity $c.group_ou -Server $server @auth).DistinguishedName }
     function InScope([string]$dn) {
         foreach ($y in $c.years) {
             $branch='OU='+$y+'de,'+$root
@@ -22,7 +23,7 @@ try {
         return $false
     }
     $target='';$g=$null
-    if ($c.operation -notin @('password_options','reset_password')) {
+    if ($c.operation -notin @('password_options','reset_password','password_status')) {
     $target=(Get-ADOrganizationalUnit -Identity $c.target -Server $server @auth).DistinguishedName
     if (!(InScope $target)) { throw 'target' }
     $groupName=[string]$c.group
@@ -32,8 +33,9 @@ try {
     }
     $sam=[string]$c.username; $upn=[string]$c.upn
     $properties=@('memberOf','UserPrincipalName','pwdLastSet','PasswordNeverExpires','CannotChangePassword','title','department','company','description','GivenName','Surname','DisplayName')
-    if ($c.operation -eq 'reset_password') {
-        $properties+= 'msDS-ResultantPSO'
+    if ($c.operation -in @('reset_password','password_status')) {
+        if ($c.operation -eq 'reset_password') { $properties+= 'msDS-ResultantPSO' }
+        else { $properties+= 'msDS-UserPasswordExpiryTimeComputed' }
         $sourceUpn=[string]$c.source_upn
         $matches=@(Get-ADUser -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn -or UserPrincipalName -eq $sourceUpn} -SearchBase $c.domain_dn -Server $server @auth -Properties $properties)
     } else {
@@ -51,7 +53,7 @@ try {
         # Exact SAM/UPN collisions are blocked by the checks above and below.
         $collision=@(Get-ADObject -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth)
         if ($collision.Count -ne 0) { throw 'identity collision' }
-    } elseif ($c.operation -in @('move','password_options','transfer','reactivate','reset_password')) {
+    } elseif ($c.operation -in @('move','password_options','transfer','reactivate','reset_password','password_status')) {
         if ($matches.Count -ne 1) { if ($c.operation -eq 'reset_password') { throw 'reset account not unique' }; throw 'source' }
         $sourceDn=$matches[0].DistinguishedName
         if ($c.operation -eq 'reactivate') {
@@ -62,9 +64,9 @@ try {
             if (!$matches[0].Enabled) { throw 'disabled transfer account' }
         } elseif (!(InScope $sourceDn)) { throw 'source' }
         if ($c.reserved_guids -contains ([string]$matches[0].ObjectGUID)) { throw 'identity already linked to another student' }
-        if (!$matches[0].Enabled -and $c.operation -ne 'reactivate') { throw 'disabled account' }
+        if (!$matches[0].Enabled -and $c.operation -notin @('reactivate','password_status')) { throw 'disabled account' }
         $u=$matches[0];$source=$u.DistinguishedName;$guid=[string]$u.ObjectGUID
-        if ($c.operation -eq 'reset_password') {
+        if ($c.operation -in @('reset_password','password_status')) {
             if ($c.linked_guid) {
                 if ([string]$u.ObjectGUID -ne [string]$c.linked_guid) { throw 'unconfirmed password reset identity' }
             } else {
@@ -80,7 +82,26 @@ try {
                     if ((NormalizeName ([string]$u.Name)) -notin @($full,$reverse) -and (NormalizeName ([string]$u.DisplayName)) -notin @($full,$reverse)) { throw 'reset identity mismatch' }
                 }
             }
-            if ($c.change_password -and ($u.PasswordNeverExpires -or $u.CannotChangePassword)) { throw 'incompatible password options' }
+            if ($c.operation -eq 'reset_password' -and $c.change_password -and ($u.PasswordNeverExpires -or $u.CannotChangePassword)) { throw 'incompatible password options' }
+        }
+        if ($c.operation -eq 'password_status') {
+            # The DC computes this with the effective password policy (including any PSO).
+            $expiry=$u.'msDS-UserPasswordExpiryTimeComputed'
+            $state='unknown';$expiresAt=$null;$lastSetAt=$null
+            if ($null -ne $u.pwdLastSet -and [long]$u.pwdLastSet -gt 0) {
+                $lastSetAt=[DateTime]::FromFileTimeUtc([long]$u.pwdLastSet).ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
+            }
+            if ($null -ne $expiry) {
+                if ([long]$expiry -eq [long]::MaxValue) { $state='never' }
+                elseif ([long]$expiry -eq 0 -and $null -ne $u.pwdLastSet -and [long]$u.pwdLastSet -eq 0) { $state='must_change' }
+                elseif ([long]$expiry -gt 0) {
+                    $date=[DateTime]::FromFileTimeUtc([long]$expiry)
+                    $expiresAt=$date.ToString('yyyy-MM-ddTHH:mm:ss.fffZ')
+                    $state=if ($date -le [DateTime]::UtcNow) { 'expired' } else { 'valid' }
+                }
+            }
+            @{status='password_status';state=$state;expires_at=$expiresAt;last_set_at=$lastSetAt;enabled=[bool]$u.Enabled} | ConvertTo-Json -Compress
+            exit 0
         }
         if ($c.operation -in @('move','transfer','reactivate')) { foreach ($dn in @($u.memberOf)) {
             if (!$dn -or $dn -eq $g.DistinguishedName -or !$dn.EndsWith(",$groupRoot",[StringComparison]::OrdinalIgnoreCase)) { continue }

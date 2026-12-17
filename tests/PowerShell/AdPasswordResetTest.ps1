@@ -68,6 +68,29 @@ try {
     $config.linked_guid=$user.ObjectGUID
     Assert-True ((Invoke-Reset $config @($user)).identity_linked) 'Existing link not respected'
     $config.linked_guid=$null
+    $read=$config.Clone();$read.operation='password_status'
+    $statusUser=$user.Clone()
+    $statusUser.pwdLastSet=[DateTime]::UtcNow.AddDays(-30).ToFileTimeUtc()
+    $statusUser['msDS-UserPasswordExpiryTimeComputed']=[DateTime]::UtcNow.AddDays(10).ToFileTimeUtc()
+    $valid=Invoke-Reset $read @($statusUser)
+    Assert-True ($valid.status -eq 'password_status' -and $valid.state -eq 'valid' -and $valid.expires_at -and $valid.last_set_at) 'Valid password status missing'
+    $statusUser['msDS-UserPasswordExpiryTimeComputed']=[DateTime]::UtcNow.AddDays(-1).ToFileTimeUtc()
+    Assert-True ((Invoke-Reset $read @($statusUser)).state -eq 'expired') 'Expired password not detected'
+    $statusUser['msDS-UserPasswordExpiryTimeComputed']=[long]::MaxValue
+    $never=Invoke-Reset $read @($statusUser)
+    Assert-True ($never.state -eq 'never' -and !$never.expires_at) 'Never-expiring password not detected'
+    $statusUser.pwdLastSet=0;$statusUser['msDS-UserPasswordExpiryTimeComputed']=0
+    Assert-True ((Invoke-Reset $read @($statusUser)).state -eq 'must_change') 'Required password change not detected'
+    $statusUser.Remove('msDS-UserPasswordExpiryTimeComputed')
+    Assert-True ((Invoke-Reset $read @($statusUser)).state -eq 'unknown') 'Missing expiry treated as known'
+    $statusUser.Enabled=$false
+    Assert-True ((Invoke-Reset $read @($statusUser)).enabled -eq $false) 'Disabled account flag missing'
+    $wrongCampus=$statusUser.Clone();$wrongCampus.DistinguishedName=$statusUser.DistinguishedName.Replace('OU=1de','OU=3de')
+    Assert-True ((Invoke-Reset $read @($wrongCampus)).status -eq 'failed') 'Password status outside campus accepted'
+    Assert-True ((Invoke-Reset $read @($statusUser,$other)).status -eq 'failed') 'Ambiguous password status accepted'
+    $read.apply=$true
+    Assert-True ((Invoke-Reset $read @($statusUser)).status -eq 'failed') 'Read operation accepted write mode'
+    Assert-True (!(Test-Path $env:LVS_AD_TEST_MARKER)) 'Status check wrote a password'
     $config.apply=$true;$config.expected=$individualPreview.hash;$config.password='Test'
     $blocked=Invoke-Reset $config @($individual)
     Assert-True ($blocked.status -eq 'failed' -and $blocked.reason -eq 'password_length' -and $blocked.password_policy.minimum_length -eq 8) 'Individual password length not enforced'

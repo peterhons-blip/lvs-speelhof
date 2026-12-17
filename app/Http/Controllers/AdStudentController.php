@@ -129,6 +129,29 @@ final class AdStudentController extends Controller
         return redirect()->route('beheer.ad.index')->with('ad_connection.'.SchoolContext::id(),['server'=>$config['server'],'identity'=>$result['identity']??'Onbekend','min_length'=>(int)$result['min_length'],'complexity'=>(bool)$result['complexity'],'time'=>now()->format('d/m/Y H:i:s')])->with('ad_tab','connection');
     }
 
+    public function passwordStatus(Request $request,LibraryAccess $access,int $student)
+    {
+        $this->authorizeAd($request,$access);
+        $access->requirePermission($request,'beheer.students.manage');
+        abort_unless($access->role($request)==='ict_coordinator' && $access->staffId($request)!==null,403);
+        abort_unless(DB::table('leerlingen')->where('schoolid',SchoolContext::id())->where('id',$student)->where('active',1)->exists(),404);
+        $response=fn(array $data)=>response()->json($data)->header('Cache-Control','no-store');
+        if (!Schema::hasTable('ad_sync_settings')) return $response(['state'=>'unknown']);
+        try {
+            [$config]=$this->settings();
+            $lock=\Illuminate\Support\Facades\Cache::lock(AdSchoolScope::lockKey(),30);
+            if (!$lock->get()) return $response(['state'=>'busy']);
+            try {
+                $result=\App\Services\AdManualStudent::run($config,$student,'password_status');
+            } finally { $lock->release(); }
+            if (($result['status']??null)!=='password_status') return $response(['state'=>'unknown']);
+            return $response(collect($result)->only(['state','expires_at','last_set_at','enabled'])->all());
+        } catch (\Throwable $e) {
+            // Do not return or log process output, identity attributes or credentials.
+            return $response(['state'=>'unknown']);
+        }
+    }
+
     public function manual(Request $request,LibraryAccess $access)
     {
         $this->authorizeAd($request,$access);

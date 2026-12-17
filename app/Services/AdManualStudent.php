@@ -38,7 +38,8 @@ final class AdManualStudent
         if (!SchoolContext::canRunSchool(SchoolContext::id()) || LocalSchoolDemo::enabled() || PHP_OS_FAMILY!=='Windows') throw new \RuntimeException('Niet vrijgegeven.');
         AdSchoolScope::validate($config,SchoolContext::id());
         if (SchoolContext::id()!==1 && $operation==='transfer') throw new \RuntimeException('Ongeldige actie.');
-        if (!in_array($operation,['create','move','password_options','transfer','reactivate','reset_password'],true)) throw new \RuntimeException('Ongeldige actie.');
+        if (!in_array($operation,['create','move','password_options','transfer','reactivate','reset_password','password_status'],true)) throw new \RuntimeException('Ongeldige actie.');
+        if ($operation==='password_status' && ($apply || $external!==null)) throw new \RuntimeException('Ongeldige actie.');
         if ($customPassword!==null && (!$apply || $operation!=='reset_password')) throw new \RuntimeException('Ongeldige actie.');
         if ($external!==null) {
             if ($operation!=='create' || $id!==0) throw new \RuntimeException('Ongeldige actie.');
@@ -70,8 +71,8 @@ final class AdManualStudent
         $target=$map['ou']??('OU='.$class.',OU='.$year.'de,'.$config['student_ou']);
         $group=$map['group']??$class;
         $years=array_values(array_intersect([1,2,3,4,5,6,7],array_map('intval',$config['years'])));
-        if (AdStudentPreview::campusYear($target,$config['student_ou'])!==$year || !in_array($year,$years,true) || AdStudentPreview::classYear($group)!==$year || preg_match('/(?: LK|^[1-7]de)$/iD',$group)) throw new \RuntimeException('Doel buiten bereik.');
-        $knownGroups=self::students($config)->pluck('klasnaam')->unique()->map(fn($c)=>$config['class_map'][$c]['group']??$c)->filter(fn($g)=>in_array(AdStudentPreview::classYear($g),$years,true)&&!preg_match('/(?: LK|^[1-7]de)$/iD',$g))->sort()->values()->all();
+        if ($operation!=='password_status' && (AdStudentPreview::campusYear($target,$config['student_ou'])!==$year || !in_array($year,$years,true) || AdStudentPreview::classYear($group)!==$year || preg_match('/(?: LK|^[1-7]de)$/iD',$group))) throw new \RuntimeException('Doel buiten bereik.');
+        $knownGroups=$operation==='password_status'?[]:self::students($config)->pluck('klasnaam')->unique()->map(fn($c)=>$config['class_map'][$c]['group']??$c)->filter(fn($g)=>in_array(AdStudentPreview::classYear($g),$years,true)&&!preg_match('/(?: LK|^[1-7]de)$/iD',$g))->sort()->values()->all();
         $data=['school_id'=>SchoolContext::id(),'server'=>$config['server'],'domain_dn'=>implode(',',array_map(fn($p)=>'DC='.$p,explode('.',$config['domain']))),
             'student_ou'=>$config['student_ou'],'archive_ou'=>AdSchoolScope::archive($config,SchoolContext::id()),'group_ou'=>$config['group_ou'],'years'=>$years,'username'=>$username,
             'upn'=>$username.'@'.$config['upn_suffix'],'name'=>trim($student->voornaam.' '.$student->naam),'first'=>$student->voornaam,'last'=>$student->naam,
@@ -82,7 +83,7 @@ final class AdManualStudent
         if ($operation==='password_options' && (empty($config['check_password_options']) || $external!==null)) throw new \RuntimeException('Wachtwoordcontrole niet ingeschakeld.');
         $link=$external===null?DB::table('ad_student_links')->where('school_id',SchoolContext::id())->where('student_id',$id)->first():null;
         if ($link && ($operation==='create' || strcasecmp($link->domain,$config['domain'])!==0)) throw new \RuntimeException('Bestaande AD-koppeling: handmatige controle nodig.');
-        if ($operation==='reset_password') {
+        if (in_array($operation,['reset_password','password_status'],true)) {
             if ($external!==null || !app()->environment('production') || ($config['auth_mode']??'')!=='service')
                 throw new \RuntimeException('Wachtwoordreset vereist het AD-serviceaccount in productie.');
             if ($link && DB::table('ad_student_links')->where('domain',$link->domain)->where('object_guid',$link->object_guid)->count()!==1)
@@ -125,7 +126,7 @@ final class AdManualStudent
         $data+=AdStudentPreview::credentials($config);
         $process=new Process(['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe','-NoProfile','-NonInteractive','-File',base_path('scripts/ad/student-manual.ps1')]);
         $process->setInput(json_encode($data,JSON_THROW_ON_ERROR));
-        $process->setTimeout(60);$process->run();
+        $process->setTimeout($operation==='password_status'?20:60);$process->run();
         $result=json_decode($process->getOutput(),true);
         if (!is_array($result)||!isset($result['status'])) {
             // Never disclose raw process output: it may contain student or credential data.
