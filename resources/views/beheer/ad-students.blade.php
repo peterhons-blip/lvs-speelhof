@@ -68,6 +68,13 @@
     .ad-note p{font-size:.84rem;margin:0;color:#53657a;flex:1;min-width:180px}
     .ad-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 20px;margin-top:20px}
     .ad-form-grid .library-field{min-width:0}
+    .ad-reset-form{margin:20px 0 16px;padding:18px;border:1px solid #dbe3eb;border-radius:10px;background:#fff;display:grid;gap:16px}
+    .ad-reset-form .library-field{display:flex;flex-direction:column;gap:7px;margin:0;min-width:0}
+    .ad-reset-form input,.ad-reset-form select{width:100%;min-width:0;box-sizing:border-box}
+    .ad-reset-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+    .ad-reset-fields[hidden]{display:none}
+    .ad-reset-policy{margin:0;padding:12px 14px;border-radius:8px;background:#f0f7f9;color:#344b5e;line-height:1.55}
+    @media(max-width:850px){.ad-reset-fields{grid-template-columns:1fr}}
     .ad-form-grid input,.ad-panel select{width:100%;min-width:0;box-sizing:border-box}
     .ad-panel,.ad-panel .library-form-card{min-width:0;max-width:100%;box-sizing:border-box}
     .ad-panel .library-button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:10px 18px;font-size:.88rem;font-weight:650;border-radius:8px;line-height:1.35;white-space:normal;text-align:center;box-sizing:border-box}
@@ -364,15 +371,27 @@
         <form method="post" action="{{ route('beheer.ad.manual') }}" onsubmit="return confirm('Echte wijziging in Active Directory uitvoeren voor deze leerling?')">@csrf
         <input type="hidden" name="student_id" value="{{ $data['student_id'] }}"><input type="hidden" name="operation" value="{{ $data['operation'] }}">@if((int)$data['student_id']===0)@foreach(['first','last','username','class_id'] as $field)<input type="hidden" name="{{ $field }}" value="{{ $data[$field] }}">@endforeach @endif<input type="hidden" name="token" value="{{ $manual['token'] }}"><input type="hidden" name="confirm" value="1">
         @if($data['operation']==='reset_password')
-        <div class="library-field"><label for="ad-reset-mode">Nieuw wachtwoord</label>
-        <select id="ad-reset-mode" name="password_mode"><option value="template" @disabled(!$passwordSet)>Gebruik ingesteld wachtwoordsjabloon</option><option value="custom" @selected(!$passwordSet)>Eigen wachtwoord instellen</option></select></div>
-        <div id="ad-reset-custom-fields"><div class="library-field"><label for="ad-reset-password">Eigen wachtwoord (indien gekozen)</label><input id="ad-reset-password" name="password" type="password" autocomplete="new-password" maxlength="128"></div>
-        <div class="library-field"><label for="ad-reset-confirm">Herhaal eigen wachtwoord</label><input id="ad-reset-confirm" name="password_confirmation" type="password" autocomplete="new-password" maxlength="128"></div></div>
-        <p class="ad-field-help">Het wachtwoord moet voldoen aan het AD-wachtwoordbeleid. Het wordt niet bewaard of opnieuw getoond.</p>
+        @php($resetPolicy=$manual['password_policy']??null)
+        <div class="ad-reset-form">
+            @if($resetPolicy)
+            <p class="ad-reset-policy"><strong>{{ ($resetPolicy['source']??'')==='account'?'Wachtwoordbeleid voor dit account':'Standaard AD-domeinbeleid' }}</strong><br>
+                Minimaal {{ (int)$resetPolicy['minimum_length'] }} tekens · Complexiteit {{ $resetPolicy['complexity']?'verplicht':'niet verplicht' }}.
+                AD controleert ook eventuele overige beleidsregels.
+            </p>
+            @endif
+            <div class="library-field"><label for="ad-reset-mode">Nieuw wachtwoord</label>
+                <select id="ad-reset-mode" name="password_mode"><option value="template" @disabled(!$passwordSet)>Gebruik ingesteld wachtwoordsjabloon</option><option value="custom" @selected(!$passwordSet)>Eigen wachtwoord instellen</option></select>
+            </div>
+            <div id="ad-reset-custom-fields" class="ad-reset-fields">
+                <div class="library-field"><label for="ad-reset-password">Eigen wachtwoord</label><input id="ad-reset-password" name="password" type="password" autocomplete="new-password" minlength="{{ max(1,(int)($resetPolicy['minimum_length']??1)) }}" maxlength="128"></div>
+                <div class="library-field"><label for="ad-reset-confirm">Herhaal wachtwoord</label><input id="ad-reset-confirm" name="password_confirmation" type="password" autocomplete="new-password" minlength="{{ max(1,(int)($resetPolicy['minimum_length']??1)) }}" maxlength="128"></div>
+            </div>
+            <p class="ad-field-help" style="margin:0">Gebruik bij voorkeur een langer, uniek wachtwoord. Het wordt niet bewaard of opnieuw getoond.</p>
+        </div>
         @endif
         <div class="ad-actions"><button class="library-button library-button-primary">Bevestigen en uitvoeren</button></div></form></div>
         @elseif($manual['status']==='success')<p role="status">AD-wijziging uitgevoerd en gecontroleerd.</p>
-        @else @if($data['operation']==='reset_password' && empty($data['confirm']) && ($manual['stage']??'')==='preflight')<p role="alert">Geen betrouwbare AD-wachtwoordreset voorbereid. Controleer de gebruikersnaam, naam en campus-OU. Bij een afwijkende of dubbele identiteit: gebruik Accountkoppelingen. Er is niets gewijzigd.</p>@else<p role="alert">Actie niet voltooid (fase: {{ $manual['stage']??'onbekend' }}). Mogelijk zijn deelwijzigingen uitgevoerd. Controleer AD en voer eerst opnieuw een test uit.</p>@endif @if(isset($manual['error_type']))<div class="ad-breakdown"><h3>Technische diagnose</h3><dl>@foreach(['error_type'=>'Fouttype','category'=>'Categorie','error_id'=>'PowerShell fout-ID','hresult'=>'HRESULT'] as $key=>$label)<div><dt>{{ $label }}</dt><dd style="overflow-wrap:anywhere">{{ $manual[$key]??'—' }}</dd></div>@endforeach</dl></div>@endif @endif
+        @else @if($data['operation']==='reset_password' && ($manual['reason']??'')==='password_length')<p role="alert">Het wachtwoord moet minimaal {{ (int)($manual['password_policy']['minimum_length']??1) }} tekens bevatten. Er is niets gewijzigd in AD. Start de wachtwoordtest opnieuw.</p>@elseif($data['operation']==='reset_password' && empty($data['confirm']) && ($manual['stage']??'')==='preflight')<p role="alert">Geen betrouwbare AD-wachtwoordreset voorbereid. Controleer de gebruikersnaam, naam en campus-OU. Bij een afwijkende of dubbele identiteit: gebruik Accountkoppelingen. Er is niets gewijzigd.</p>@else<p role="alert">Actie niet voltooid (fase: {{ $manual['stage']??'onbekend' }}). Mogelijk zijn deelwijzigingen uitgevoerd. Controleer AD en voer eerst opnieuw een test uit.</p>@endif @if(isset($manual['error_type']))<div class="ad-breakdown"><h3>Technische diagnose</h3><dl>@foreach(['error_type'=>'Fouttype','category'=>'Categorie','error_id'=>'PowerShell fout-ID','hresult'=>'HRESULT'] as $key=>$label)<div><dt>{{ $label }}</dt><dd style="overflow-wrap:anywhere">{{ $manual[$key]??'—' }}</dd></div>@endforeach</dl></div>@endif @endif
     @endif
     @endif
     </section></div>

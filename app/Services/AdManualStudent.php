@@ -107,13 +107,17 @@ final class AdManualStudent
         if (in_array($operation,['create','reset_password'],true)) {
             if (!$encrypted && ($operation==='create' || ($apply && $customPassword===null))) throw new \RuntimeException('Stel eerst een wachtwoordsjabloon in.');
             if ($apply) {
-                $policy=AdStudentPreview::readDirectory($config);
+                // Existing users can have an individual password policy. The
+                // PowerShell reset checks the actual account's current policy
+                // after identity preflight, before writing; creation keeps
+                // the default-domain policy check.
+                $minimum=$operation==='create'?(int)AdStudentPreview::readDirectory($config)['min_length']:1;
                 if ($customPassword!==null) {
-                    if (!AdPasswordTemplate::validCustom($customPassword,(int)$policy['min_length'])) throw new \RuntimeException('Het eigen wachtwoord voldoet niet aan de minimale lengte of bevat ongeldige tekens.');
+                    if (!AdPasswordTemplate::validCustom($customPassword,$minimum)) throw new \RuntimeException('Het eigen wachtwoord is leeg, te lang of bevat ongeldige tekens.');
                     $data['password']=$customPassword;
                 } else {
                     $yearStart=now()->month>=9?now()->year:now()->year-1;
-                    $data['password']=AdPasswordTemplate::render(Crypt::decryptString($encrypted),(array)$student,$yearStart.'-'.($yearStart+1),(int)$policy['min_length']);
+                    $data['password']=AdPasswordTemplate::render(Crypt::decryptString($encrypted),(array)$student,$yearStart.'-'.($yearStart+1),$minimum);
                 }
             }
         }

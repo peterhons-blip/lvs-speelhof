@@ -33,6 +33,7 @@ try {
     $sam=[string]$c.username; $upn=[string]$c.upn
     $properties=@('memberOf','UserPrincipalName','pwdLastSet','PasswordNeverExpires','CannotChangePassword','title','department','company','description','GivenName','Surname','DisplayName')
     if ($c.operation -eq 'reset_password') {
+        $properties+= 'msDS-ResultantPSO'
         $sourceUpn=[string]$c.source_upn
         $matches=@(Get-ADUser -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn -or UserPrincipalName -eq $sourceUpn} -SearchBase $c.domain_dn -Server $server @auth -Properties $properties)
     } else {
@@ -106,16 +107,34 @@ try {
         # Bind the actual target identity (including actual UPN, not the derived UPN) to approval.
         $signature+= [Environment]::NewLine + (@([string]$u.SamAccountName,[string]$u.UserPrincipalName,[string]$u.Name,[string]$u.GivenName,[string]$u.Surname,[string]$u.DisplayName) -join [Environment]::NewLine)
     }
+    $passwordPolicy=$null
+    if ($c.operation -eq 'reset_password') {
+        # The resultant PSO applies to this exact verified user; if none is
+        # assigned, use the actual configured domain's default policy.
+        $policySource='domain'
+        if ($u.'msDS-ResultantPSO') {
+            $policy=Get-ADUserResultantPasswordPolicy -Identity $u.ObjectGUID -Server $server @auth
+            $policySource='account'
+        } else {
+            $policy=Get-ADDefaultDomainPasswordPolicy -Server $server @auth
+        }
+        if (!$policy -or $null -eq $policy.MinPasswordLength -or $null -eq $policy.ComplexityEnabled) { throw 'password policy unavailable' }
+        $passwordPolicy=@{minimum_length=[int]$policy.MinPasswordLength;complexity=[bool]$policy.ComplexityEnabled;source=$policySource}
+    }
     $hash=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($signature))).Replace('-','')
     if (!$c.apply) {
         $previewSam=if ($c.operation -eq 'reset_password') { [string]$u.SamAccountName } else { $sam }
         $previewUpn=if ($c.operation -eq 'reset_password') { [string]$u.UserPrincipalName } else { $upn }
         $adName=if ($c.operation -eq 'reset_password') { [string]$u.Name } else { '' }
-        @{status='preview';hash=$hash;name=$c.name;username=$previewSam;upn=$previewUpn;ad_name=$adName;identity_linked=[bool]$c.linked_guid;source=$source;target=$target;group=$g.Name;remove=$old;operation=$c.operation;password_options=($c.operation -eq 'password_options' -or ($c.operation -in @('move','transfer','reactivate') -and $c.check_password_options));organization=$organization;change_password=[bool]$c.change_password;never_expires=[bool]$c.never_expires} | ConvertTo-Json -Depth 5 -Compress
+        @{status='preview';hash=$hash;name=$c.name;username=$previewSam;upn=$previewUpn;ad_name=$adName;password_policy=$passwordPolicy;identity_linked=[bool]$c.linked_guid;source=$source;target=$target;group=$g.Name;remove=$old;operation=$c.operation;password_options=($c.operation -eq 'password_options' -or ($c.operation -in @('move','transfer','reactivate') -and $c.check_password_options));organization=$organization;change_password=[bool]$c.change_password;never_expires=[bool]$c.never_expires} | ConvertTo-Json -Depth 5 -Compress
         exit 0
     }
     if ($c.expected -ne $hash) { throw 'stale preview' }
     if ($c.operation -eq 'reset_password') {
+        if ([string]::IsNullOrWhiteSpace([string]$c.password) -or ([string]$c.password).Length -lt $passwordPolicy.minimum_length) {
+            @{status='failed';stage='preflight';reason='password_length';password_policy=$passwordPolicy} | ConvertTo-Json -Compress
+            exit 1
+        }
         $stage='password reset'
         Set-ADAccountPassword -Identity $u.ObjectGUID -Server $server @auth -Reset -NewPassword (ConvertTo-SecureString $c.password -AsPlainText -Force)
         $stage='verify password reset'

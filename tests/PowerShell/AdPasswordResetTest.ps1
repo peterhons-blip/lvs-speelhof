@@ -9,6 +9,8 @@ $env:LVS_AD_TEST_MARKER=Join-Path $root 'write.txt'
 $exe=(Get-Process -Id $PID).Path
 $script=Join-Path $PSScriptRoot '../../scripts/ad/student-manual.ps1'
 @'
+function Get-ADDefaultDomainPasswordPolicy { param($Server) @{MinPasswordLength=4;ComplexityEnabled=$false} }
+function Get-ADUserResultantPasswordPolicy { param($Identity,$Server) @{MinPasswordLength=8;ComplexityEnabled=$true} }
 function Get-ADRootDSE { param($Server) @{defaultNamingContext='DC=test,DC=invalid'} }
 function Get-ADOrganizationalUnit { param($Identity,$Server) @{DistinguishedName=$Identity} }
 function Get-ADUser {
@@ -47,6 +49,10 @@ try {
         GivenName='Test';Surname='Student';Enabled=$true;pwdLastSet='1';PasswordNeverExpires=$false;CannotChangePassword=$false}
     $preview=Invoke-Reset $config @($user)
     Assert-True ($preview.status -eq 'preview' -and $preview.upn -eq $user.UserPrincipalName -and !$preview.identity_linked) 'Unlinked full-UPN preview failed'
+    Assert-True ($preview.password_policy.minimum_length -eq 4 -and !$preview.password_policy.complexity -and $preview.password_policy.source -eq 'domain') 'Default password policy not returned'
+    $individual=$user.Clone();$individual['msDS-ResultantPSO']='CN=TestPolicy,DC=test,DC=invalid'
+    $individualPreview=Invoke-Reset $config @($individual)
+    Assert-True ($individualPreview.password_policy.minimum_length -eq 8 -and $individualPreview.password_policy.complexity -and $individualPreview.password_policy.source -eq 'account') 'Individual password policy not returned'
     Assert-True (!(Test-Path $env:LVS_AD_TEST_MARKER)) 'Preview wrote a password'
     $other=$user.Clone();$other.ObjectGUID='10000000-0000-0000-0000-000000000002'
     Assert-True ((Invoke-Reset $config @($user,$other)).status -eq 'failed') 'Duplicate match accepted'
@@ -62,7 +68,13 @@ try {
     $config.linked_guid=$user.ObjectGUID
     Assert-True ((Invoke-Reset $config @($user)).identity_linked) 'Existing link not respected'
     $config.linked_guid=$null
-    $config.apply=$true;$config.expected=$preview.hash;$config.password='Synthetic-Test!9'
+    $config.apply=$true;$config.expected=$individualPreview.hash;$config.password='Test'
+    $blocked=Invoke-Reset $config @($individual)
+    Assert-True ($blocked.status -eq 'failed' -and $blocked.reason -eq 'password_length' -and $blocked.password_policy.minimum_length -eq 8) 'Individual password length not enforced'
+    $config.expected=$preview.hash;$config.password='abc'
+    $blocked=Invoke-Reset $config @($user)
+    Assert-True ($blocked.status -eq 'failed' -and $blocked.reason -eq 'password_length') 'Short password accepted'
+    $config.password='Test'
     Assert-True ((Invoke-Reset $config @($other)).status -eq 'failed') 'Stale GUID accepted'
     Assert-True (!(Test-Path $env:LVS_AD_TEST_MARKER)) 'Rejected operation wrote a password'
     Assert-True ((Invoke-Reset $config @($user)).status -eq 'success') 'Approved reset failed'
