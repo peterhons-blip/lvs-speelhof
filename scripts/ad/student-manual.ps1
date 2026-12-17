@@ -73,11 +73,13 @@ try {
         $sameName=@(Get-ADObject -Filter 'Name -eq $objectName' -SearchBase $target -SearchScope OneLevel -Server $server @auth)
         if (@($sameName | Where-Object { [string]$_.ObjectGUID -ne $guid }).Count -gt 0) { throw 'target object name conflict' }
     }
+    $organization=$null
+    if ($c.check_organization) { $organization=[ordered]@{title=[string]$c.title;department=[string]$c.department;company=[string]$c.company;description=[string]$c.description} }
     $sha=[Security.Cryptography.SHA256]::Create()
     $signature=(@($c.config_hash,$source,$guid,$target,[string]$g.ObjectGUID,[string]$u.pwdLastSet,[string]$u.PasswordNeverExpires,(@($old|Sort-Object)-join '|')) -join [Environment]::NewLine)
     $hash=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($signature))).Replace('-','')
     if (!$c.apply) {
-        @{status='preview';hash=$hash;name=$c.name;username=$sam;upn=$upn;source=$source;target=$target;group=$g.Name;remove=$old;operation=$c.operation;password_options=($c.operation -eq 'password_options' -or ($c.operation -in @('move','transfer','reactivate') -and $c.check_password_options));change_password=[bool]$c.change_password;never_expires=[bool]$c.never_expires} | ConvertTo-Json -Depth 5 -Compress
+        @{status='preview';hash=$hash;name=$c.name;username=$sam;upn=$upn;source=$source;target=$target;group=$g.Name;remove=$old;operation=$c.operation;password_options=($c.operation -eq 'password_options' -or ($c.operation -in @('move','transfer','reactivate') -and $c.check_password_options));organization=$organization;change_password=[bool]$c.change_password;never_expires=[bool]$c.never_expires} | ConvertTo-Json -Depth 5 -Compress
         exit 0
     }
     if ($c.expected -ne $hash) { throw 'stale preview' }
