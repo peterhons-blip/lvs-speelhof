@@ -304,10 +304,15 @@ final class StudentAccessLetters
         $classLabel=$class!==''?$class:'Niet ingevuld';
         $date=now('Europe/Brussels')->format('d/m/Y');
         $escape=static fn(string $value)=>htmlspecialchars($value,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+        // Campus-specific laptop-list column order; the email details remain identical.
+        $laptopFields=self::letterTemplate()==='tichelrij'
+            ?['Klas'=>$class,'Naam'=>$last,'Voornaam'=>$first,'Gebruikersnaam'=>$username]
+            :['Gebruikersnaam'=>$username,'Voornaam'=>$first,'Naam'=>$last,'Klas- of groepsnaam'=>$class];
+        $laptopHeaders=array_keys($laptopFields);
         // Keep four Excel columns even if a source field contains whitespace.
         // Prevent spreadsheet formula interpretation of imported text.
         $cells=array_map(static fn(string $value)=>preg_match('/^[=+\-@]/u',$value)?"'".$value:$value,
-            [$class,$last,$first,$username]);
+            array_values($laptopFields));
         $row=implode("\t",$cells);
         $print='Druk de PDF-bijlagen af en overhandig ze persoonlijk aan de juiste leerling en/of ouders. Verwijder deze e-mail na afdruk.';
         $laptop='Controleer of de leerling al in de laptoplijst staat. Voeg de leerling toe indien die nog ontbreekt.';
@@ -315,7 +320,7 @@ final class StudentAccessLetters
         $text="Aanmeldbrieven Smartschool\n\n"
             ."Klas: $classLabel\nNaam: $last\nVoornaam: $first\nGebruikersnaam: $username"
             ."\nCampus: $schoolName\nDatum: $date\nAccounts: $scopeLabel\nPDF-bijlagen: ".count($attachments)
-            ."\n\n$print\n\nLaptoplijst\n$laptop\n$copy\nKlas | Naam | Voornaam | Gebruikersnaam\n$row";
+            ."\n\n$print\n\nLaptoplijst\n$laptop\n$copy\n".implode(' | ',$laptopHeaders)."\n$row";
         $details=['Klas'=>$classLabel,'Naam'=>$last,'Voornaam'=>$first,'Gebruikersnaam'=>$username,
             'Campus'=>$schoolName,'Datum'=>$date,'Accounts'=>$scopeLabel,'PDF-bijlagen'=>(string)count($attachments)];
         $detailRows='';
@@ -333,7 +338,7 @@ final class StudentAccessLetters
             .'<p>'.$escape($print).'</p>'
             .'<h2 style="font-size:18px;margin:24px 0 8px;color:#c4104e;">Laptoplijst</h2>'
             .'<p style="margin:0 0 8px;">'.$escape($laptop).'</p><p>'.$escape($copy).'</p>'
-            .'<p style="font-size:13px;color:#516477;margin-bottom:5px;">Klas · Naam · Voornaam · Gebruikersnaam</p>'
+            .'<p style="font-size:13px;color:#516477;margin-bottom:5px;">'.$escape(implode(' · ',$laptopHeaders)).'</p>'
             .'<table style="border-collapse:collapse;background:#f1f8f9;"><tr>'.$excelCells.'</tr></table></div>';
         $message=(new Email())->to(new Address($recipient))
             ->subject('Smartschool • afdrukbrieven · '.$classLabel.' · '.$last.' · '.$first.' · '.$username)

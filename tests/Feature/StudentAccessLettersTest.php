@@ -93,6 +93,20 @@ final class StudentAccessLettersTest extends TestCase
         self::assertStringNotContainsString('fixture parent PDF',$mail->getHtmlBody());
     }
 
+    public function test_speelhof_laptop_list_uses_username_first_without_changing_email_details(): void
+    {
+        $context=new SchoolContext(); $context->bind(1);
+        $this->app->instance(SchoolContext::class,$context);
+        $student=(object)['gebruikersnaam'=>'emma.voorbeeld','voornaam'=>'Emma','naam'=>'Voorbeeld','klasnaam'=>'7 ZK'];
+        $mail=StudentAccessLetters::mailMessage($student,'Campus Speelhof','all','print@example.invalid',[]);
+        self::assertStringContainsString('7 ZK · Voorbeeld · Emma · emma.voorbeeld',$mail->getSubject());
+        self::assertStringContainsString("Klas: 7 ZK\nNaam: Voorbeeld\nVoornaam: Emma\nGebruikersnaam: emma.voorbeeld",$mail->getTextBody());
+        self::assertStringContainsString('Gebruikersnaam | Voornaam | Naam | Klas- of groepsnaam',$mail->getTextBody());
+        self::assertStringEndsWith("emma.voorbeeld\tEmma\tVoorbeeld\t7 ZK",$mail->getTextBody());
+        self::assertStringContainsString('Gebruikersnaam · Voornaam · Naam · Klas- of groepsnaam',$mail->getHtmlBody());
+        self::assertMatchesRegularExpression('/>emma\.voorbeeld<\/td><td[^>]*>Emma<\/td><td[^>]*>Voorbeeld<\/td><td[^>]*>7 ZK<\/td>/',$mail->getHtmlBody());
+    }
+
     public function test_credential_mail_audit_is_school_scoped_and_contains_no_credentials(): void
     {
         Schema::create('portal_sent_items',function($table){
