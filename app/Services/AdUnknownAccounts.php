@@ -33,7 +33,8 @@ final class AdUnknownAccounts
             // Treat one unique same-school match as already accounted for.
             $truncated=$students->filter(fn($s)=>(int)$s->schoolid===SchoolContext::id() && AdUsername::matchesLvsUser($sam,(string)$s->gebruikersnaam));
             $local=$local->concat($truncated)->unique('id');
-            if ($local->count()===1 || in_array($guid,$links,true)) continue;
+            $sameSchool=$local->filter(fn($s)=>(int)$s->schoolid===SchoolContext::id());
+            if ($sameSchool->count()===1 || in_array($guid,$links,true)) continue;
             $candidates=$students->filter(fn($a)=>(bool)AdIdentity::candidates([$u],(string)$a->voornaam,(string)$a->naam));
             $reasons=[];
             if (!preg_match('/^[a-z0-9._-]{1,20}$/D',$sam) || $upn!==$sam.'@'.mb_strtolower($cfg['upn_suffix'])) $reasons[]='Gebruikersnaam of UPN wijkt af';
