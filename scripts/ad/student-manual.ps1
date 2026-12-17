@@ -76,7 +76,8 @@ try {
     $organization=$null
     if ($c.check_organization) { $organization=[ordered]@{title=[string]$c.title;department=[string]$c.department;company=[string]$c.company;description=[string]$c.description} }
     $sha=[Security.Cryptography.SHA256]::Create()
-    $signature=(@($c.config_hash,$source,$guid,$target,[string]$g.ObjectGUID,[string]$u.pwdLastSet,[string]$u.PasswordNeverExpires,(@($old|Sort-Object)-join '|')) -join [Environment]::NewLine)
+    $organizationState=if ($c.check_organization) { @([string]$u.title,[string]$u.department,[string]$u.company,[string]$u.description) -join '|' } else { '' }
+    $signature=(@($c.config_hash,$source,$guid,$target,[string]$g.ObjectGUID,[string]$u.pwdLastSet,[string]$u.PasswordNeverExpires,$organizationState,(@($old|Sort-Object)-join '|')) -join [Environment]::NewLine)
     $hash=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($signature))).Replace('-','')
     if (!$c.apply) {
         @{status='preview';hash=$hash;name=$c.name;username=$sam;upn=$upn;source=$source;target=$target;group=$g.Name;remove=$old;operation=$c.operation;password_options=($c.operation -eq 'password_options' -or ($c.operation -in @('move','transfer','reactivate') -and $c.check_password_options));organization=$organization;change_password=[bool]$c.change_password;never_expires=[bool]$c.never_expires} | ConvertTo-Json -Depth 5 -Compress
@@ -113,12 +114,14 @@ try {
         $stage='organization attributes'
         $attributeMap=@{title='Title';department='Department';company='Company';description='Description'}
         foreach ($key in $attributeMap.Keys) {
+            $attribute=$attributeMap[$key]
             $value=[string]$c.$key
-            if ([string]$u.$($attributeMap[$key]) -cne $value) {
+            $current=[string]$u.$attribute
+            if ($current -cne $value) {
                 if ($value.Length -eq 0) {
-                    Set-ADUser -Identity $u.ObjectGUID -Server $server @auth -Clear $attributeMap[$key]
+                    Set-ADUser -Identity $u.ObjectGUID -Server $server @auth -Clear $attribute
                 } else {
-                    Set-ADUser -Identity $u.ObjectGUID -Server $server @auth -Replace @{$attributeMap[$key]=$value}
+                    Set-ADUser -Identity $u.ObjectGUID -Server $server @auth -Replace @{$attribute=$value}
                 }
             }
         }
@@ -146,7 +149,8 @@ try {
     }
     if ($c.operation -ne 'create' -and $c.check_organization) {
         foreach ($key in @('title','department','company','description')) {
-            if ([string]$final.$($attributeMap[$key]) -cne [string]$c.$key) { throw 'verify organization attributes' }
+            $attribute=$attributeMap[$key]
+            if ([string]$final.$attribute -cne [string]$c.$key) { throw 'verify organization attributes' }
         }
     }
     if ($c.operation -eq 'reactivate') {
