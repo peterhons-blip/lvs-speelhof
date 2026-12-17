@@ -44,7 +44,6 @@ final class AdUnknownAccounts
             elseif ($candidates->isNotEmpty() && !$uniqueInactive) $reasons[]='Meerdere naamovereenkomsten of andere campus';
             if ($uniqueInactive && DB::table('ad_student_links')->where('school_id',SchoolContext::id())->where('student_id',$candidates->first()->id)->exists()) $reasons[]='Inactieve leerling heeft al een AD-koppeling';
             if ($decision && $decision->username!==$sam) $reasons[]='Gebruikersnaam gewijzigd sinds beslissing';
-            if ($decision && $decision->status==='unconfirmed') $reasons[]='Eerdere actie niet bevestigd';
             if ($decision && $decision->status==='archived' && (!$archived || $u['enabled'])) $reasons[]='Archiefstatus gewijzigd';
             $result[]=['guid'=>$guid,'sam'=>$sam,'name'=>(string)$u['name'],'upn'=>$upn,'dn'=>$u['dn'],'year'=>$year,'enabled'=>(bool)$u['enabled'],'created'=>self::dateText($u['created']??null),'last_logon'=>self::dateText($u['last_logon']??null),'matches'=>$candidates->map(fn($a)=>(int)$a->schoolid===SchoolContext::id()?trim($a->voornaam.' '.$a->naam).' ('.($a->active?'actief':'inactief').')':'Overeenkomst bij andere school')->values()->all(),'reasons'=>$reasons,'allowed'=>!$reasons,'status'=>$decision?->status??'new'];
         }
