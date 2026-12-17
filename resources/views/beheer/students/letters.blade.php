@@ -5,7 +5,7 @@
 @endsection
 @section('content')
 <main class="library-page portal-users-page">
-    <div class="library-page-head"><div><h1>Aanmeldbrieven</h1><p>Smartschool-wachtwoorden en afdrukbrieven van deze campus.</p></div><a class="library-button library-button-secondary" href="{{ route('beheer.students.index') }}">Leerlingen</a></div>
+    <div class="library-page-head"><div><h1>Aanmeldbrieven</h1><p>Smartschool-wachtwoorden en afdrukbrieven van deze campus.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="library-button library-button-secondary" href="{{ route('beheer.students.letters.preview') }}" target="_blank" rel="noopener">Voorbeeldbrieven bekijken</a><a class="library-button library-button-secondary" href="{{ route('beheer.students.index') }}">Leerlingen</a></div></div>
     @if(session('success'))<div class="library-message" role="status">{{ session('success') }}</div>@endif
     @if($errors->any())<div class="library-errors" role="alert">{{ $errors->first() }}</div>@endif
     @if(!$ready)
@@ -17,6 +17,7 @@
             <div class="library-field"><label for="recipient">Interne afdrukmailbox</label><input id="recipient" name="recipient" type="email" maxlength="254" value="{{ old('recipient',$settings['recipient']) }}"><small>Gebruik een afgeschermde mailbox. De PDF bevat tijdelijke wachtwoorden.</small></div>
             <div class="library-field"><label for="signer">Ondertekening</label><input id="signer" name="signer" maxlength="75" required value="{{ old('signer',$settings['signer']) }}"></div>
             <div class="library-field"><label for="contact">Contactadres op brief</label><input id="contact" name="contact" type="email" maxlength="100" value="{{ old('contact',$settings['contact']) }}"></div>
+            <div class="library-field"><label for="footer">Contactgegevens in voettekst</label><input id="footer" name="footer" maxlength="180" value="{{ old('footer',$settings['footer']) }}" placeholder="Adres · postcode en gemeente · telefoon · e-mailadres"></div>
             <label><input type="checkbox" name="track_new" value="1" @checked($settings['track_new'])> Nieuwe LVS-leerlingen registreren voor aanmeldbrieven</label>
             <p class="library-help">Nieuwe imports komen eerst ter controle. Een eerste import of campuswissel is niet automatisch een nieuwe Smartschool-inschrijving. Er worden geen bestaande wachtwoorden automatisch gereset.</p>
             <div><button class="library-button library-button-primary">Instellingen opslaan</button></div>

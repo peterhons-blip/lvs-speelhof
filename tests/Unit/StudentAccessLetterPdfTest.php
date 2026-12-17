@@ -2,7 +2,7 @@
 
 namespace Tests\Unit;
 
-use App\Services\StudentAccessLetterPdf;
+use App\Services\{StudentAccessLetterPdf,StudentAccessLetterPassword};
 use Tests\TestCase;
 
 final class StudentAccessLetterPdfTest extends TestCase
@@ -33,5 +33,37 @@ final class StudentAccessLetterPdfTest extends TestCase
             [1=>'Example1Aa',2=>'Example2Aa']);
         self::assertStringContainsString('/Count 1',$pdf);
         self::assertStringNotContainsString('Smartschool-account',$pdf);
+    }
+
+    public function test_original_artwork_and_full_letter_copy_are_present(): void
+    {
+        $pdf=StudentAccessLetterPdf::render($this->student(),'Testschool | Campus Test','https://test.smartschool.be','ICT','test@example.invalid',
+            [0=>'LeFi5829',1=>'LeFi3057',2=>'LeFi8174'],resource_path('letters/speelhof-logo.jpg'),'Testadres 1');
+        self::assertStringContainsString('/Pattern ', $pdf);
+        self::assertStringContainsString('/Smartschool ', $pdf);
+        self::assertStringContainsString('/Logo ', $pdf);
+        self::assertStringContainsString('Deze brief bevat je persoonlijke code!', $pdf);
+        self::assertStringContainsString('Je persoonlijke co-accounts:', $pdf);
+        self::assertStringContainsString('TESTSCHOOL | CAMPUS TEST', $pdf);
+        self::assertStringContainsString('Testadres 1', $pdf);
+        self::assertStringContainsString('/Count 2',$pdf);
+    }
+
+    public function test_access_password_uses_school_format_with_distinct_nonsequential_digits(): void
+    {
+        self::assertSame('VeEl',StudentAccessLetterPassword::prefix('Vermeulen','Éline'));
+        self::assertSame('DxAx',StudentAccessLetterPassword::prefix('D','A'));
+        foreach (['0128','8123','9871','5439','7890','0999','1117','0984','1098', '12ab'] as $digits)
+            self::assertFalse(StudentAccessLetterPassword::validDigits($digits));
+        foreach (['5829','3057','8174','1206','0246','0099'] as $digits)
+            self::assertTrue(StudentAccessLetterPassword::validDigits($digits));
+        for ($i=0;$i<30;$i++) {
+            $passwords=StudentAccessLetterPassword::forSlots('Vermeulen','Éline',[0,1,2]);
+            self::assertCount(3,array_unique($passwords));
+            foreach ($passwords as $password) {
+                self::assertMatchesRegularExpression('/^VeEl[0-9]{4}$/D',$password);
+                self::assertTrue(StudentAccessLetterPassword::validDigits(substr($password,4)));
+            }
+        }
     }
 }

@@ -33,13 +33,25 @@ final class StudentAccessLetterController extends Controller
     {
         $actor=$this->authorizeLetters($request,$access);
         abort_unless(Schema::hasTable('student_access_letters') && Schema::hasTable('school_connections'),503);
-        $data=$request->validate(['recipient'=>'nullable|email:rfc|max:254','signer'=>'required|string|max:75','contact'=>'nullable|email:rfc|max:100','track_new'=>'nullable|in:1']);
+        $data=$request->validate(['recipient'=>'nullable|email:rfc|max:254','signer'=>'required|string|max:75','contact'=>'nullable|email:rfc|max:100','footer'=>'nullable|string|max:180','track_new'=>'nullable|in:1']);
         if ($request->boolean('track_new') && empty($data['recipient'])) return back()->withErrors(['recipient'=>'Stel eerst een interne afdrukmailbox in.']);
         SchoolConnections::store(SchoolContext::id(),'student_letters',[
             'track_new'=>$request->boolean('track_new'),'recipient'=>$data['recipient']??'',
-            'signer'=>trim($data['signer']),'contact'=>$data['contact']??'',
+            'signer'=>trim($data['signer']),'contact'=>$data['contact']??'','footer'=>$data['footer']??'',
         ],$actor);
         return back()->with('success','Instellingen voor deze campus opgeslagen.');
+    }
+
+    public function preview(Request $request, LibraryAccess $access)
+    {
+        $this->authorizeLetters($request,$access);
+        try {
+            $pdf=StudentAccessLetters::preview();
+        } catch (\Throwable) {
+            return back()->withErrors(['letters'=>'Het voorbeeld kon niet worden gemaakt. Controleer het schoollogo, platform en de briefinstellingen.']);
+        }
+        return response($pdf,200,['Content-Type'=>'application/pdf','Content-Disposition'=>'inline; filename="smartschool-voorbeeld.pdf"',
+            'Cache-Control'=>'private, no-store, max-age=0','X-Content-Type-Options'=>'nosniff']);
     }
 
     public function issue(Request $request, LibraryAccess $access, int $student)
@@ -58,7 +70,8 @@ final class StudentAccessLetterController extends Controller
             $safe=['Aanmeldbrieven zijn niet vrijgegeven.','Er loopt al een accountwijziging.','Leerlingidentiteit niet eenduidig.',
                 'Stel eerst het afdrukmailadres in.','Stel eerst SMTP in.','Smartschool-platform niet geldig.','Smartschool-identiteit of status niet bevestigd.',
                 'Co-account 1 is niet actief. Controleer de accountplaats eerst.','Co-account 2 is niet actief. Controleer de accountplaats eerst.',
-                'Tekens niet ondersteund door PDF-lettertype.','Brief past niet op één pagina.',
+                'Tekens niet ondersteund door PDF-lettertype.','Brief past niet op één pagina.','Briefsjabloon ontbreekt.',
+                'Voornaam of familienaam bevat geen bruikbare letters voor het wachtwoord.',
                 'Niet volledig bevestigd. Er kunnen wachtwoorden gewijzigd zijn. Controleer Smartschool en de afdrukmailbox voordat je opnieuw begint.'];
             return back()->withErrors(['letters'=>in_array($e->getMessage(),$safe,true)?$e->getMessage():'Aanmeldbrieven niet bevestigd. Controleer de instellingen en de historiek.']);
         }

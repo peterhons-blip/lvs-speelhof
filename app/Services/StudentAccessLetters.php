@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\{Cache, DB, Schema};
-use Illuminate\Support\Str;
 use Symfony\Component\Mime\{Address, Email};
 
 final class StudentAccessLetters
@@ -11,7 +10,8 @@ final class StudentAccessLetters
     public static function settings(): array
     {
         $saved=SchoolConnections::saved(SchoolContext::id(),'student_letters')??[];
-        return array_replace(['track_new'=>false,'recipient'=>'','signer'=>'Smartschoolbeheer','contact'=>''],$saved);
+        return array_replace(['track_new'=>false,'recipient'=>'','signer'=>'Smartschoolbeheer','contact'=>'',
+            'footer'=>SchoolContext::id()===1?'Speelhoflaan 9  ·  3800 Sint-Truiden  ·  011/68.43.47  ·  info.speelhof@atheneumsinttruiden.be':''],$saved);
     }
 
     public static function trackNew(int $studentId): void
@@ -36,6 +36,33 @@ final class StudentAccessLetters
     {
         if (!Schema::hasTable('student_access_letters')) return null;
         return DB::table('student_access_letters')->where(['school_id'=>SchoolContext::id(),'student_id'=>$id])->first();
+    }
+
+    /** Campus-scoped stationery; no external calls are needed for a preview. */
+    public static function stationery(): array
+    {
+        $school=SchoolContext::id();
+        $cfg=self::settings();
+        $branding=app(SchoolPortalSettings::class)->branding();
+        $name=trim((string)($branding['school_name']??$branding['display_name']));
+        $campus=trim((string)($branding['campus']??''));
+        if ($school===1) $name=preg_replace('/^GO!\s*/iu','',$name)??$name;
+        $schoolName=$campus!=='' && mb_stripos($name,$campus)===false?$name.' | '.$campus:$name;
+        $platform=rtrim((string)(SchoolConnections::smart($school)['url']??''),'/');
+        if (parse_url($platform,PHP_URL_SCHEME)!=='https' || !SchoolPortalSettings::validSmartschoolHost((string)parse_url($platform,PHP_URL_HOST))) {
+            throw new \RuntimeException('Smartschool-platform niet geldig.');
+        }
+        $logo=$school===1?resource_path('letters/speelhof-logo.jpg'):(SchoolBrand::hasLogo($school)?storage_path('app/private/school-brand/'.$school.'/logo.png'):null);
+        return [$schoolName,$platform,$cfg['signer'],$cfg['contact'],$logo,$cfg['footer']];
+    }
+
+    public static function preview(): string
+    {
+        [$name,$url,$signer,$contact,$logo,$footer]=self::stationery();
+        $student=(object)['voornaam'=>'Voorbeeld','naam'=>'Leerling','gebruikersnaam'=>'voorbeeld.leerling','klasnaam'=>'4 ZW'];
+        // Explicitly fictitious account and codes; never call Smartschool, SMTP or change the database.
+        return StudentAccessLetterPdf::render($student,$name,$url,$signer,$contact,
+            [0=>'LeVo5829',1=>'LeVo3057',2=>'LeVo8174'],$logo,$footer);
     }
 
     public static function issue(int $studentId,string $scope,bool $mail,int $actor): ?string
@@ -67,12 +94,7 @@ final class StudentAccessLetters
                 if (empty($smtp['host']) || empty($smtp['from_address'])) throw new \RuntimeException('Stel eerst SMTP in.');
                 SchoolConnections::checkSmtp($smtp);
             }
-            $branding=app(SchoolPortalSettings::class)->branding();
-            $schoolName=$branding['display_name']??$branding['school_name'];
-            $platform=(string)(SchoolConnections::smart($school)['url']??'');
-            if (parse_url($platform,PHP_URL_SCHEME)!=='https' || !SchoolPortalSettings::validSmartschoolHost((string)parse_url($platform,PHP_URL_HOST))) {
-                throw new \RuntimeException('Smartschool-platform niet geldig.');
-            }
+            [$schoolName,$platform,$signer,$contact,$logo,$footer]=self::stationery();
             $soap=app(SmartschoolSoap::class);
             $raw=$soap->getUserDetails($student->gebruikersnaam);
             $details=is_string($raw)?json_decode($raw,true,512,JSON_THROW_ON_ERROR):$raw;
@@ -81,19 +103,14 @@ final class StudentAccessLetters
             foreach ($slots as $slot) {
                 if ($slot && ($details['status'.$slot]??'')!=='actief') throw new \RuntimeException('Co-account '.$slot.' is niet actief. Controleer de accountplaats eerst.');
             }
-            $passwords=[];
-            foreach ($slots as $slot) {
-                do { $pass=Str::password(14,true,true,false,false); } while (in_array($pass,$passwords,true));
-                $passwords[$slot]=$pass;
-            }
-            $logo=SchoolBrand::hasLogo($school)?storage_path('app/private/school-brand/'.$school.'/logo.png'):($school===1?public_path(config('portal_tenancy.logo','images/logo.png')):null);
+            $passwords=StudentAccessLetterPassword::forSlots((string)$student->naam,(string)$student->voornaam,$slots);
             // Build PDFs first. Encoding/layout failures must never cause a password reset.
-            $args=[$student,$schoolName,$platform,$cfg['signer'],$cfg['contact']];
-            $pdf=StudentAccessLetterPdf::render(...[...$args,$passwords,$logo]);
+            $args=[$student,$schoolName,$platform,$signer,$contact];
+            $pdf=StudentAccessLetterPdf::render(...[...$args,$passwords,$logo,$footer]);
             $attachments=[];
             if ($mail) {
-                if (isset($passwords[0])) $attachments['Smartschool-leerling.pdf']=StudentAccessLetterPdf::render(...[...$args,[0=>$passwords[0]],$logo]);
-                if (isset($passwords[1],$passwords[2])) $attachments['Smartschool-co-accounts.pdf']=StudentAccessLetterPdf::render(...[...$args,[1=>$passwords[1],2=>$passwords[2]],$logo]);
+                if (isset($passwords[0])) $attachments['Smartschool-leerling.pdf']=StudentAccessLetterPdf::render(...[...$args,[0=>$passwords[0]],$logo,$footer]);
+                if (isset($passwords[1],$passwords[2])) $attachments['Smartschool-co-accounts.pdf']=StudentAccessLetterPdf::render(...[...$args,[1=>$passwords[1],2=>$passwords[2]],$logo,$footer]);
             }
             $key=['school_id'=>$school,'student_id'=>$studentId];
             DB::table('student_access_letters')->upsert([$key+[
@@ -120,7 +137,7 @@ final class StudentAccessLetters
             }
             return $mail?null:$pdf;
         } finally {
-            unset($pass,$passwords,$pdf,$attachments,$message);
+            unset($passwords,$pdf,$attachments,$message);
             foreach (array_reverse($locks) as $lock) $lock->release();
         }
     }
