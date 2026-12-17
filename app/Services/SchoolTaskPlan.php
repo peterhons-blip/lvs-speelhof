@@ -26,13 +26,13 @@ final class SchoolTaskPlan
         $rows=Schema::hasTable('school_task_settings')?DB::table('school_task_settings')->where('school_id',$school)->get()->keyBy('task_key'):collect();
         $result=[];
         $release=SchoolRelease::policy($school);
-        $jobs=$school===1?SchoolContext::canRunSchool(1):($release && $release->mode==='active' && $release->jobs_enabled);
+         $jobs=($school===1 && !$release)?SchoolContext::canRunSchool(1):($release && $release->mode==='active' && $release->jobs_enabled);
         foreach (self::TASKS as $key=>$task) {
             $row=$rows->get($key);
             $result[$key]=$task+['key'=>$key];
             $result[$key]['time']=$row?->run_at??$task['time'];
             $result[$key]['enabled']=$row?(bool)$row->enabled:$school===1;
-            $result[$key]['released']=$jobs && ($school===1 || match($key) {
+            $result[$key]['released']=$jobs && (($school===1 && !$release) || match($key) {
                 'ad_sync'=>(bool)$release->sync_enabled,
                 'student_sync','staff_sync','class_staff_sync'=>(bool)$release->sync_enabled,
                 default=>(bool)$release->messages_enabled,
