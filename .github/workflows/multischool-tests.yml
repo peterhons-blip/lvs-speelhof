@@ -37,3 +37,6 @@ jobs:
         run: find app config routes database/migrations tests -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Tenant isolation tests
         run: php artisan test --filter='SchoolContextTest|SchoolDataIsolationTest|SchoolOperationsIsolationTest|SchoolRegistrationTest|LegacyBootstrapMigrationsTest|StaffRolePolicyTest|LibraryOverviewIsolationTest|MultiSchoolStaffIdentityTest|LocalSchoolDemoTest|SchoolLayoutRenderTest|SchoolPortalLinkTest|CentralSchoolLoginTest|BackgroundTaskSafetyTest|StudentSyncSafetyTest|CoAccountExtractionTest|StudentAccessLetterPdfTest|StudentAccessLettersTest|ConfigCacheSafetyTest|EmaWorkflowTest|StaffFunctionsTest|SubjectGroupRosterTest'
+
+      - name: AD reset PowerShell mock tests
+        run: pwsh -NoProfile -NonInteractive -File tests/PowerShell/AdPasswordResetTest.ps1

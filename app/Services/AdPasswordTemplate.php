@@ -13,6 +13,13 @@ final class AdPasswordTemplate
         return trim($template)!=='';
     }
 
+    public static function validCustom(string $password,int $minimumLength=1): bool
+    {
+        return trim($password)!=='' && strlen($password)<=128
+            && mb_strlen($password)>=max(1,$minimumLength)
+            && !preg_match('/[\x00-\x1f\x7f]/',$password);
+    }
+
     public static function render(string $template,array $student,string $schoolYear,int $minimumLength=4): string
     {
         if (!self::valid($template)) throw new \InvalidArgumentException('Ongeldig wachtwoordsjabloon.');

@@ -718,6 +718,29 @@ final class CentralSchoolLoginTest extends TestCase
         self::assertNull($preview->firstWhere('id',303)->klasnaam);
     }
 
+    public function test_unlinked_ad_reset_rejects_truncated_and_active_cross_campus_collisions(): void
+    {
+        $base=['voornaam'=>'Test','naam'=>'Student','geboortedatum'=>'2012-01-01','active'=>1,'klasid'=>1];
+        DB::table('leerlingen')->insert([
+            $base+['id'=>301,'schoolid'=>1,'gebruikersnaam'=>'longfirstname.surnameone'],
+            $base+['id'=>302,'schoolid'=>2,'gebruikersnaam'=>'longfirstname.surnametwo'],
+        ]);
+        $this->app->forgetScopedInstances();
+        app(SchoolContext::class)->bind(2);
+        $check=fn()=>\App\Services\AdManualStudent::hasUnlinkedResetCollision(302,'longfirstname.surnametwo');
+        self::assertTrue($check());
+        DB::table('leerlingen')->where('id',301)->update(['active'=>0]);
+        self::assertFalse($check());
+        DB::table('leerlingen')->where('id',301)->update(['schoolid'=>2]);
+        self::assertTrue($check());
+        DB::table('leerlingen')->where('id',301)->update(['gebruikersnaam'=>'unrelated.student']);
+        self::assertFalse($check());
+        self::assertTrue(\App\Services\AdPasswordTemplate::validCustom('Synthetic-Example!9',12));
+        self::assertFalse(\App\Services\AdPasswordTemplate::validCustom('short',12));
+        self::assertFalse(\App\Services\AdPasswordTemplate::validCustom("invalid\npassword"));
+        self::assertFalse(\App\Services\AdPasswordTemplate::validCustom(str_repeat('x',129)));
+    }
+
     public function test_secondary_ad_settings_are_scoped_and_legacy_writes_remain_blocked(): void
     {
         $this->prepareIctLogin();

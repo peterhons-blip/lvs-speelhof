@@ -67,7 +67,7 @@
     @include('beheer.students.access-letters')
     @if((int)$student->active===1 && app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.ad.manage') && !session()->has('portal_preview'))
     <section class="library-form-card">
-        <div class="portal-users-table-heading"><div><h2>Active Directory</h2><p>Reset het wachtwoord van een bestaand gekoppeld AD-account. Nieuwe accounts maak je uitsluitend aan via Active Directory.</p></div><a class="library-button library-button-secondary" href="{{ route('beheer.ad.index') }}">AD-beheer</a></div>
+        <div class="portal-users-table-heading"><div><h2>Active Directory</h2><p>Reset het wachtwoord van een bestaand AD-account. Een unieke overeenkomst wordt automatisch gevonden. Nieuwe accounts maak je uitsluitend aan via Active Directory.</p></div><a class="library-button library-button-secondary" href="{{ route('beheer.ad.index') }}">AD-beheer</a></div>
         <form method="post" action="{{ route('beheer.ad.manual') }}">@csrf<input type="hidden" name="student_id" value="{{ $student->id }}"><button class="library-button library-button-primary" name="operation" value="reset_password">AD-wachtwoord instellen / resetten</button></form>
     </section>
     @endif

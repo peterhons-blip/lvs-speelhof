@@ -31,9 +31,15 @@ try {
     $g=$groups[0]
     }
     $sam=[string]$c.username; $upn=[string]$c.upn
-    $matches=@(Get-ADUser -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth -Properties memberOf,UserPrincipalName,pwdLastSet,PasswordNeverExpires,title,department,company,description)
+    $properties=@('memberOf','UserPrincipalName','pwdLastSet','PasswordNeverExpires','CannotChangePassword','title','department','company','description','GivenName','Surname','DisplayName')
+    if ($c.operation -eq 'reset_password') {
+        $sourceUpn=[string]$c.source_upn
+        $matches=@(Get-ADUser -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn -or UserPrincipalName -eq $sourceUpn} -SearchBase $c.domain_dn -Server $server @auth -Properties $properties)
+    } else {
+        $matches=@(Get-ADUser -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth -Properties $properties)
+    }
     if ($c.linked_guid) {
-        $linked=Get-ADUser -Identity ([guid]$c.linked_guid) -Server $server @auth -Properties memberOf,UserPrincipalName,pwdLastSet,PasswordNeverExpires,title,department,company,description
+        $linked=Get-ADUser -Identity ([guid]$c.linked_guid) -Server $server @auth -Properties $properties
         if (@($matches | Where-Object {$_.ObjectGUID -ne $linked.ObjectGUID}).Count -gt 0) { throw 'identity conflict' }
         $matches=@($linked)
     }
@@ -45,7 +51,7 @@ try {
         $collision=@(Get-ADObject -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth)
         if ($collision.Count -ne 0) { throw 'identity collision' }
     } elseif ($c.operation -in @('move','password_options','transfer','reactivate','reset_password')) {
-        if ($matches.Count -ne 1) { throw 'source' }
+        if ($matches.Count -ne 1) { if ($c.operation -eq 'reset_password') { throw 'reset account not unique' }; throw 'source' }
         $sourceDn=$matches[0].DistinguishedName
         if ($c.operation -eq 'reactivate') {
             if (!$c.linked_guid -or $matches[0].Enabled -or !$sourceDn.EndsWith(','+$c.archive_ou,[StringComparison]::OrdinalIgnoreCase) -or $matches[0].SamAccountName -ne $sam -or $matches[0].UserPrincipalName -ne $upn) { throw 'reactivation identity or scope' }
@@ -58,8 +64,21 @@ try {
         if (!$matches[0].Enabled -and $c.operation -ne 'reactivate') { throw 'disabled account' }
         $u=$matches[0];$source=$u.DistinguishedName;$guid=[string]$u.ObjectGUID
         if ($c.operation -eq 'reset_password') {
-            if (!$c.linked_guid -or [string]$u.ObjectGUID -ne [string]$c.linked_guid) { throw 'unconfirmed password reset identity' }
-            $u=Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties memberOf,pwdLastSet,PasswordNeverExpires,CannotChangePassword,title,department,company,description
+            if ($c.linked_guid) {
+                if ([string]$u.ObjectGUID -ne [string]$c.linked_guid) { throw 'unconfirmed password reset identity' }
+            } else {
+                # Exact account identifiers plus independent name check; never reset on name alone.
+                if ($c.ignored_guids -contains $guid -or $u.SamAccountName -ne $sam -or $u.UserPrincipalName -notin @($upn,$sourceUpn)) { throw 'reset identity mismatch' }
+                function NormalizeName([string]$value) { return ($value.Trim() -replace '\s+',' ') }
+                $first=NormalizeName ([string]$u.GivenName); $last=NormalizeName ([string]$u.Surname)
+                $expectedFirst=NormalizeName ([string]$c.first); $expectedLast=NormalizeName ([string]$c.last)
+                if (!$expectedFirst -or !$expectedLast -or ($first -and $first -ne $expectedFirst) -or ($last -and $last -ne $expectedLast)) { throw 'reset identity mismatch' }
+                if (!$first -or !$last) {
+                    $full=NormalizeName ([string]$c.name)
+                    $reverse=NormalizeName ($expectedLast+' '+$expectedFirst)
+                    if ((NormalizeName ([string]$u.Name)) -notin @($full,$reverse) -and (NormalizeName ([string]$u.DisplayName)) -notin @($full,$reverse)) { throw 'reset identity mismatch' }
+                }
+            }
             if ($c.change_password -and ($u.PasswordNeverExpires -or $u.CannotChangePassword)) { throw 'incompatible password options' }
         }
         if ($c.operation -in @('move','transfer','reactivate')) { foreach ($dn in @($u.memberOf)) {
@@ -83,9 +102,16 @@ try {
     $sha=[Security.Cryptography.SHA256]::Create()
     $organizationState=if ($c.operation -eq 'reset_password') { [string]$u.CannotChangePassword } elseif ($c.check_organization) { @([string]$u.title,[string]$u.department,[string]$u.company,[string]$u.description) -join '|' } else { '' }
     $signature=(@($c.config_hash,$source,$guid,$target,[string]$g.ObjectGUID,[string]$u.pwdLastSet,[string]$u.PasswordNeverExpires,$organizationState,(@($old|Sort-Object)-join '|')) -join [Environment]::NewLine)
+    if ($c.operation -eq 'reset_password') {
+        # Bind the actual target identity (including actual UPN, not the derived UPN) to approval.
+        $signature+= [Environment]::NewLine + (@([string]$u.SamAccountName,[string]$u.UserPrincipalName,[string]$u.Name,[string]$u.GivenName,[string]$u.Surname,[string]$u.DisplayName) -join [Environment]::NewLine)
+    }
     $hash=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($signature))).Replace('-','')
     if (!$c.apply) {
-        @{status='preview';hash=$hash;name=$c.name;username=$sam;upn=$upn;source=$source;target=$target;group=$g.Name;remove=$old;operation=$c.operation;password_options=($c.operation -eq 'password_options' -or ($c.operation -in @('move','transfer','reactivate') -and $c.check_password_options));organization=$organization;change_password=[bool]$c.change_password;never_expires=[bool]$c.never_expires} | ConvertTo-Json -Depth 5 -Compress
+        $previewSam=if ($c.operation -eq 'reset_password') { [string]$u.SamAccountName } else { $sam }
+        $previewUpn=if ($c.operation -eq 'reset_password') { [string]$u.UserPrincipalName } else { $upn }
+        $adName=if ($c.operation -eq 'reset_password') { [string]$u.Name } else { '' }
+        @{status='preview';hash=$hash;name=$c.name;username=$previewSam;upn=$previewUpn;ad_name=$adName;identity_linked=[bool]$c.linked_guid;source=$source;target=$target;group=$g.Name;remove=$old;operation=$c.operation;password_options=($c.operation -eq 'password_options' -or ($c.operation -in @('move','transfer','reactivate') -and $c.check_password_options));organization=$organization;change_password=[bool]$c.change_password;never_expires=[bool]$c.never_expires} | ConvertTo-Json -Depth 5 -Compress
         exit 0
     }
     if ($c.expected -ne $hash) { throw 'stale preview' }

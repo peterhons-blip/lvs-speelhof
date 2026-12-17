@@ -22,12 +22,24 @@ final class AdManualStudent
           ->filter(fn($s)=>in_array(AdStudentPreview::classYear($s->klasnaam),array_map('intval',$config['years']),true));
     }
 
-    public static function run(array $config,int $id,string $operation,bool $apply=false,?string $expected=null,?array $external=null): array
+    /** Unlinked resets must not rely on a username shared by another active
+     * campus account or any other historical/current record in this school. */
+    public static function hasUnlinkedResetCollision(int $id,string $sourceUsername): bool
+    {
+        $school=SchoolContext::id();
+        $sam=AdUsername::forStudent($sourceUsername);
+        return DB::table('leerlingen')->where('id','<>',$id)
+            ->where(fn($q)=>$q->where('schoolid',$school)->orWhere('active',1))
+            ->pluck('gebruikersnaam')->contains(fn($candidate)=>AdUsername::forStudent((string)$candidate)===$sam);
+    }
+
+    public static function run(array $config,int $id,string $operation,bool $apply=false,?string $expected=null,?array $external=null,#[\SensitiveParameter] ?string $customPassword=null): array
     {
         if (!SchoolContext::canRunSchool(SchoolContext::id()) || LocalSchoolDemo::enabled() || PHP_OS_FAMILY!=='Windows') throw new \RuntimeException('Niet vrijgegeven.');
         AdSchoolScope::validate($config,SchoolContext::id());
         if (SchoolContext::id()!==1 && $operation==='transfer') throw new \RuntimeException('Ongeldige actie.');
         if (!in_array($operation,['create','move','password_options','transfer','reactivate','reset_password'],true)) throw new \RuntimeException('Ongeldige actie.');
+        if ($customPassword!==null && (!$apply || $operation!=='reset_password')) throw new \RuntimeException('Ongeldige actie.');
         if ($external!==null) {
             if ($operation!=='create' || $id!==0) throw new \RuntimeException('Ongeldige actie.');
             $class=DB::table('klassen')->where('schoolid',SchoolContext::id())->where('id',(int)$external['class_id'])->value('klasnaam');
@@ -71,10 +83,13 @@ final class AdManualStudent
         $link=$external===null?DB::table('ad_student_links')->where('school_id',SchoolContext::id())->where('student_id',$id)->first():null;
         if ($link && ($operation==='create' || strcasecmp($link->domain,$config['domain'])!==0)) throw new \RuntimeException('Bestaande AD-koppeling: handmatige controle nodig.');
         if ($operation==='reset_password') {
-            if (!$link || $external!==null || !app()->environment('production') || ($config['auth_mode']??'')!=='service')
-                throw new \RuntimeException('Koppel eerst het bestaande AD-account aan deze leerling.');
-            if (DB::table('ad_student_links')->where('domain',$link->domain)->where('object_guid',$link->object_guid)->count()!==1)
+            if ($external!==null || !app()->environment('production') || ($config['auth_mode']??'')!=='service')
+                throw new \RuntimeException('Wachtwoordreset vereist het AD-serviceaccount in productie.');
+            if ($link && DB::table('ad_student_links')->where('domain',$link->domain)->where('object_guid',$link->object_guid)->count()!==1)
                 throw new \RuntimeException('Meerdere of tegenstrijdige LVS-identiteiten.');
+            if (!$link && self::hasUnlinkedResetCollision($id,$sourceUsername))
+                throw new \RuntimeException('Gebruikersnaam is niet uniek na afkapping of over de campussen. Koppel eerst het juiste AD-account.');
+            $data['source_upn']=$sourceUsername.'@'.$config['upn_suffix'];
         }
         if ($operation==='reactivate') {
             if (!$link || $external!==null || !app()->environment('production') || ($config['auth_mode']??'')!=='service' || !$config['account_enabled']) throw new \RuntimeException('Heractivering niet vrijgegeven.');
@@ -90,11 +105,16 @@ final class AdManualStudent
         $encrypted=in_array($operation,['create','reset_password'],true)?DB::table('ad_sync_settings')->where('school_id',SchoolContext::id())->value('initial_password'):null;
         $data['config_hash']=hash('sha256',json_encode([array_diff_key($data,array_flip(['apply','expected'])),hash('sha256',(string)$encrypted),$config['auth_mode']??'windows',$config['service_username']??''],JSON_THROW_ON_ERROR));
         if (in_array($operation,['create','reset_password'],true)) {
-            if (!$encrypted) throw new \RuntimeException('Stel eerst een wachtwoordsjabloon in.');
+            if (!$encrypted && ($operation==='create' || ($apply && $customPassword===null))) throw new \RuntimeException('Stel eerst een wachtwoordsjabloon in.');
             if ($apply) {
                 $policy=AdStudentPreview::readDirectory($config);
-                $yearStart=now()->month>=9?now()->year:now()->year-1;
-                $data['password']=AdPasswordTemplate::render(Crypt::decryptString($encrypted),(array)$student,$yearStart.'-'.($yearStart+1),(int)$policy['min_length']);
+                if ($customPassword!==null) {
+                    if (!AdPasswordTemplate::validCustom($customPassword,(int)$policy['min_length'])) throw new \RuntimeException('Het eigen wachtwoord voldoet niet aan de minimale lengte of bevat ongeldige tekens.');
+                    $data['password']=$customPassword;
+                } else {
+                    $yearStart=now()->month>=9?now()->year:now()->year-1;
+                    $data['password']=AdPasswordTemplate::render(Crypt::decryptString($encrypted),(array)$student,$yearStart.'-'.($yearStart+1),(int)$policy['min_length']);
+                }
             }
         }
         if ($apply && ($config['auth_mode']??'windows')!=='service') throw new \RuntimeException('Stel eerst een afzonderlijk AD-serviceaccount in voor schrijfoperaties.');
