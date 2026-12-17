@@ -13,4 +13,11 @@ final class AdUsername
     {
         return mb_strtolower(trim($adUsername))===self::forStudent($lvsUsername);
     }
+
+    public static function matchesUpn(string $sam,string $upn,string $suffix): bool
+    {
+        $parts=explode('@',mb_strtolower(trim($upn)));
+        return count($parts)===2 && $parts[1]===mb_strtolower(trim($suffix))
+            && self::matchesLvsUser($sam,$parts[0]);
+    }
 }
