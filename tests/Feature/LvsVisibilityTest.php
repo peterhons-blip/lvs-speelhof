@@ -130,4 +130,43 @@ class LvsVisibilityTest extends TestCase
         $this->identity('administratie',10,true,true,true);
         self::assertSame([],$this->ids());
     }
+
+    public function test_second_school_requires_its_own_current_class_links(): void
+    {
+        app(\App\Services\SchoolContext::class)->bind(2);
+        // Same class and staff IDs as school 1. Exclude authorship as a separate grant.
+        DB::table('meldingen')->where('id',6)->update(['auteur_gebruikersnaam'=>'other']);
+        DB::table('meldingen')->insert(['id'=>10,'leerlingId'=>4,'vertrouwelijk'=>1,'auteur_gebruikersnaam'=>'other']);
+        $this->identity('leerkracht',20,true,true);
+        self::assertSame([],$this->ids());
+        DB::table('class_staff_links')->insert([
+            'school_id'=>2,'class_id'=>10,'user_id'=>20,'kind'=>'mentor','school_year'=>ClassStaffLinks::year(),
+        ]);
+        self::assertSame([6],$this->ids());
+
+        $this->identity('leerkracht',10,true,true);
+        $link=['class_id'=>10,'user_id'=>10,'student_id'=>4,'school_year'=>ClassStaffLinks::year()];
+        DB::table('skore_student_teacher_links')->insert(['school_id'=>1]+$link);
+        self::assertSame([],$this->ids());
+        DB::table('skore_student_teacher_links')->insert(['school_id'=>2]+$link);
+        self::assertSame([6],$this->ids());
+        DB::table('leerlingen')->where('id',4)->update(['klasid'=>11]);
+        self::assertSame([],$this->ids());
+    }
+
+    public function test_second_school_uses_its_own_matrix_and_confidential_permission(): void
+    {
+        app(\App\Services\SchoolContext::class)->bind(2);
+        DB::table('meldingen')->insert(['id'=>10,'leerlingId'=>4,'vertrouwelijk'=>1,'auteur_gebruikersnaam'=>'other']);
+        DB::table('lvs_visibility_matrix')->insert([
+            ['school_id'=>1,'relation'=>'directie','own'=>1,'ordinary'=>1,'confidential'=>0],
+            ['school_id'=>2,'relation'=>'directie','own'=>0,'ordinary'=>0,'confidential'=>1],
+        ]);
+        $this->identity('directie',10,true,false,true);
+        self::assertSame([],$this->ids());
+        $this->identity('directie',10,true,true,true);
+        self::assertSame([10],$this->ids());
+        $this->identity('ict_coordinator',10,true,true,true);
+        self::assertSame([6,10],$this->ids());
+    }
 }
