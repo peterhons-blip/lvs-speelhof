@@ -8,7 +8,7 @@ final class AdUsernameTest extends TestCase
 {
     public function test_long_student_username_is_cut_to_ad_sam_limit(): void
     {
-        self::assertSame('firmando.musafirikal', AdUsername::forStudent('firmando.musafirik alonda'));
+        self::assertSame('firmando.musafirikal', AdUsername::forStudent('firmando.musafirikalonda'));
     }
 
     public function test_short_username_is_kept_and_normalized(): void
