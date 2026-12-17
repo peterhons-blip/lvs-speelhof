@@ -75,6 +75,9 @@ final class PlatformHealth
     public function campuses(): array
     {
         $schools=DB::table('scholen')->orderBy('schoolnaam')->get(['id','schoolnaam']);
+        $settings=Schema::hasTable('school_portal_settings')
+            ? DB::table('school_portal_settings')->get(['school_id','school_name','campus'])->keyBy('school_id')
+            : collect();
         $runs=collect();
         if (Schema::hasTable('scheduled_task_runs')) {
             $latest=DB::table('scheduled_task_runs')->whereNotNull('school_id')
@@ -94,7 +97,12 @@ final class PlatformHealth
             } catch (\Throwable) {
                 $rows=[$this->item('Taakplanning','warn','Niet beschikbaar')+['time'=>'—']];
             }
-            $result[]=['name'=>$school->schoolnaam,'id'=>$school->id,'rows'=>$rows];
+            $branding=$settings->get($school->id);
+            $name=SchoolPortalSettings::displayName(
+                $branding?->school_name ?: $school->schoolnaam,
+                $branding?->campus ?? ((int)$school->id===1 ? config('portal_tenancy.campus') : null)
+            );
+            $result[]=['name'=>$name,'id'=>$school->id,'rows'=>$rows];
         }
         return $result;
     }
