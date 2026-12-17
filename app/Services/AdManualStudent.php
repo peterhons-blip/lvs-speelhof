@@ -39,7 +39,7 @@ final class AdManualStudent
         if (!$student) throw new \RuntimeException('Leerling buiten bereik.');
         $sourceUsername=mb_strtolower(trim($student->gebruikersnaam));
         if (!preg_match('/^[a-z0-9._-]{1,100}$/D',$sourceUsername)) throw new \RuntimeException('Ongeldige gebruikersnaam.');
-        $username=$operation==='create' && $external===null ? AdUsername::forStudent($sourceUsername) : $sourceUsername;
+        $username=AdUsername::forStudent($sourceUsername);
         // Manual AD-only creation uses the submitted identity. Only the LVS
         // student workflow requires a unique matching local student record.
         if ($external===null) {
@@ -52,7 +52,7 @@ final class AdManualStudent
             if ($truncatedCollision) throw new \RuntimeException('Afgekorte gebruikersnaam komt al voor bij een andere LVS-leerling.');
         }
         // Domain-wide SAM/UPN collision checks remain mandatory in PowerShell.
-        if ($operation==='transfer' && DB::table('leerlingen')->where('schoolid','<>',SchoolContext::id())->where('gebruikersnaam',$username)->where('active',1)->exists()) throw new \RuntimeException('Leerling nog actief in andere school.');
+        if ($operation==='transfer' && DB::table('leerlingen')->where('schoolid','<>',SchoolContext::id())->where('gebruikersnaam',$sourceUsername)->where('active',1)->exists()) throw new \RuntimeException('Leerling nog actief in andere school.');
         $class=$student->klasnaam;$year=AdStudentPreview::classYear($class);
         $map=$config['class_map'][$class]??[];
         $target=$map['ou']??('OU='.$class.',OU='.$year.'de,'.$config['student_ou']);
