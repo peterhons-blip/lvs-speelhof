@@ -1,5 +1,5 @@
 @extends('layouts.app')
-@section('title','Co-accountbeheer')
+@section('title','Smartschool-accounts')
 @section('breadcrumbs')
 @include('partials.breadcrumbs',['items'=>[['label'=>'Dashboard','url'=>route('home')],['label'=>'Beheer','url'=>route('beheer.dashboard')],['label'=>'Leerlingenbeheer','url'=>app(\App\Services\LibraryAccess::class)->has(request(),'beheer.students.manage')?route('beheer.students.index'):route('beheer.coaccounts.index')],['label'=>$student->voornaam.' '.$student->naam]]])
 @endsection
@@ -14,7 +14,7 @@
 <div class="library-page-head"><div><p class="portal-eyebrow">BEHEER / SMARTSCHOOL</p><h1>{{ $student->voornaam }} {{ $student->naam }}</h1><p>{{ $student->klasnaam }} · {{ $student->gebruikersnaam }}</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.show',$student->id) }}">Vernieuwen</a><a class="library-button library-button-secondary" href="{{ app(\App\Services\LibraryAccess::class)->has(request(),'beheer.students.manage')?route('beheer.students.index'):route('beheer.coaccounts.index') }}">Terug naar leerlingen</a></div></div>
 <nav aria-label="Leerlingdossier" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">
 @if(app(\App\Services\LibraryAccess::class)->has(request(),'beheer.students.manage'))<a class="library-button library-button-secondary" href="{{ route('beheer.students.show',$student->id) }}">Leerlinggegevens</a>@endif
-<a class="library-button library-button-primary" href="{{ route('beheer.coaccounts.show',$student->id) }}">Co-accounts</a>
+<a class="library-button library-button-primary" href="{{ route('beheer.coaccounts.show',$student->id) }}">Smartschool-accounts</a>
 @if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.students.manage'))<a class="library-button library-button-secondary" href="{{ route('beheer.students.show',$student->id) }}#aanmeldbrieven">Aanmeldbrieven</a>@endif
 </nav>
 @if(session('success'))
@@ -28,7 +28,7 @@
     <h2>Smartschool · Hoofdaccount</h2>
     <p class="library-help">Gebruikersnaam: <strong>{{ $student->gebruikersnaam }}</strong>. De co-accounts blijven ongewijzigd.</p>
     <details class="ca-action" @if($errors->has('action')) open @endif>
-        <summary class="library-button library-button-secondary">Wachtwoord hoofdaccount instellen / resetten</summary>
+        <summary class="library-button library-button-secondary">Wachtwoord hoofdaccount wijzigen</summary>
         <form method="post" action="{{ route('beheer.coaccounts.main.reset',$student->id) }}">
             @csrf
             <p class="library-help">Het oude wachtwoord wordt ongeldig. De leerling moet het nieuwe wachtwoord wijzigen bij de volgende aanmelding. Er wordt geen e-mail verstuurd.</p>

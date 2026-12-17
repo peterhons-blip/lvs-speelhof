@@ -38,7 +38,7 @@
     <nav aria-label="Leerlingdossier" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">
         <a class="library-button library-button-primary" href="{{ route('beheer.students.show',$student->id) }}">Leerlinggegevens</a>
         @if((int)$student->active===1 && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.view'))
-        <a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.show',$student->id) }}">Co-accounts</a>
+        <a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.show',$student->id) }}">Smartschool-accounts</a>
         @endif
         @if((int)$student->active===1 && $canSeeLetterStatus)
         <a class="library-button library-button-secondary" href="#aanmeldbrieven">Aanmeldbrieven</a>
@@ -47,7 +47,12 @@
         @if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')<a class="library-button library-button-secondary" href="#portaalrechten">Portaalrechten</a>@endif
     </nav>
     <section class="library-form-card">
-        <h2>Smartschoolgegevens</h2>
+        <div class="portal-users-table-heading" style="flex-wrap:wrap;gap:12px;align-items:center">
+            <h2 style="margin:0">Smartschoolgegevens</h2>
+            @if((int)$student->active===1 && $canSeeLetterStatus && $letterAccess->has(request(),'beheer.coaccounts.view') && $letterAccess->has(request(),'beheer.coaccounts.password.reset') && app(\App\Services\SchoolPortalSettings::class)->externalMessagesAllowed())
+                <a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.show',$student->id) }}#hoofdaccount">Wachtwoord wijzigen</a>
+            @endif
+        </div>
 
         @if(app(\App\Services\LibraryAccess::class)->has(request(),'lvs.view') && ($student->active || app(\App\Services\LibraryAccess::class)->has(request(),'lvs.history.view')))
         <p><a class="library-button library-button-secondary" href="{{ route('leerlingen.show',$student->id) }}">LVS-dossier openen</a></p>
@@ -62,9 +67,6 @@
             <div><dt>School-ID</dt><dd>{{ $student->schoolid }}</dd></div>
             @if($hasScanCode)<div><dt>QR-scancode</dt><dd>{{ filled($student->scannable_code ?? null) ? 'Beschikbaar' : 'Niet beschikbaar' }}</dd></div>@endif
         </dl>
-        @if((int)$student->active===1 && $canSeeLetterStatus && $letterAccess->has(request(),'beheer.coaccounts.view') && $letterAccess->has(request(),'beheer.coaccounts.password.reset') && app(\App\Services\SchoolPortalSettings::class)->externalMessagesAllowed())
-        <p><a class="library-button library-button-primary" href="{{ route('beheer.coaccounts.show',$student->id) }}#hoofdaccount">Smartschool-hoofdaccount wachtwoord instellen / resetten</a></p>
-        @endif
     </section>
 
     @include('beheer.students.access-letters')

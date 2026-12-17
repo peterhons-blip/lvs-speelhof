@@ -1,8 +1,8 @@
 @extends('layouts.app')
-@section('title','Co-accountbeheer')
+@section('title','Smartschool-accounts')
 @section('content')
 <main class="library-page">
-<div class="library-page-head"><div><p class="portal-eyebrow">BEHEER / SMARTSCHOOL</p><h1>Co-accountbeheer</h1><p>Zoek een actieve leerling en raadpleeg de gekoppelde ouderaccounts rechtstreeks in Smartschool.</p></div>
+<div class="library-page-head"><div><p class="portal-eyebrow">BEHEER / SMARTSCHOOL</p><h1>Smartschool-accounts</h1><p>Zoek een actieve leerling en beheer het hoofdaccount en de co-accounts.</p></div>
 @if(app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.templates.manage'))
 <a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.template') }}">E-mailsjablonen beheren</a>
 @endif
@@ -20,7 +20,7 @@
 </section>
 <section class="library-form-card"><h2>Leerlingen ({{ $students->total() }})</h2><div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Klas</th><th>Gebruikersnaam</th><th>Actie</th></tr></thead><tbody>
 @forelse($students as $student)
-<tr><td>{{ $student->naam }} {{ $student->voornaam }}</td><td>{{ $student->klasnaam ?: '—' }}</td><td>{{ $student->gebruikersnaam }}</td><td><a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.show',$student->id) }}">Co-accounts bekijken</a></td></tr>
+<tr><td>{{ $student->naam }} {{ $student->voornaam }}</td><td>{{ $student->klasnaam ?: '—' }}</td><td>{{ $student->gebruikersnaam }}</td><td><a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.show',$student->id) }}">Accounts bekijken</a></td></tr>
 @empty
 <tr><td colspan="4">Geen leerlingen gevonden.</td></tr>
 @endforelse
