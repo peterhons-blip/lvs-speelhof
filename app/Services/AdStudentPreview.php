@@ -123,9 +123,9 @@ final class AdStudentPreview
                     $ignored=$exclusions->get($student->id,collect())->pluck('object_guid')->map(fn($g)=>strtolower($g))->all();
                     $candidates=array_values(array_filter(AdIdentity::candidates($allUsers->all(),(string)$student->voornaam,(string)$student->naam),fn($u)=>!in_array(strtolower($u['guid']),$ignored,true)));
                     if ($candidates) {
-                        $actions[]='Mogelijk bestaand AD-account op naam: identiteit bevestigen';
-                        $result[]=['id'=>$student->id,'name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions,'candidates'=>array_map(fn($u)=>array_intersect_key($u,array_flip(['guid','name','sam','upn','dn'])),$candidates)];
-                        continue;
+                        // Same-name accounts with different usernames are allowed through to the
+                        // unique SAM/UPN checks in the create preflight; keep the issue visible.
+                        $actions[]='Mogelijk bestaand AD-account op naam: andere gebruikersnaam';
                     }
                 }
                 if ($matches->count()>1) $actions[]='Dubbele AD-identiteit';
