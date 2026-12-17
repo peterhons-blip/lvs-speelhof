@@ -98,4 +98,52 @@ final class MultiSchoolStaffIdentityTest extends TestCase
         self::assertSame('collega@example.invalid',StaffAccountIdentity::emailForNewAccount(3,'collega.test','collega@example.invalid'));
         self::assertStringEndsWith('@staff.invalid',StaffAccountIdentity::emailForNewAccount(1,'other.test','collega@example.invalid'));
     }
+
+    public function test_teacher_can_record_confidential_incidents_without_receiving_read_or_management_access(): void
+    {
+        $access=app(LibraryAccess::class);
+        $grant=['school_id'=>2,'role'=>'leerkracht','permission'=>'lvs.meldingen.create'];
+        DB::table('school_portal_role_permissions')->insert($grant);
+        DB::table('portal_user_permissions')->insert([
+            ['user_id'=>11,'permission'=>'lvs.meldingen.confidential.view','allowed'=>true],
+            ['user_id'=>22,'permission'=>'lvs.visibility.manage','allowed'=>true],
+        ]);
+        $request=$this->request(2);
+        self::assertTrue($access->has($request,'lvs.meldingen.confidential.create'));
+        self::assertFalse($access->has($request,'lvs.meldingen.confidential.view'));
+        self::assertFalse($access->has($request,'lvs.visibility.manage'));
+        DB::table('portal_user_permissions')->insert(['user_id'=>22,'permission'=>'lvs.meldingen.create','allowed'=>false]);
+        $next=$this->request(2);
+        self::assertFalse($access->has($next,'lvs.meldingen.create'));
+        self::assertFalse($access->has($next,'lvs.meldingen.confidential.create'));
+    }
+
+    public function test_student_and_coaccount_never_inherit_cached_staff_access_for_same_username(): void
+    {
+        $access=app(LibraryAccess::class);
+        $request=$this->request(1);
+        self::assertTrue($access->has($request,'lvs.view'));
+        foreach (['leerling','coaccount'] as $principal) {
+            $request->session()->put('ss_user.principal_type',$principal);
+            self::assertNull($access->role($request));
+            self::assertNull($access->staffId($request));
+            self::assertFalse($access->has($request,'lvs.view'));
+            self::assertFalse($access->has($request,'lvs.meldingen.confidential.view'));
+        }
+    }
+
+    public function test_search_excludes_foreign_and_inactive_pupils_and_foreign_class_names(): void
+    {
+        DB::statement('create table leerlingen (id integer, schoolid integer, klasid integer, active integer, naam text, voornaam text)');
+        DB::statement('create table klassen (id integer, schoolid integer, klasnaam text)');
+        DB::insert("insert into klassen values (5,1,'Andere campus'),(6,2,'Eigen klas')");
+        DB::insert("insert into leerlingen values (1,1,5,1,'Test','A'),(2,2,6,0,'Test','B'),(3,2,5,1,'Test','C'),(4,2,6,1,'Test','D')");
+        DB::table('school_portal_role_permissions')->insert(['school_id'=>2,'role'=>'leerkracht','permission'=>'lvs.view']);
+        $request=$this->request(2);
+        $request->query->set('q','Test');
+        $response=(new \App\Http\Controllers\MyClassesController())->search($request,app(LibraryAccess::class));
+        self::assertSame(['C Test','D Test'],array_column($response->getData(true),'name'));
+        self::assertSame([null,'Eigen klas'],array_column($response->getData(true),'class'));
+        self::assertTrue($response->headers->hasCacheControlDirective('no-store'));
+    }
 }
