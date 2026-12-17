@@ -64,7 +64,7 @@ final class AdManualStudent
             'student_ou'=>$config['student_ou'],'archive_ou'=>AdSchoolScope::archive($config,SchoolContext::id()),'group_ou'=>$config['group_ou'],'years'=>$years,'username'=>$username,
             'upn'=>$username.'@'.$config['upn_suffix'],'name'=>trim($student->voornaam.' '.$student->naam),'first'=>$student->voornaam,'last'=>$student->naam,
             'target'=>$target,'group'=>$group,'known_groups'=>$knownGroups,'operation'=>$operation,'apply'=>$apply,'expected'=>$expected,
-            'title'=>$config['title'],'department'=>$config['department'],'company'=>$config['company'],'description'=>$config['description'],
+            'title'=>$config['title'],'department'=>$config['department'],'company'=>$config['company'],'description'=>trim($student->voornaam.' '.$student->naam),
             'check_password_options'=>(bool)$config['check_password_options'],'check_organization'=>(bool)$config['check_organization'],'change_password'=>$config['change_password'],'never_expires'=>$config['password_never_expires'],'cannot_change'=>$config['cannot_change_password'],
             'enabled'=>$config['account_enabled'],'expiry'=>$config['account_expiry']];
         if ($operation==='password_options' && (empty($config['check_password_options']) || $external!==null)) throw new \RuntimeException('Wachtwoordcontrole niet ingeschakeld.');
