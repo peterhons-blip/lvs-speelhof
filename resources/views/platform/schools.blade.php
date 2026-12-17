@@ -90,7 +90,8 @@
             @php
                 $id=(int)$school->id;
                 $stage=\App\Services\SchoolReadiness::state($id);
-                $editable=$ready && !$demo && $id>1 && $configured->has($id);
+                $primary=$id===1;
+                $editable=$ready && !$demo && ($primary ? $central : $configured->has($id));
                 $policy=\App\Services\SchoolRelease::policy($id);
                 $canRelease=\App\Services\SchoolRelease::ready();
                 $checks=$editable?\App\Services\SchoolReadiness::checks($id):[];
@@ -106,11 +107,11 @@
                 </header>
                 @if($schoolHost)<span class="campus-url">{{ $link?'Aanmeldadres':'Voorzien aanmeldadres (gesloten)' }} · {{ $schoolHost }}</span>@endif
                 <div class="campus-actions">
-                    @if($link && $central && $id!==1 && \App\Services\CentralSchoolSession::account(request(),$id))
+                    @if($link && $central && $id!==\App\Services\SchoolContext::id() && \App\Services\CentralSchoolSession::account(request(),$id))
                         <form method="post" action="{{ route('central.schools.select',$id) }}">
                             @csrf
                             <input type="hidden" name="linked_switch" value="1">
-                            <button type="submit" class="library-button library-button-secondary">Wisselen naar deze school</button>
+                            <button type="submit" class="library-button library-button-secondary">Portaal openen</button>
                         </form>
                     @elseif($link)<a class="library-button library-button-secondary" href="{{ $link }}" @unless($central) target="_blank" rel="noopener noreferrer" @endunless>Portaal openen</a>@endif
                     @if($ready && ((int)$school->id>1 || ($central && $link)))<a class="library-button library-button-primary" href="{{ route('platform.schools.edit',$school->id) }}">School beheren</a>
@@ -137,21 +138,26 @@
                         <label for="stage-{{ $id }}">Schoolstatus</label>
                         <select id="stage-{{ $id }}" name="stage">
                             @foreach(\App\Services\SchoolReadiness::STATES as $key=>$label)
+                            @continue($primary && $key!=='active')
                             <option value="{{ $key }}" @selected($stage===$key) @disabled(!$canRelease && in_array($key,['active','ict'],true))>{{ $label }}</option>
                             @endforeach
                         </select>
                         @if($canRelease)
                         <div style="flex:1 0 100%;display:grid;gap:10px">
-                            <label><input type="checkbox" name="sync_enabled" value="1" @checked($policy?->sync_enabled)> Synchronisaties toestaan</label>
-                            <label><input type="checkbox" name="jobs_enabled" value="1" @checked($policy?->jobs_enabled)> Ingeschakelde taken automatisch uitvoeren</label>
-                            <label><input type="checkbox" name="messages_enabled" value="1" @checked($policy?->messages_enabled)> E-mail, Smartschool-berichten en co-accountwijzigingen toestaan</label>
+                            <label><input type="checkbox" name="sync_enabled" value="1" @checked($policy?->sync_enabled ?? $primary)> Synchronisaties toestaan</label>
+                            <label><input type="checkbox" name="jobs_enabled" value="1" @checked($policy?->jobs_enabled ?? $primary)> Ingeschakelde taken automatisch uitvoeren</label>
+                            <label><input type="checkbox" name="messages_enabled" value="1" @checked($policy?->messages_enabled ?? $primary)> E-mail, Smartschool-berichten en co-accountwijzigingen toestaan</label>
+                            @if($primary)
+                            <p class="campus-hint">De beheercampus blijft actief zodat Platformbeheer bereikbaar blijft. De drie opties gelden alleen voor deze campus.</p>
+                            @else
                             <p class="campus-hint"><strong>Alleen ICT</strong> laat campusbeheerders aanmelden en op verzoek synchroniseren. Automatische taken en berichten blijven uit. <strong>Actief</strong> geeft toegang volgens de ingestelde gebruikersrechten. Voorbereiding, testfase en blokkeren sluiten het portaal en zetten alle drie de opties uit.</p>
-                            <label><input type="checkbox" name="confirm_release" value="1"> Ik bevestig het openen of wijzigen van de toegang voor <strong>{{ $configured->get($id)->campus ?: $school->schoolnaam }}</strong> (school {{ $id }}).</label>
+                            @endif
+                            <label><input type="checkbox" name="confirm_release" value="1"> Ik bevestig het openen of wijzigen van de toegang voor <strong>{{ $configured->get($id)?->campus ?: $school->schoolnaam }}</strong> (school {{ $id }}).</label>
                         </div>
                         @else
                         <p>Vrijgave vereist de centrale aanmelding en de migratie voor schoolstatussen.</p>
                         @endif
-                        <button class="library-button library-button-primary">Status bewaren</button>
+                        <button class="library-button library-button-primary" @disabled($primary && !$canRelease)>Status bewaren</button>
                     </form>
                     @if($stage==='test')
                         <form class="campus-tools" method="post" action="{{ route('platform.schools.stage',$id) }}">
