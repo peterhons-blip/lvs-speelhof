@@ -134,7 +134,7 @@ final class AdStudentPreview
                     }
                 }
                 if ($matches->count()>1) $actions[]='Dubbele AD-identiteit';
-                elseif ($matches->isEmpty()) $actions[]=strlen($username)>20?'Geen accountmatch: lange gebruikersnaam handmatig controleren':'Account niet gevonden in AD-domein';
+                elseif ($matches->isEmpty()) $actions[]='Account niet gevonden in AD-domein';
                 else {
                     $user=$matches->first();$current=$user['dn'];
                     if (!in_array(self::campusYear($current,$config['student_ou']),$years,true)) {
@@ -175,7 +175,7 @@ final class AdStudentPreview
                     }
                 }
             }
-            $result[]=['id'=>$student->id,'candidates'=>[],'name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions,'candidates'=>$candidateDetails];
+            $result[]=['id'=>$student->id,'name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions,'candidates'=>$candidateDetails];
         }
         $inactive=DB::table('leerlingen')->where('schoolid',SchoolContext::id())->where('active',0)->pluck('gebruikersnaam')->map(fn($u)=>mb_strtolower(trim((string)$u)))->flip();
         $linkedGuids=$links->filter(fn($l)=>strcasecmp($l->domain,$config['domain'])===0 && $students->contains('id',$l->student_id))->pluck('object_guid')->map(fn($g)=>strtolower($g))->all();
