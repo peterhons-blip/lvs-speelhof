@@ -92,7 +92,7 @@ final class AdStudentPreview
         foreach ($students as $student) {
             $username=mb_strtolower(trim((string)$student->gebruikersnaam));$class=(string)$student->klasnaam;
             $name=trim($student->voornaam.' '.$student->naam);
-            $actions=[];$target='';$groupName='';$current='';$candidates=[];
+            $actions=[];$target='';$groupName='';$current='';$candidates=[];$candidateDetails=[];
             $year=self::classYear($class);
             if ($year!==null && !in_array($year,$years,true)) continue;
             if (!preg_match('/^[a-z0-9._-]{1,100}$/D',$username) || $localCounts[$username]!==1 || $year===null) {
@@ -101,7 +101,12 @@ final class AdStudentPreview
                 $map=$config['class_map'][$class]??[];
                 $target=$map['ou']??('OU='.$class.',OU='.$year.'de,'.$config['student_ou']);
                 $groupName=$map['group']??$class;
-                $matches=$users->get($username,collect())->concat($upns->get($username.'@'.mb_strtolower($config['upn_suffix']),collect()))->unique('dn')->values();$groupMatches=$groups->get(mb_strtolower($groupName),collect());
+                $adUsername=AdUsername::forStudent($username);
+                $matches=$users->get($username,collect())
+                    ->concat($users->get($adUsername,collect()))
+                    ->concat($upns->get($username.'@'.mb_strtolower($config['upn_suffix']),collect()))
+                    ->concat($upns->get($adUsername.'@'.mb_strtolower($config['upn_suffix']),collect()))
+                    ->unique('dn')->values();$groupMatches=$groups->get(mb_strtolower($groupName),collect());
                 if (!in_array(self::campusYear($target,$config['student_ou']),$years,true)) {
                     $actions[]='Doel-OU buiten schoolbereik: geen actie';
                     $result[]=['id'=>$student->id,'candidates'=>[],'name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions];
@@ -123,9 +128,9 @@ final class AdStudentPreview
                     $ignored=$exclusions->get($student->id,collect())->pluck('object_guid')->map(fn($g)=>strtolower($g))->all();
                     $candidates=array_values(array_filter(AdIdentity::candidates($allUsers->all(),(string)$student->voornaam,(string)$student->naam),fn($u)=>!in_array(strtolower($u['guid']),$ignored,true)));
                     if ($candidates) {
-                        // Same-name accounts with different usernames are allowed through to the
-                        // unique SAM/UPN checks in the create preflight; keep the issue visible.
+                        // Keep identity choices available while allowing a distinct new username.
                         $actions[]='Mogelijk bestaand AD-account op naam: andere gebruikersnaam';
+                        $candidateDetails=array_map(fn($u)=>array_intersect_key($u,array_flip(['guid','name','sam','upn','dn'])),$candidates);
                     }
                 }
                 if ($matches->count()>1) $actions[]='Dubbele AD-identiteit';
@@ -170,7 +175,7 @@ final class AdStudentPreview
                     }
                 }
             }
-            $result[]=['id'=>$student->id,'candidates'=>[],'name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions];
+            $result[]=['id'=>$student->id,'candidates'=>[],'name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions,'candidates'=>$candidateDetails];
         }
         $inactive=DB::table('leerlingen')->where('schoolid',SchoolContext::id())->where('active',0)->pluck('gebruikersnaam')->map(fn($u)=>mb_strtolower(trim((string)$u)))->flip();
         $linkedGuids=$links->filter(fn($l)=>strcasecmp($l->domain,$config['domain'])===0 && $students->contains('id',$l->student_id))->pluck('object_guid')->map(fn($g)=>strtolower($g))->all();
