@@ -158,6 +158,22 @@ final class StudentAccessLetters
             ->first(['l.id','l.gebruikersnaam','l.voornaam','l.naam','l.geboortedatum','k.klasnaam']);
     }
 
+    public static function statusLabel(?string $status): string
+    {
+        return match($status){
+            'existing'=>'Bestaand · geen nieuwe brief nodig',
+            'queued'=>'In wachtlijst',
+            'review'=>'Nieuwe import · te controleren',
+            'skipped'=>'Overgeslagen',
+            'started'=>'Gestart · controle vereist',
+            'unconfirmed'=>'Niet volledig bevestigd',
+            'mailed'=>'Verzonden',
+            'downloaded'=>'PDF gegenereerd',
+            null=>'Nog niet geregistreerd',
+            default=>'Onbekende status',
+        };
+    }
+
     public static function status(int $id): ?object
     {
         if (!Schema::hasTable('student_access_letters')) return null;

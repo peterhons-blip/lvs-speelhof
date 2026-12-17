@@ -5,10 +5,8 @@ $letterAccess=app(\App\Services\LibraryAccess::class);
 <section class="library-form-card" id="aanmeldbrieven">
     <div class="portal-users-table-heading"><div><h2>Smartschool · Aanmeldbrieven</h2><p>Stel tijdelijke wachtwoorden in en maak printklare A4-brieven.</p></div><a class="library-button library-button-secondary" href="{{ route('beheer.students.letters') }}">Instellingen en historiek</a></div>
     @if(\Illuminate\Support\Facades\Schema::hasTable('student_access_letters'))
-        @php($letterStatus=\App\Services\StudentAccessLetters::status($student->id))
-        @if($letterStatus)
-        <p class="library-help">Laatste status: {{ ['existing'=>'Bestaand · geen nieuwe brief nodig','queued'=>'In wachtlijst','review'=>'Nieuwe import · te controleren','skipped'=>'Overgeslagen','started'=>'Gestart · controle vereist','unconfirmed'=>'Niet volledig bevestigd','mailed'=>'Verzonden','downloaded'=>'PDF gegenereerd'][$letterStatus->status]??$letterStatus->status }} · {{ $letterStatus->updated_at }}</p>
-        @endif
+        @php($letterStatus=$letterStatus??\App\Services\StudentAccessLetters::status((int)$student->id))
+        <p class="library-help">Laatste status: <strong>{{ \App\Services\StudentAccessLetters::statusLabel($letterStatus->status??null) }}</strong>@if($letterStatus) · {{ $letterStatus->updated_at }} @endif</p>
         @if(\App\Services\StudentAccessLetterCodes::available((int)$student->id,$letterStatus) && (($letterStatus->scope==='student') || $letterAccess->has(request(),'beheer.coaccounts.password.reset')))
         <form method="post" action="{{ route('beheer.students.letters.reprint',$student->id) }}" class="portal-sync-form">@csrf
             <p class="library-help">Tijdelijke codes worden 14 dagen versleuteld bewaard. Opnieuw afdrukken wijzigt geen wachtwoord. Na een wijziging rechtstreeks in Smartschool kunnen de bewaarde codes verouderd zijn.</p>

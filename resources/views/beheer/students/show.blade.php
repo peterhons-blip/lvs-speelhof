@@ -9,12 +9,24 @@
 ]])
 @endsection
 @section('content')
+@php
+    $letterAccess=app(\App\Services\LibraryAccess::class);
+    $canSeeLetterStatus=$letterAccess->role(request())==='ict_coordinator' && $letterAccess->staffId(request())!==null && !session()->has('portal_preview');
+    $letterStatus=$canSeeLetterStatus?\App\Services\StudentAccessLetters::status((int)$student->id):null;
+@endphp
 <main class="library-page portal-users-page">
     <div class="library-page-head">
         <div>
             <p class="portal-eyebrow">LEERLINGENBEHEER</p>
             <h1>{{ trim(($student->voornaam ?? '').' '.($student->naam ?? '')) }}</h1>
             <p>{{ $student->klasnaam ?: 'Geen klas' }} · {{ $student->gebruikersnaam }} · {{ (int)$student->active===1?'Actief':'Inactief' }}</p>
+            @if($canSeeLetterStatus)
+                <p><strong>Aanmeldbrief: {{ \App\Services\StudentAccessLetters::statusLabel($letterStatus->status??null) }}</strong>
+                    @if(($letterStatus->status??null)==='mailed' && $letterStatus->actor_id===null) · Automatisch @endif
+                    @if($letterStatus && (int)$letterStatus->confirmed_slots>0) · {{ $letterStatus->confirmed_slots }} wachtwoord(en) bevestigd @endif
+                    @if((int)$student->active===1) · <a href="#aanmeldbrieven">Beheren</a> @endif
+                </p>
+            @endif
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
             <a class="library-button library-button-secondary" href="{{ route('beheer.students.index') }}">Terug naar leerlingenbeheer</a>
@@ -28,7 +40,7 @@
         @if((int)$student->active===1 && !session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->staffId(request())!==null && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.view'))
         <a class="library-button library-button-secondary" href="{{ route('beheer.coaccounts.show',$student->id) }}">Co-accounts</a>
         @endif
-        @if((int)$student->active===1 && app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && !session()->has('portal_preview'))
+        @if((int)$student->active===1 && $canSeeLetterStatus)
         <a class="library-button library-button-secondary" href="#aanmeldbrieven">Aanmeldbrieven</a>
         @endif
         <a class="library-button library-button-secondary" href="#leerlingfoto">Foto</a>

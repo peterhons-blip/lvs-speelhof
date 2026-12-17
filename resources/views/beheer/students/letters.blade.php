@@ -31,12 +31,12 @@
         <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Leerling</th><th>Klas</th><th>Status</th><th>Laatst bijgewerkt</th><th>Acties</th></tr></thead><tbody>
             @forelse($records as $record)
             <tr><td><strong>{{ $record->voornaam }} {{ $record->naam }}</strong><br>{{ $record->gebruikersnaam }}</td><td>{{ $record->klasnaam ?: '—' }}</td>
-                <td>{{ ['existing'=>'Bestaand · geen nieuwe brief nodig','queued'=>'In wachtlijst','review'=>'Nieuwe import · te controleren','skipped'=>'Overgeslagen','started'=>'Gestart · controle vereist','unconfirmed'=>'Niet volledig bevestigd','mailed'=>'Verzonden','downloaded'=>'PDF gegenereerd'][$record->status]??$record->status }} @if($record->status==='mailed' && $record->actor_id===null) · Automatisch @endif @if($record->confirmed_slots) · {{ $record->confirmed_slots }} wachtwoord(en) bevestigd @endif</td>
+                <td>{{ \App\Services\StudentAccessLetters::statusLabel($record->status) }} @if($record->status==='mailed' && $record->actor_id===null) · Automatisch @endif @if($record->confirmed_slots) · {{ $record->confirmed_slots }} wachtwoord(en) bevestigd @endif</td>
                 <td>{{ $record->updated_at }}</td><td><div style="display:flex;gap:8px;flex-wrap:wrap"><a class="library-button library-button-secondary" href="{{ route('beheer.students.show',$record->student_id) }}#aanmeldbrieven">Open leerling</a>
                 @if(in_array($record->status,['review','queued'],true))<form method="post" action="{{ route('beheer.students.letters.dismiss',$record->student_id) }}">@csrf<button class="library-button library-button-secondary">Geen nieuwe inschrijving</button></form>@endif</div></td></tr>
             @empty<tr><td colspan="5">Nog geen aanmeldbrieven geregistreerd.</td></tr>@endforelse
         </tbody></table></div>
-        {{ $records->links() }}
+        @include('partials.portal-pagination',['paginator'=>$records,'label'=>'Leerlingen'])
     </section>
     @endif
 </main>

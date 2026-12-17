@@ -197,4 +197,35 @@ final class SchoolLayoutRenderTest extends TestCase
             ->assertSee('ZichtbaarB')->assertDontSee('GeheimA')
             ->assertDontSee('id="students-bulk-form"',false)->assertDontSee('name="ids[]"',false);
     }
+
+    public function test_letter_status_is_visible_on_ict_student_dossier_including_inactive_students(): void
+    {
+        (require database_path('migrations/2026_12_17_120000_create_student_access_letters.php'))->up();
+        Schema::create('portal_student_permissions',function(Blueprint $t){$t->unsignedBigInteger('leerling_id');$t->string('permission');$t->boolean('allowed');});
+        Schema::create('portal_role_permissions',function(Blueprint $t){$t->string('role');$t->string('permission');});
+        DB::table('student_access_letters')->insert(['school_id'=>2,'student_id'=>21,'status'=>'existing','created_at'=>now(),'updated_at'=>now()]);
+        Route::get('/__test-student-detail/{student}',[\App\Http\Controllers\StudentManagementController::class,'show'])->middleware('web');
+        $this->withSession(['ss_user'=>$this->identity('ict.b','Beheerder B',22,'ICT-coördinator')])
+            ->get('/__test-student-detail/21')->assertOk()
+            ->assertSeeInOrder(['ZichtbaarB','Aanmeldbrief: Bestaand · geen nieuwe brief nodig','Smartschoolgegevens'])
+            ->assertSee('Wachtwoord instellen en brief genereren');
+        DB::table('leerlingen')->where('id',21)->update(['active'=>0]);
+        $this->get('/__test-student-detail/21')->assertOk()
+            ->assertSee('Aanmeldbrief: Bestaand · geen nieuwe brief nodig')->assertDontSee('Wachtwoord instellen en brief genereren');
+        DB::table('school_portal_role_permissions')->insert(['school_id'=>2,'role'=>'leerkracht','permission'=>'beheer.students.manage']);
+        $this->withSession(['ss_user'=>$this->identity('collega','Collega B',21,'leerkracht')])
+            ->get('/__test-student-detail/21')->assertOk()->assertDontSee('Aanmeldbrief:');
+    }
+
+    public function test_letter_history_uses_the_portal_pagination_without_default_svg(): void
+    {
+        Route::get('/__test-letter-history',fn()=>view('beheer.students.letters',[
+            'ready'=>true,'autoReady'=>true,
+            'settings'=>['recipient'=>'','signer'=>'Test','contact'=>'','footer'=>'','track_new'=>true,'auto_new'=>true],
+            'records'=>new \Illuminate\Pagination\LengthAwarePaginator([],31,30,1,['path'=>'/__test-letter-history']),
+        ]))->middleware('web');
+        $this->withSession(['ss_user'=>$this->identity('ict.b','Beheerder B',22,'ICT-coördinator')])
+            ->get('/__test-letter-history')->assertOk()->assertSee('portal-users-pagination',false)
+            ->assertSee('Volgende')->assertDontSee('Showing');
+    }
 }
