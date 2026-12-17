@@ -314,6 +314,7 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
     Route::get('/beheer/leerlingen/aanmeldbrieven/voorbeeld', [\App\Http\Controllers\StudentAccessLetterController::class,'preview'])->name('beheer.students.letters.preview');
     Route::post('/beheer/leerlingen/aanmeldbrieven', [\App\Http\Controllers\StudentAccessLetterController::class,'save'])->name('beheer.students.letters.save');
     Route::post('/beheer/leerlingen/{student}/aanmeldbrieven', [\App\Http\Controllers\StudentAccessLetterController::class,'issue'])->whereNumber('student')->middleware('throttle:10,1,student-letters:')->name('beheer.students.letters.issue');
+    Route::post('/beheer/leerlingen/{student}/aanmeldbrieven/opnieuw', [\App\Http\Controllers\StudentAccessLetterController::class,'reprint'])->whereNumber('student')->middleware('throttle:10,1,student-letters:')->name('beheer.students.letters.reprint');
     Route::post('/beheer/leerlingen/{student}/aanmeldbrieven/overslaan', [\App\Http\Controllers\StudentAccessLetterController::class,'dismiss'])->whereNumber('student')->name('beheer.students.letters.dismiss');
     Route::get('/beheer/leerlingen/{student}', [\App\Http\Controllers\StudentManagementController::class, 'show'])
         ->whereNumber('student')

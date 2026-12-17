@@ -154,6 +154,7 @@ class CoAccountController extends Controller
                 if($row['name']!==trim($data['firstname'].' '.$data['lastname']) || $row['email']!==($data['email']??'') || $row['status']!=='niet actief') throw new \RuntimeException('Readback mismatch');
                 // Activate only after a strong password is installed. No password is persisted or emailed.
                 $password=\Illuminate\Support\Str::password(12, true, true, false, false);
+                if ($account<=2) \App\Services\StudentAccessLetterCodes::forget((int)$student->id);
                 $soap->resetCoAccountPassword($username,$account,$password);
                 unset($password);
                 $soap->writeCoAccountField($username,$account,'status','actief');
@@ -165,6 +166,7 @@ class CoAccountController extends Controller
                 if($check[$account-1]['email']!==$data['email']) throw new \RuntimeException('Readback mismatch');
             } else {
                 $password=\Illuminate\Support\Str::password(12, true, true, false, false);
+                if ($account<=2) \App\Services\StudentAccessLetterCodes::forget((int)$student->id);
                 $soap->resetCoAccountPassword($username,$account,$password);
                 $resetConfirmed=true;
             }

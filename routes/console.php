@@ -30,6 +30,9 @@ foreach (SchoolTaskPlan::schedules() as $task) {
         ->appendOutputTo(storage_path('logs/'.($school===1?$legacyLogs[$key]:'task-school-'.$school.'-'.$key.'.log')));
 }
 
+Schedule::call(fn() => \App\Services\StudentAccessLetterCodes::prune())
+    ->name('Verlopen aanmeldcodes verwijderen')->dailyAt('01:20')->timezone('Europe/Brussels')->withoutOverlapping();
+
 // Last callback proves the scheduler reached the end, not that every job succeeded.
 Schedule::call(fn() => \App\Services\SchedulerHealth::beat())
     ->name('LVS schedulercontrole')->everyMinute();

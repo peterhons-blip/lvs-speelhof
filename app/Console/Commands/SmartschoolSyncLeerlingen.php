@@ -472,19 +472,16 @@ class SmartschoolSyncLeerlingen extends Command
             $this->warn("WAARSCHUWING: {$failedClasses} onvolledige klasopvragingen. Geen deactivering.");
         }
 
-        // Never set passwords during a partial, failed or dry-run import.
-        // Only fresh registrations from THIS run are eligible; history is not replayed.
+        // Only a full, plausible sync may enqueue fresh registrations or drain the existing queue.
         if (!$dryRun && $completeScope && $plausible && !$identifierConflicts && !$codeConflicts) {
             try {
-                $letters=\App\Services\StudentAccessLetters::automaticBatch(
-                    $created>10?[]:$newLetterIds,$sync['class_codes']);
-                if ($letters['baseline']) $this->info('Aanmeldbrieven: eerste volledige synchronisatie als uitgangspunt geregistreerd; bestaande imports blijven ter controle.');
-                if ($created>10 && $registeredLetters) $this->warn('Aanmeldbrieven: grote import, geen automatische wachtwoordreset.');
-                if ($registeredLetters) {
-                    $this->info('Aanmeldbrieven: '.$letters['sent'].' automatisch verzonden, '.($registeredLetters-$letters['sent']).' ter controle.');
+                $letters=\App\Services\StudentAccessLetters::automaticBatch($newLetterIds,$sync['class_codes']);
+                if ($letters['baseline']) $this->info('Aanmeldbrieven: uitgangssynchronisatie geregistreerd; bestaande imports blijven ter controle.');
+                if ($registeredLetters || $letters['sent'] || $letters['review'] || $letters['queued']) {
+                    $this->info('Aanmeldbrieven: '.$letters['sent'].' automatisch verzonden, '.$letters['queued'].' in wachtlijst, '.$letters['review'].' pogingen ter controle.');
                 }
             } catch (\Throwable) {
-                $this->warn('Automatische aanmeldbrieven niet volledig bevestigd. Controleer de historiek; geen automatische herhaling.');
+                $this->warn('Automatische aanmeldbrieven niet volledig bevestigd. Controleer de historiek; geen automatische herhaling van onzekere resets.');
             }
         } elseif (!$dryRun && $registeredLetters) {
             $this->warn('Aanmeldbrieven: onvolledige of onzekere synchronisatie; alle nieuwe registraties blijven ter controle.');

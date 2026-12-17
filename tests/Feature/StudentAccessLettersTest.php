@@ -2,8 +2,8 @@
 
 namespace Tests\Feature;
 
-use App\Services\{SchoolContext,StudentAccessLetters};
-use Illuminate\Support\Facades\{Cache,Crypt,DB,Schema};
+use App\Services\{SchoolContext,StudentAccessLetters,StudentAccessLetterCodes};
+use Illuminate\Support\Facades\{Cache,Crypt,DB,Schema,Storage};
 use Tests\TestCase;
 
 final class StudentAccessLettersTest extends TestCase
@@ -124,6 +124,8 @@ final class StudentAccessLettersTest extends TestCase
         DB::table('leerlingen')->insert(['id'=>8,'schoolid'=>2,'active'=>1,'gebruikersnaam'=>'test.leerling','voornaam'=>'Test','naam'=>'Leerling','stamnummer'=>'123']);
         self::assertTrue(StudentAccessLetters::trackNew(8));
         self::assertFalse(StudentAccessLetters::trackNew(8));
+        self::assertFalse(StudentAccessLetters::automaticCandidate(8));
+        StudentAccessLetters::enqueue([8]);
         self::assertTrue(StudentAccessLetters::automaticCandidate(8));
         DB::table('leerlingen')->insert(['id'=>9,'schoolid'=>1,'active'=>0,'gebruikersnaam'=>'TEST.LEERLING','voornaam'=>'Test','naam'=>'Leerling','stamnummer'=>'987']);
         self::assertFalse(StudentAccessLetters::automaticCandidate(8));
@@ -134,5 +136,57 @@ final class StudentAccessLettersTest extends TestCase
             DB::table('student_access_letters')->where('school_id',2)->where('student_id',8)->update(['status'=>$status]);
             self::assertFalse(StudentAccessLetters::automaticCandidate(8));
         }
+    }
+
+    public function test_queue_is_persistent_school_scoped_and_limited_per_run(): void
+    {
+        Schema::create('leerlingen',function($table){$table->id();$table->integer('schoolid');});
+        $now=now();
+        for ($i=1;$i<=13;$i++) {
+            DB::table('leerlingen')->insert(['id'=>$i,'schoolid'=>2]);
+            DB::table('student_access_letters')->insert(['school_id'=>2,'student_id'=>$i,'status'=>'review','created_at'=>$now,'updated_at'=>$now]);
+        }
+        DB::table('leerlingen')->insert(['id'=>14,'schoolid'=>2]);
+        DB::table('student_access_letters')->insert(['school_id'=>1,'student_id'=>99,'status'=>'queued','created_at'=>$now,'updated_at'=>$now]);
+        StudentAccessLetters::registerExisting();
+        self::assertSame('existing',StudentAccessLetters::status(14)->status);
+        self::assertSame('review',StudentAccessLetters::status(13)->status);
+        StudentAccessLetters::enqueue(range(1,12));
+        self::assertSame(range(1,10),array_map('intval',StudentAccessLetters::queuedIds()));
+        DB::table('student_access_letters')->where('school_id',2)->whereIn('student_id',range(1,10))->update(['status'=>'mailed']);
+        self::assertSame([11,12],array_map('intval',StudentAccessLetters::queuedIds()));
+        StudentAccessLetters::enqueue(range(1,12));
+        self::assertSame([11,12],array_map('intval',StudentAccessLetters::queuedIds()));
+        self::assertSame('review',StudentAccessLetters::status(13)->status);
+    }
+
+    public function test_temporary_codes_are_encrypted_bound_and_expire_without_resets(): void
+    {
+        Storage::fake('local');
+        $passwords=[0=>'Example123',1=>'Example456',2=>'Example789'];
+        $status=(object)['school_id'=>2,'student_id'=>8,'scope'=>'all','status'=>'mailed','confirmed_slots'=>3];
+        StudentAccessLetterCodes::save(8,'example.student','all',$passwords);
+        $path='student-access-codes/2/8.enc';
+        $disk=Storage::disk('local');
+        self::assertStringNotContainsString($passwords[0],$disk->get($path));
+        self::assertSame($passwords,StudentAccessLetterCodes::read(8,'example.student',$status));
+        self::assertNull(StudentAccessLetterCodes::read(8,'other.student',$status));
+        $status->confirmed_slots=2;
+        self::assertNull(StudentAccessLetterCodes::read(8,'example.student',$status));
+        $status->confirmed_slots=3;
+        $status->school_id=1;
+        self::assertNull(StudentAccessLetterCodes::read(8,'example.student',$status));
+        $status->school_id=2;
+        $status->scope='student';
+        self::assertNull(StudentAccessLetterCodes::read(8,'example.student',$status));
+        $status->scope='all';
+        StudentAccessLetterCodes::forget(8);
+        self::assertFalse($disk->exists($path));
+        StudentAccessLetterCodes::save(8,'example.student','all',$passwords);
+        $this->travel(15)->days();
+        self::assertNull(StudentAccessLetterCodes::read(8,'example.student',$status));
+        StudentAccessLetterCodes::prune();
+        self::assertFalse($disk->exists($path));
+        $this->travelBack();
     }
 }

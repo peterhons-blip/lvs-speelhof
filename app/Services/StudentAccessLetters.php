@@ -50,32 +50,66 @@ final class StudentAccessLetters
         return 'ready';
     }
 
+    /** Existing students without history are considered handled, NOT confirmed mailed. */
+    public static function registerExisting(): void
+    {
+        $school=SchoolContext::id();
+        DB::table('leerlingen as l')->where('l.schoolid',$school)
+            ->whereNotExists(fn($q)=>$q->selectRaw('1')->from('student_access_letters as a')
+                ->whereColumn('a.school_id','l.schoolid')->whereColumn('a.student_id','l.id'))
+            ->select('l.id')->orderBy('l.id')->chunkById(200,function($rows) use ($school) {
+                DB::table('student_access_letters')->insertOrIgnore($rows->map(fn($row)=>[
+                    'school_id'=>$school,'student_id'=>$row->id,'status'=>'existing',
+                    'created_at'=>now(),'updated_at'=>now(),
+                ])->all());
+            },'l.id','id');
+    }
+
+    /** Persist only fresh, complete-sync imports. Never replay earlier review entries. */
+    public static function enqueue(array $newIds): void
+    {
+        if (!$newIds) return;
+        DB::table('student_access_letters')->where('school_id',SchoolContext::id())
+            ->whereIn('student_id',$newIds)->where('status','review')->whereNull('actor_id')
+            ->whereNull('processed_at')->where('confirmed_slots',0)
+            ->update(['status'=>'queued','updated_at'=>now()]);
+    }
+
+    public static function queuedIds(): array
+    {
+        return DB::table('student_access_letters')->where('school_id',SchoolContext::id())->where('status','queued')
+            ->orderBy('created_at')->orderBy('student_id')->limit(10)->pluck('student_id')->all();
+    }
+
     /** Called only after the entire, plausible, non-preview school sync, under its sync lock. */
     public static function automaticBatch(array $newIds,array $classCodes): array
     {
-        $result=['sent'=>0,'review'=>count($newIds),'baseline'=>false,'limited'=>false];
+        $result=['sent'=>0,'review'=>0,'queued'=>0,'baseline'=>false];
         if (!app()->environment('production') || !app()->runningInConsole()
             || !app(SchoolPortalSettings::class)->externalMessagesAllowed() || !Schema::hasTable('student_access_letters')) return $result;
         $mode=self::prepareAutomaticBatch($classCodes);
-        if ($mode!=='ready') {
-            $result['baseline']=$mode==='baseline';
+        if ($mode==='disabled') return $result;
+        self::registerExisting();
+        if ($mode==='baseline') {
+            // A changed scope, recipient, or lost baseline requires fresh review of any previous queue.
+            DB::table('student_access_letters')->where('school_id',SchoolContext::id())->where('status','queued')
+                ->update(['status'=>'review','updated_at'=>now()]);
+            $result['baseline']=true;
             return $result;
         }
-        // An unexpectedly large import is never treated as ordinary new admissions.
-        if (count($newIds)>10) {
-            $result['limited']=true;
-            return $result;
-        }
-        foreach (array_unique($newIds) as $studentId) {
+        self::enqueue($newIds);
+        foreach (self::queuedIds() as $studentId) {
             try {
                 self::issue((int)$studentId,'all',true,null);
                 $result['sent']++;
-                $result['review']--;
             } catch (\Throwable) {
-                // No automatic retries, including uncertain SOAP or SMTP results.
-                // Status and confirmed slot count remain visible in the school history.
+                // A failed attempt is not automatically repeated. Preserve started/unconfirmed states.
+                DB::table('student_access_letters')->where(['school_id'=>SchoolContext::id(),'student_id'=>$studentId,'status'=>'queued'])
+                    ->update(['status'=>'review','updated_at'=>now()]);
+                $result['review']++;
             }
         }
+        $result['queued']=DB::table('student_access_letters')->where('school_id',SchoolContext::id())->where('status','queued')->count();
         return $result;
     }
 
@@ -84,7 +118,7 @@ final class StudentAccessLetters
     {
         $school=SchoolContext::id();
         $status=self::status($id);
-        if (!$status || $status->status!=='review' || (int)$status->confirmed_slots!==0
+        if (!$status || $status->status!=='queued' || (int)$status->confirmed_slots!==0
             || $status->actor_id!==null || $status->processed_at!==null) return false;
         $student=DB::table('leerlingen')->where('schoolid',$school)->where('id',$id)->where('active',1)->first();
         if (!$student) return false;
@@ -213,6 +247,31 @@ final class StudentAccessLetters
         return $message;
     }
 
+    /** Rebuild a PDF without changing or fetching passwords from Smartschool. */
+    public static function reprint(int $studentId,string $expectedScope): ?string
+    {
+        $school=SchoolContext::id();
+        $locks=[];
+        try {
+            // Prevent concurrent password resets or file replacement while retrieving codes.
+            foreach ([0,1,2] as $slot) {
+                $lock=Cache::lock('coaccount-write:'.$school.':'.$studentId.':'.$slot,60);
+                if (!$lock->get()) return null;
+                $locks[]=$lock;
+            }
+            $student=self::student($studentId);
+            $status=self::status($studentId);
+            if (!$student || ($status->scope??null)!==$expectedScope) return null;
+            $passwords=StudentAccessLetterCodes::read($studentId,(string)$student->gebruikersnaam,$status);
+            if ($passwords===null) return null;
+            [$schoolName,$platform,$signer,$contact,$logo,$footer]=self::stationery();
+            return StudentAccessLetterPdf::render($student,$schoolName,$platform,$signer,$contact,$passwords,$logo,$footer);
+        } finally {
+            unset($passwords);
+            foreach (array_reverse($locks) as $lock) $lock->release();
+        }
+    }
+
     public static function issue(int $studentId,string $scope,bool $mail,?int $actor): ?string
     {
         if (!app()->environment('production') || !SchoolContext::canRunSchool(SchoolContext::id())
@@ -271,12 +330,19 @@ final class StudentAccessLetters
             }
             $message=$mail?self::mailMessage($student,$schoolName,$scope,$recipient,$attachments):null;
             $key=['school_id'=>$school,'student_id'=>$studentId];
-            DB::table('student_access_letters')->upsert([$key+[
-                'status'=>'started','scope'=>$scope,'actor_id'=>$actor,'confirmed_slots'=>0,'processed_at'=>null,
-                'created_at'=>now(),'updated_at'=>now(),
-            ]],['school_id','student_id'],['status','scope','actor_id','confirmed_slots','processed_at','updated_at']);
+            $start=['status'=>'started','scope'=>$scope,'actor_id'=>$actor,'confirmed_slots'=>0,'processed_at'=>null,'updated_at'=>now()];
+            if ($actor===null) {
+                // A dismissed or manually processed queue entry must not be resurrected.
+                if (DB::table('student_access_letters')->where($key)->where('status','queued')->update($start)!==1) {
+                    throw new \RuntimeException('Automatische aanmeldbrief vereist controle.');
+                }
+            } else {
+                DB::table('student_access_letters')->upsert([$key+$start+['created_at'=>now()]],['school_id','student_id'],array_keys($start));
+            }
             $confirmed=0;
             try {
+                // Save before making any external changes. Until all writes are confirmed the codes are inaccessible.
+                StudentAccessLetterCodes::save($studentId,(string)$student->gebruikersnaam,$scope,$passwords);
                 foreach ($slots as $slot) {
                     $soap->setAccessLetterPassword($student->gebruikersnaam,$slot,$passwords[$slot]);
                     DB::table('student_access_letters')->where($key)->update(['confirmed_slots'=>++$confirmed,'updated_at'=>now()]);
@@ -286,6 +352,10 @@ final class StudentAccessLetters
                 }
                 DB::table('student_access_letters')->where($key)->update(['status'=>$mail?'mailed':'downloaded','processed_at'=>now(),'updated_at'=>now()]);
             } catch (\Throwable) {
+                // Do not keep a set containing codes which were never fully confirmed.
+                if ($confirmed!==count($slots)) {
+                    try { StudentAccessLetterCodes::forget($studentId); } catch (\Throwable) {}
+                }
                 // A failed SOAP/SMTP call may have taken effect. Never retry automatically.
                 DB::table('student_access_letters')->where($key)->update(['status'=>'unconfirmed','processed_at'=>now(),'updated_at'=>now()]);
                 throw new \RuntimeException('Niet volledig bevestigd. Er kunnen wachtwoorden gewijzigd zijn. Controleer Smartschool en de afdrukmailbox voordat je opnieuw begint.');

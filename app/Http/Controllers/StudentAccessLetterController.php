@@ -24,7 +24,7 @@ final class StudentAccessLetterController extends Controller
         $records=$ready?DB::table('student_access_letters as a')
             ->join('leerlingen as l',fn($j)=>$j->on('l.id','=','a.student_id')->on('l.schoolid','=','a.school_id'))
             ->leftJoin('klassen as k',fn($j)=>$j->on('k.id','=','l.klasid')->on('k.schoolid','=','l.schoolid'))
-            ->where('a.school_id',SchoolContext::id())->orderByRaw("CASE WHEN a.status = 'review' THEN 0 ELSE 1 END")->orderByDesc('a.updated_at')
+            ->where('a.school_id',SchoolContext::id())->orderByRaw("CASE WHEN a.status IN ('review','queued','unconfirmed','started') THEN 0 WHEN a.status='existing' THEN 2 ELSE 1 END")->orderByDesc('a.updated_at')
             ->select('a.*','l.voornaam','l.naam','l.gebruikersnaam','l.active','k.klasnaam')->paginate(30):null;
         $autoReady=$ready && StudentAccessLetters::automaticReady(app(\App\Services\SchoolPortalSettings::class)->sync()['class_codes']);
         return response()->view('beheer.students.letters',compact('ready','settings','records','autoReady'))->header('Cache-Control','private, no-store');
@@ -75,7 +75,7 @@ final class StudentAccessLetterController extends Controller
         } catch (\Throwable $e) {
             // Do not report exceptions or request arguments: SOAP and PDF data can contain credentials.
             $safe=['Aanmeldbrieven zijn niet vrijgegeven.','Er loopt al een accountwijziging.','Leerlingidentiteit niet eenduidig.',
-                'Stel eerst het afdrukmailadres in.','Stel eerst SMTP in.','Smartschool-platform niet geldig.','Smartschool-identiteit of status niet bevestigd.',
+                'Tijdelijke codes konden niet veilig worden bewaard.','Stel eerst het afdrukmailadres in.','Stel eerst SMTP in.','Smartschool-platform niet geldig.','Smartschool-identiteit of status niet bevestigd.',
                 'Co-account 1 is niet actief. Controleer de accountplaats eerst.','Co-account 2 is niet actief. Controleer de accountplaats eerst.',
                 'Tekens niet ondersteund door PDF-lettertype.','Brief past niet op één pagina.','Briefsjabloon ontbreekt.',
                 'Voornaam of familienaam bevat geen bruikbare letters voor het wachtwoord.',
@@ -87,11 +87,30 @@ final class StudentAccessLetterController extends Controller
             'Cache-Control'=>'private, no-store, max-age=0','Pragma'=>'no-cache','X-Content-Type-Options'=>'nosniff']);
     }
 
+    public function reprint(Request $request, LibraryAccess $access, int $student)
+    {
+        $this->authorizeLetters($request,$access);
+        abort_unless(StudentAccessLetters::student($student),404);
+        $status=StudentAccessLetters::status($student);
+        if (in_array($status->scope??null,['all','parents'],true)) {
+            $access->requirePermission($request,'beheer.coaccounts.password.reset');
+            $request->validate(['contact_confirm'=>'accepted']);
+        }
+        try {
+            $pdf=StudentAccessLetters::reprint($student,(string)($status->scope??''));
+        } catch (\Throwable) {
+            $pdf=null;
+        }
+        if ($pdf===null) return back()->withErrors(['letters'=>'De bewaarde aanmeldcodes zijn verlopen, ontbreken of zijn niet volledig bevestigd. Er is niets gewijzigd in Smartschool.']);
+        return response($pdf,200,['Content-Type'=>'application/pdf','Content-Disposition'=>'attachment; filename="smartschool-aanmeldbrieven.pdf"',
+            'Cache-Control'=>'private, no-store, max-age=0','Pragma'=>'no-cache','X-Content-Type-Options'=>'nosniff']);
+    }
+
     public function dismiss(Request $request, LibraryAccess $access, int $student)
     {
         $this->authorizeLetters($request,$access);
         abort_unless(Schema::hasTable('student_access_letters'),503);
-        DB::table('student_access_letters')->where(['school_id'=>SchoolContext::id(),'student_id'=>$student,'status'=>'review'])
+        DB::table('student_access_letters')->where(['school_id'=>SchoolContext::id(),'student_id'=>$student])->whereIn('status',['review','queued'])
             ->update(['status'=>'skipped','updated_at'=>now()]);
         return back()->with('success','Niet als nieuwe inschrijving verwerkt. Geen wachtwoord gewijzigd.');
     }
