@@ -62,6 +62,9 @@
             <div><dt>School-ID</dt><dd>{{ $student->schoolid }}</dd></div>
             @if($hasScanCode)<div><dt>QR-scancode</dt><dd>{{ filled($student->scannable_code ?? null) ? 'Beschikbaar' : 'Niet beschikbaar' }}</dd></div>@endif
         </dl>
+        @if((int)$student->active===1 && $canSeeLetterStatus && $letterAccess->has(request(),'beheer.coaccounts.view') && $letterAccess->has(request(),'beheer.coaccounts.password.reset') && app(\App\Services\SchoolPortalSettings::class)->externalMessagesAllowed())
+        <p><a class="library-button library-button-primary" href="{{ route('beheer.coaccounts.show',$student->id) }}#hoofdaccount">Smartschool-hoofdaccount wachtwoord instellen / resetten</a></p>
+        @endif
     </section>
 
     @include('beheer.students.access-letters')

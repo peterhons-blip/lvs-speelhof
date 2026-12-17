@@ -19,6 +19,33 @@ final class StudentAccessLettersTest extends TestCase
         app(SchoolContext::class)->bind(2);
     }
 
+    public function test_main_account_password_route_is_post_only_and_blocks_nonproduction_writes(): void
+    {
+        $route=app('router')->getRoutes()->getByName('beheer.coaccounts.main.reset');
+        self::assertSame(['POST'],$route->methods());
+        $context=new SchoolContext(); $context->bind(1);
+        $this->app->instance(SchoolContext::class,$context);
+        config(['portal_tenancy.local_demo'=>false]);
+        $request=\Illuminate\Http\Request::create('/beheer/co-accounts/8/hoofdaccount/wachtwoord','POST',[
+            'password'=>'FixtureOnly9074','password_confirmation'=>'FixtureOnly9074','confirm'=>'1',
+        ]);
+        $request->setLaravelSession(new \Illuminate\Session\Store('test',new \Illuminate\Session\ArraySessionHandler(120)));
+        $access=\Mockery::mock(\App\Services\LibraryAccess::class);
+        $access->shouldReceive('staffId')->with($request)->andReturn(1);
+        $access->shouldReceive('role')->with($request)->andReturn('ict_coordinator');
+        $access->shouldReceive('requirePermission')->with($request,'beheer.coaccounts.view')->once();
+        $access->shouldReceive('requirePermission')->with($request,'beheer.coaccounts.password.reset')->once();
+        $soap=\Mockery::mock(\App\Services\SmartschoolSoap::class);
+        $soap->shouldNotReceive('setAccessLetterPassword');
+        $this->app->instance(\App\Services\SmartschoolSoap::class,$soap);
+        try {
+            app(\App\Http\Controllers\CoAccountController::class)->resetMainPassword($request,$access,8);
+            self::fail('A password write must not run outside production.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            self::assertSame(403,$e->getStatusCode());
+        }
+    }
+
     public function test_new_account_log_records_only_school_local_id_and_action(): void
     {
         $logger=\Mockery::mock(\Psr\Log\LoggerInterface::class);

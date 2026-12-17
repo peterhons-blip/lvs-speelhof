@@ -55,7 +55,7 @@ class CoAccountController extends Controller
         $canHistory=$access->has($request,'beheer.coaccounts.history.view');
         $history=[];
         if($canHistory && \Illuminate\Support\Facades\Schema::hasTable('portal_sent_items')){
-            $history=\App\Services\SchoolAudit::table('portal_sent_items')->whereIn('source',['Co-account herstel '.$student->id,'Co-account beheer '.$student->id,'Co-account resetmail '.$student->id])->orderByDesc('id')->limit(30)->get(['created_at','coaccount','status','sender','subject','channel']);
+            $history=\App\Services\SchoolAudit::table('portal_sent_items')->whereIn('source',['Co-account herstel '.$student->id,'Co-account beheer '.$student->id,'Co-account resetmail '.$student->id,'Hoofdaccount beheer '.$student->id])->orderByDesc('id')->limit(30)->get(['created_at','coaccount','status','sender','subject','channel']);
         }
         return response()->view('beheer.coaccounts.show',compact('student','accounts','error','adult','contactWarning','canSend','canHistory','history'))->header('Cache-Control','private, no-store');
     }
@@ -192,6 +192,75 @@ class CoAccountController extends Controller
     public function store(Request $request,LibraryAccess $access,int $student,int $account){return $this->writeAction($request,$access,$student,$account,'create');}
     public function updateEmail(Request $request,LibraryAccess $access,int $student,int $account){return $this->writeAction($request,$access,$student,$account,'email');}
     public function resetPassword(Request $request,LibraryAccess $access,int $student,int $account){return $this->writeAction($request,$access,$student,$account,'reset');}
+
+    /** Staff-supplied temporary password for slot 0 only; never send or store the code. */
+    public function resetMainPassword(Request $request, LibraryAccess $access, int $student)
+    {
+        $this->authorizeStaff($request,$access);
+        $access->requirePermission($request,'beheer.coaccounts.password.reset');
+        abort_unless($access->role($request)==='ict_coordinator' && app()->environment('production')
+            && app(\App\Services\SchoolPortalSettings::class)->externalMessagesAllowed(),403);
+        $student=$this->students()->where('leerlingen.id',$student)->first();
+        abort_unless($student,404);
+        $redirect=fn()=>redirect()->route('beheer.coaccounts.show',$student->id);
+        // No automatic validation redirect (old input); never flash a password.
+        $input=$request->isJson()?$request->json():$request->request;
+        $fields=array_intersect_key($input->all(),array_flip(['password','password_confirmation','confirm']));
+        $input->remove('password');
+        $input->remove('password_confirmation');
+        $validator=\Illuminate\Support\Facades\Validator::make($fields,[
+            'password'=>['required','string','min:8','max:128','confirmed','not_regex:/[\p{Z}\p{C}\s]/u'],
+            'password_confirmation'=>['required','string','max:128'],
+            'confirm'=>'accepted',
+        ]);
+        unset($fields);
+        if ($validator->fails()) return $redirect()->withErrors(['action'=>'Vul tweemaal hetzelfde wachtwoord in (8–128 tekens, zonder spaties of controletekens) en bevestig de wijziging.']);
+        $password=$validator->validated()['password'];
+        unset($validator);
+        if (!\Illuminate\Support\Facades\Schema::hasTable('portal_sent_items')) return $redirect()->withErrors(['action'=>'Historiek ontbreekt; geen actie uitgevoerd.']);
+        $school=\App\Services\SchoolContext::id();
+        $locks=[]; $id=null;
+        try {
+            // Reprints, automatic issuance and co-account writes share this lock family.
+            foreach ([0,1,2] as $slot) {
+                $lock=\Illuminate\Support\Facades\Cache::lock('coaccount-write:'.$school.':'.$student->id.':'.$slot,300);
+                if (!$lock->get()) return $redirect()->withErrors(['action'=>'Er loopt al een accountwijziging.']);
+                $locks[]=$lock;
+            }
+            $username=trim((string)$student->gebruikersnaam);
+            if ($username==='' || DB::table('leerlingen')->where('schoolid',$school)->whereRaw('LOWER(TRIM(gebruikersnaam)) = ?',[mb_strtolower($username)])->count()!==1)
+                return $redirect()->withErrors(['action'=>'Leerlingidentiteit niet eenduidig; geen wachtwoord gewijzigd.']);
+            $soap=app(SmartschoolSoap::class);
+            $raw=$soap->getUserDetails($username);
+            $details=is_string($raw)?json_decode($raw,true,512,JSON_THROW_ON_ERROR):$raw;
+            if (!is_array($details) || mb_strtolower(trim((string)($details['gebruikersnaam']??'')))!==mb_strtolower($username)
+                || ($details['status']??'')!=='actief'
+                || !in_array(strtolower(trim((string)($details['basisrol']??''))),['1','leerling','student'],true))
+                return $redirect()->withErrors(['action'=>'Smartschool-leerlingidentiteit of actieve status niet bevestigd; geen wachtwoord gewijzigd.']);
+            $id=\App\Services\SchoolAudit::insertGetId('portal_sent_items',[
+                'channel'=>'smartschool','source'=>'Hoofdaccount beheer '.$student->id,'sender'=>$access->username($request),
+                'recipient'=>$username,'recipient_type'=>'student','subject'=>'reset','coaccount'=>0,'status'=>'pending','created_at'=>now(),
+            ]);
+            // An explicit manual reset must never be overwritten by a queued initial letter.
+            if (\Illuminate\Support\Facades\Schema::hasTable('student_access_letters')) {
+                DB::table('student_access_letters')->where('school_id',$school)->where('student_id',$student->id)
+                    ->whereIn('status',['queued','review'])->update(['status'=>'review','actor_id'=>$access->staffId($request),'updated_at'=>now()]);
+            }
+            \App\Services\StudentAccessLetterCodes::forget((int)$student->id);
+            $soap->setAccessLetterPassword($username,0,$password);
+            \App\Services\SchoolAudit::table('portal_sent_items')->where('id',$id)->update(['status'=>'sent']);
+        } catch (\Throwable) {
+            if ($id!==null) {
+                try { \App\Services\SchoolAudit::table('portal_sent_items')->where('id',$id)->update(['status'=>'failed']); } catch (\Throwable) {}
+            }
+            return $redirect()->withErrors(['action'=>'Wachtwoordwijziging niet bevestigd. Controleer Smartschool voordat je opnieuw probeert.']);
+        } finally {
+            unset($password);
+            foreach (array_reverse($locks) as $lock) $lock->release();
+        }
+        return $redirect()->with('success','Het tijdelijke wachtwoord van het Smartschool-hoofdaccount is ingesteld. De leerling moet het wijzigen bij de volgende aanmelding. Co-accounts zijn ongewijzigd.');
+    }
+
 
     private function sendResetCredentials(object $student,array $target,#[\SensitiveParameter] string $password,string $actor,bool $cc): void
     {

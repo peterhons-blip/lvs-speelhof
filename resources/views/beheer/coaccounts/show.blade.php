@@ -23,6 +23,23 @@
 @if($errors->any())
 <div class="library-errors" role="alert">{{ $errors->first() }}</div>
 @endif
+@if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && app(\App\Services\LibraryAccess::class)->has(request(),'beheer.coaccounts.password.reset') && app(\App\Services\SchoolPortalSettings::class)->externalMessagesAllowed())
+<section class="library-form-card" id="hoofdaccount">
+    <h2>Smartschool · Hoofdaccount</h2>
+    <p class="library-help">Gebruikersnaam: <strong>{{ $student->gebruikersnaam }}</strong>. De co-accounts blijven ongewijzigd.</p>
+    <details class="ca-action" @if($errors->has('action')) open @endif>
+        <summary class="library-button library-button-secondary">Wachtwoord hoofdaccount instellen / resetten</summary>
+        <form method="post" action="{{ route('beheer.coaccounts.main.reset',$student->id) }}">
+            @csrf
+            <p class="library-help">Het oude wachtwoord wordt ongeldig. De leerling moet het nieuwe wachtwoord wijzigen bij de volgende aanmelding. Er wordt geen e-mail verstuurd.</p>
+            <div class="library-field"><label for="main-password">Nieuw tijdelijk wachtwoord</label><input id="main-password" type="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password"></div>
+            <div class="library-field"><label for="main-password-confirm">Herhaal wachtwoord</label><input id="main-password-confirm" type="password" name="password_confirmation" required minlength="8" maxlength="128" autocomplete="new-password"></div>
+            <label class="ca-confirm"><input type="checkbox" name="confirm" value="1" required> Ik bevestig de identiteit van de leerling en het wijzigen van het hoofdaccountwachtwoord.</label>
+            <button type="submit" class="library-button library-button-primary">Wachtwoord instellen</button>
+        </form>
+    </details>
+</section>
+@endif
 @if($error)
 <div class="library-errors" role="alert">{{ $error }}</div>
 @else
@@ -151,9 +168,9 @@ $caId='ca-'.$account['number'];
 </div>
 @endif
 @if($canHistory)
-<section class="library-form-card ca-history"><h2>Historiek co-accountbeheer</h2><p class="library-help">Laatste 30 acties. Een bevestigde verzending is geen bewijs van aflevering.</p><div class="library-table-wrap"><table class="library-table"><thead><tr><th>Datum</th><th>Co-account</th><th>Uitgevoerd door</th><th>Actie</th><th>Status</th></tr></thead><tbody>
+<section class="library-form-card ca-history"><h2>Historiek Smartschool-accounts</h2><p class="library-help">Laatste 30 acties. Een bevestigde verzending is geen bewijs van aflevering.</p><div class="library-table-wrap"><table class="library-table"><thead><tr><th>Datum</th><th>Account</th><th>Uitgevoerd door</th><th>Actie</th><th>Status</th></tr></thead><tbody>
 @forelse($history as $item)
-<tr><td>{{ $item->created_at }}</td><td>{{ $item->coaccount }}</td><td>{{ $item->sender }}</td><td>{{ $item->channel==='email'?($item->subject==='Smartschool – nieuwe aanmeldgegevens'?'Resetmail':'Herstelinstructies'):(['create'=>'Aanmaken','email'=>'E-mail wijzigen','reset'=>'Wachtwoordreset'][$item->subject]??'Beheer') }}</td><td>{{ ['sent'=>$item->channel==='email'?'Verstuurd':'Bevestigd','failed'=>'Niet bevestigd','pending'=>'In behandeling / onbekend'][$item->status]??$item->status }}</td></tr>
+<tr><td>{{ $item->created_at }}</td><td>{{ (int)$item->coaccount===0?'Hoofdaccount':'Co-account '.$item->coaccount }}</td><td>{{ $item->sender }}</td><td>{{ $item->channel==='email'?($item->subject==='Smartschool – nieuwe aanmeldgegevens'?'Resetmail':'Herstelinstructies'):(['create'=>'Aanmaken','email'=>'E-mail wijzigen','reset'=>'Wachtwoordreset'][$item->subject]??'Beheer') }}</td><td>{{ ['sent'=>$item->channel==='email'?'Verstuurd':'Bevestigd','failed'=>'Niet bevestigd','pending'=>'In behandeling / onbekend'][$item->status]??$item->status }}</td></tr>
 @empty
 <tr><td colspan="5">Nog geen acties geregistreerd.</td></tr>
 @endforelse
@@ -161,6 +178,10 @@ $caId='ca-'.$account['number'];
 @endif
 </main>
 <script>
+if (location.hash==='#hoofdaccount') {
+    const panel=document.querySelector('#hoofdaccount details');
+    if(panel) panel.open=true;
+}
 document.querySelectorAll('.ca-actions').forEach(function(group){
     const buttons=group.querySelectorAll('[data-ca-toggle]');
     buttons.forEach(function(button){
