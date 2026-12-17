@@ -1,8 +1,8 @@
 <?php
-namespace Tests\\Unit;
+namespace Tests\Unit;
 
-use App\\Services\\AdUsername;
-use PHPUnit\\Framework\\TestCase;
+use App\Services\AdUsername;
+use PHPUnit\Framework\TestCase;
 
 final class AdUsernameTest extends TestCase
 {
