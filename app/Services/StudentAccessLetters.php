@@ -10,19 +10,111 @@ final class StudentAccessLetters
     public static function settings(): array
     {
         $saved=SchoolConnections::saved(SchoolContext::id(),'student_letters')??[];
-        return array_replace(['track_new'=>false,'recipient'=>'','signer'=>'Smartschoolbeheer','contact'=>'',
+        return array_replace(['track_new'=>false,'auto_new'=>false,'auto_generation'=>'','recipient'=>'','signer'=>'Smartschoolbeheer','contact'=>'',
             'footer'=>SchoolContext::id()===1?'Speelhoflaan 9  ·  3800 Sint-Truiden  ·  011/68.43.47  ·  info.speelhof@atheneumsinttruiden.be':''],$saved);
     }
 
-    public static function trackNew(int $studentId): void
+    public static function trackNew(int $studentId): bool
     {
-        // A newly imported row is NOT evidence of a newly created Smartschool account.
-        // Never reset a password here without a reliable source-side creation signal.
-        if (!Schema::hasTable('student_access_letters') || !self::settings()['track_new']) return;
-        DB::table('student_access_letters')->insertOrIgnore([
+        // Register on import only. Automatic issuance is evaluated after the complete school sync.
+        if (!Schema::hasTable('student_access_letters') || !self::settings()['track_new']) return false;
+        return DB::table('student_access_letters')->insertOrIgnore([
             'school_id'=>SchoolContext::id(),'student_id'=>$studentId,'status'=>'review',
             'created_at'=>now(),'updated_at'=>now(),
-        ]);
+        ])===1;
+    }
+
+    /** Separate opt-in and baseline per school and configured sync scope; losing cache fails closed. */
+    private static function baselineKey(array $cfg,array $classCodes): ?string
+    {
+        if (empty($cfg['track_new']) || empty($cfg['auto_new']) || empty($cfg['auto_generation'])) return null;
+        sort($classCodes,SORT_STRING);
+        return 'student-letters-baseline:'.SchoolContext::id().':'.hash('sha256',$cfg['auto_generation'].'|'.json_encode($classCodes));
+    }
+
+    public static function automaticReady(array $classCodes): bool
+    {
+        $key=self::baselineKey(self::settings(),$classCodes);
+        return $key!==null && Cache::get($key)===true;
+    }
+
+    /** Establish the baseline only at the end of a full sync. Never replay its first import. */
+    public static function prepareAutomaticBatch(array $classCodes): string
+    {
+        $key=self::baselineKey(self::settings(),$classCodes);
+        if ($key===null) return 'disabled';
+        if (Cache::get($key)!==true) {
+            Cache::forever($key,true);
+            return 'baseline';
+        }
+        return 'ready';
+    }
+
+    /** Called only after the entire, plausible, non-preview school sync, under its sync lock. */
+    public static function automaticBatch(array $newIds,array $classCodes): array
+    {
+        $result=['sent'=>0,'review'=>count($newIds),'baseline'=>false,'limited'=>false];
+        if (!app()->environment('production') || !app()->runningInConsole()
+            || !app(SchoolPortalSettings::class)->externalMessagesAllowed() || !Schema::hasTable('student_access_letters')) return $result;
+        $mode=self::prepareAutomaticBatch($classCodes);
+        if ($mode!=='ready') {
+            $result['baseline']=$mode==='baseline';
+            return $result;
+        }
+        // An unexpectedly large import is never treated as ordinary new admissions.
+        if (count($newIds)>10) {
+            $result['limited']=true;
+            return $result;
+        }
+        foreach (array_unique($newIds) as $studentId) {
+            try {
+                self::issue((int)$studentId,'all',true,null);
+                $result['sent']++;
+                $result['review']--;
+            } catch (\Throwable) {
+                // No automatic retries, including uncertain SOAP or SMTP results.
+                // Status and confirmed slot count remain visible in the school history.
+            }
+        }
+        return $result;
+    }
+
+    /** Conservative historical/other-campus check; never show matching personal data. */
+    public static function automaticCandidate(int $id): bool
+    {
+        $school=SchoolContext::id();
+        $status=self::status($id);
+        if (!$status || $status->status!=='review' || (int)$status->confirmed_slots!==0
+            || $status->actor_id!==null || $status->processed_at!==null) return false;
+        $student=DB::table('leerlingen')->where('schoolid',$school)->where('id',$id)->where('active',1)->first();
+        if (!$student) return false;
+        $username=mb_strtolower(trim((string)$student->gebruikersnaam));
+        $first=mb_strtolower(trim((string)$student->voornaam));
+        $last=mb_strtolower(trim((string)$student->naam));
+        if ($username==='' || $first==='' || $last==='') return false;
+        $known=DB::table('leerlingen')->where('id','<>',$id)->where(function ($q) use ($student,$username,$first,$last) {
+            $q->whereRaw('LOWER(TRIM(gebruikersnaam)) = ?',[$username])
+                ->orWhere(fn($n)=>$n->whereRaw('LOWER(TRIM(voornaam)) = ?',[$first])->whereRaw('LOWER(TRIM(naam)) = ?',[$last]));
+            foreach (['stamnummer','InformatInternNr'] as $column) {
+                $value=trim((string)($student->{$column}??''));
+                if ($value!=='' && $value!=='0') $q->orWhere($column,$value);
+            }
+        });
+        return !$known->exists();
+    }
+
+    /** Missing or ambiguous login data is not evidence that an account has never been used. */
+    public static function unusedAccounts(array $details): bool
+    {
+        foreach (['last_successful_login','last_successful_login_coaccount1','last_successful_login_coaccount2'] as $field) {
+            if (!array_key_exists($field,$details) || !in_array($details[$field],[null,''],true)) return false;
+        }
+        foreach (['isEmailVerified','isAuthenticatorAppEnabled','isYubikeyEnabled',
+            'email_coaccount1_isVerified','email_coaccount2_isVerified',
+            'authenticator_app_enabled1','authenticator_app_enabled2','yubikey_enabled1','yubikey_enabled2'] as $field) {
+            if (array_key_exists($field,$details) && !in_array($details[$field],[null,'',false,0,'0','false','nee'],true)) return false;
+        }
+        return true;
     }
 
     public static function student(int $id): ?object
@@ -121,7 +213,7 @@ final class StudentAccessLetters
         return $message;
     }
 
-    public static function issue(int $studentId,string $scope,bool $mail,int $actor): ?string
+    public static function issue(int $studentId,string $scope,bool $mail,?int $actor): ?string
     {
         if (!app()->environment('production') || !SchoolContext::canRunSchool(SchoolContext::id())
             || !app(SchoolPortalSettings::class)->externalMessagesAllowed() || !Schema::hasTable('student_access_letters')) {
@@ -142,6 +234,11 @@ final class StudentAccessLetters
                 throw new \RuntimeException('Leerlingidentiteit niet eenduidig.');
             }
             $cfg=self::settings();
+            if ($actor===null && (!$mail || $scope!=='all' || !app()->runningInConsole()
+                || !self::automaticReady(app(SchoolPortalSettings::class)->sync()['class_codes'])
+                || !self::automaticCandidate($studentId))) {
+                throw new \RuntimeException('Automatische aanmeldbrief vereist controle.');
+            }
             $recipient=$cfg['recipient'];
             if ($mail && !filter_var($recipient,FILTER_VALIDATE_EMAIL)) throw new \RuntimeException('Stel eerst het afdrukmailadres in.');
             // Check that the exact school SMTP transport is usable before changing passwords.
@@ -158,6 +255,10 @@ final class StudentAccessLetters
                 || ($details['status']??'')!=='actief') throw new \RuntimeException('Smartschool-identiteit of status niet bevestigd.');
             foreach ($slots as $slot) {
                 if ($slot && ($details['status'.$slot]??'')!=='actief') throw new \RuntimeException('Co-account '.$slot.' is niet actief. Controleer de accountplaats eerst.');
+            }
+            if ($actor===null && (!in_array(strtolower(trim((string)($details['basisrol']??''))),['1','leerling','student'],true)
+                || !self::unusedAccounts($details))) {
+                throw new \RuntimeException('Automatische aanmeldbrief vereist controle van eerdere aanmeldingen.');
             }
             $passwords=StudentAccessLetterPassword::forSlots((string)$student->naam,(string)$student->voornaam,$slots);
             // Build PDFs first. Encoding/layout failures must never cause a password reset.

@@ -26,17 +26,24 @@ final class StudentAccessLetterController extends Controller
             ->leftJoin('klassen as k',fn($j)=>$j->on('k.id','=','l.klasid')->on('k.schoolid','=','l.schoolid'))
             ->where('a.school_id',SchoolContext::id())->orderByRaw("CASE WHEN a.status = 'review' THEN 0 ELSE 1 END")->orderByDesc('a.updated_at')
             ->select('a.*','l.voornaam','l.naam','l.gebruikersnaam','l.active','k.klasnaam')->paginate(30):null;
-        return response()->view('beheer.students.letters',compact('ready','settings','records'))->header('Cache-Control','private, no-store');
+        $autoReady=$ready && StudentAccessLetters::automaticReady(app(\App\Services\SchoolPortalSettings::class)->sync()['class_codes']);
+        return response()->view('beheer.students.letters',compact('ready','settings','records','autoReady'))->header('Cache-Control','private, no-store');
     }
 
     public function save(Request $request, LibraryAccess $access)
     {
         $actor=$this->authorizeLetters($request,$access);
         abort_unless(Schema::hasTable('student_access_letters') && Schema::hasTable('school_connections'),503);
-        $data=$request->validate(['recipient'=>'nullable|email:rfc|max:254','signer'=>'required|string|max:75','contact'=>'nullable|email:rfc|max:100','footer'=>'nullable|string|max:180','track_new'=>'nullable|in:1']);
-        if ($request->boolean('track_new') && empty($data['recipient'])) return back()->withErrors(['recipient'=>'Stel eerst een interne afdrukmailbox in.']);
+        $data=$request->validate(['recipient'=>'nullable|email:rfc|max:254','signer'=>'required|string|max:75','contact'=>'nullable|email:rfc|max:100','footer'=>'nullable|string|max:180','track_new'=>'nullable|in:1','auto_new'=>'nullable|in:1']);
+        $auto=$request->boolean('auto_new');
+        if ($auto) $access->requirePermission($request,'beheer.coaccounts.password.reset');
+        $track=$auto || $request->boolean('track_new');
+        if ($track && empty($data['recipient'])) return back()->withErrors(['recipient'=>'Stel eerst een interne afdrukmailbox in.']);
+        $previous=StudentAccessLetters::settings();
+        $generation=$auto && $previous['auto_new'] && $previous['auto_generation'] && $previous['recipient']===($data['recipient']??'')
+            ?$previous['auto_generation']:($auto?(string)\Illuminate\Support\Str::uuid():'');
         SchoolConnections::store(SchoolContext::id(),'student_letters',[
-            'track_new'=>$request->boolean('track_new'),'recipient'=>$data['recipient']??'',
+            'track_new'=>$track,'auto_new'=>$auto,'auto_generation'=>$generation,'recipient'=>$data['recipient']??'',
             'signer'=>trim($data['signer']),'contact'=>$data['contact']??'','footer'=>$data['footer']??'',
         ],$actor);
         return back()->with('success','Instellingen voor deze campus opgeslagen.');

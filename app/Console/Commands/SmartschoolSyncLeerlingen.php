@@ -120,6 +120,8 @@ class SmartschoolSyncLeerlingen extends Command
         $created = 0;
         $updated = 0;
         $createdAccounts = [];
+        $newLetterIds = [];
+        $registeredLetters = 0;
         $updatedAccounts = [];
         $createdClasses = 0;
         $failedClasses = 0;
@@ -337,7 +339,11 @@ class SmartschoolSyncLeerlingen extends Command
                     foreach ($identifiers as $column=>$value) $leerling->{$column}=$value;
                     $leerling->save();
                     try {
-                        \App\Services\StudentAccessLetters::trackNew((int)$leerling->id);
+                        if (\App\Services\StudentAccessLetters::trackNew((int)$leerling->id)) {
+                            $registeredLetters++;
+                            // The live detail response must confirm the role before automatic issuance.
+                            $newLetterIds[]=(int)$leerling->id;
+                        }
                     } catch (\Throwable) {
                         $this->warn('Nieuwe leerling opgeslagen; registratie voor aanmeldbrieven niet bevestigd.');
                     }
@@ -425,6 +431,7 @@ class SmartschoolSyncLeerlingen extends Command
         // Reconcile immediately, but only after a complete, plausible school snapshot.
         $completeScope = \App\Support\StudentSyncSafety::complete($failedClasses,$limit,$onlyCode,count($seenUsernames));
         $pendingMissing = 0;
+        $plausible = false;
         if ($completeScope) {
             $activeCount = Leerling::query()->where('schoolid',$schoolId)->where('active',1)->count();
             $missing = Leerling::query()->where('schoolid',$schoolId)->where('active',1)
@@ -463,6 +470,24 @@ class SmartschoolSyncLeerlingen extends Command
         }
         if ($failedClasses > 0) {
             $this->warn("WAARSCHUWING: {$failedClasses} onvolledige klasopvragingen. Geen deactivering.");
+        }
+
+        // Never set passwords during a partial, failed or dry-run import.
+        // Only fresh registrations from THIS run are eligible; history is not replayed.
+        if (!$dryRun && $completeScope && $plausible && !$identifierConflicts && !$codeConflicts) {
+            try {
+                $letters=\App\Services\StudentAccessLetters::automaticBatch(
+                    $created>10?[]:$newLetterIds,$sync['class_codes']);
+                if ($letters['baseline']) $this->info('Aanmeldbrieven: eerste volledige synchronisatie als uitgangspunt geregistreerd; bestaande imports blijven ter controle.');
+                if ($created>10 && $registeredLetters) $this->warn('Aanmeldbrieven: grote import, geen automatische wachtwoordreset.');
+                if ($registeredLetters) {
+                    $this->info('Aanmeldbrieven: '.$letters['sent'].' automatisch verzonden, '.($registeredLetters-$letters['sent']).' ter controle.');
+                }
+            } catch (\Throwable) {
+                $this->warn('Automatische aanmeldbrieven niet volledig bevestigd. Controleer de historiek; geen automatische herhaling.');
+            }
+        } elseif (!$dryRun && $registeredLetters) {
+            $this->warn('Aanmeldbrieven: onvolledige of onzekere synchronisatie; alle nieuwe registraties blijven ter controle.');
         }
 
         $msg = "Klaar. Processed={$processed}, created={$created}, updated={$updated}, classes_created={$createdClasses}, deactivated={$deactivated}, reactivated={$reactivated}, pending_missing={$pendingMissing}, scancodes_updated={$codesUpdated}, scancodes_missing={$codesMissing}, scancodes_conflicts={$codeConflicts}, stamnummers_received={$identifierCounts['stamnummer']}, informatnummers_received={$identifierCounts['InformatInternNr']}, identifier_conflicts={$identifierConflicts}, failed_classes={$failedClasses}, empty_classes={$emptyClasses}" . ($dryRun ? ' [DRY-RUN]' : '');
