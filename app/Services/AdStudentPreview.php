@@ -149,8 +149,9 @@ final class AdStudentPreview
                     if (!empty($config['check_password_options']) && isset($user['pwd_last_set'],$user['never_expires']) && ((bool)$user['never_expires']!==(bool)$config['password_never_expires'] || ((string)$user['pwd_last_set']==='0')!==(bool)$config['change_password'])) $actions[]='Wachtwoordopties corrigeren';
                     if (!$user['enabled']) $actions[]='AD-account uitgeschakeld';
                     if (!empty($config['check_organization'])) {
+                        $expectedOrganization=['title'=>$config['title']??'','department'=>$config['department']??'','company'=>$config['company']??'','description'=>$name];
                         foreach (['title'=>'Functie','department'=>'Afdeling','company'=>'Bedrijf','description'=>'Beschrijving'] as $field=>$label) {
-                            if (trim((string)($config[$field]??''))!==trim((string)($user[$field]??''))) $actions[]=$label.' wijkt af';
+                            if (trim((string)$expectedOrganization[$field])!==trim((string)($user[$field]??''))) $actions[]=$label.' wijkt af';
                         }
                     }
                     $direct=array_map('mb_strtolower',$user['groups']);
