@@ -240,24 +240,25 @@
             @foreach(\App\Services\AdPasswordTemplate::TOKENS as $token)<code>{{ $token }}</code> @endforeach
             </div><p class="ad-field-help">Je kunt ook uitsluitend &lt;gebruikersnaam&gt; gebruiken. Dit is voorspelbaar; een willekeurig tijdelijk wachtwoord is veiliger. De geldende AD-policy wordt bij toekomstige accountaanmaak gecontroleerd.</p></div>
     <fieldset class="ad-scope"><legend>Accountopties</legend>
-    <p>Standaardwaarden voor toekomstige nieuwe accounts. Bestaande accounts worden niet gewijzigd.</p>
+    <p>Standaardwaarden voor toekomstige nieuwe accounts. Bestaande accounts worden alleen na voorbereiding en expliciete bevestiging aangepast.</p>
     <div class="ad-option-grid">
     @foreach(['change_password'=>'Wachtwoord wijzigen bij volgende aanmelding','cannot_change_password'=>'Gebruiker kan wachtwoord niet wijzigen','password_never_expires'=>'Wachtwoord verloopt nooit','account_enabled'=>'Nieuw account onmiddellijk actief'] as $key=>$label)
     <label class="ad-option"><input type="checkbox" name="{{ $key }}" value="1" @checked($config[$key])><span>{{ $label }}</span></label>
     @endforeach
     <label class="ad-option"><input type="checkbox" name="check_password_options" value="1" @checked($config['check_password_options'])><span>Wachtwoordopties ook bij bestaande leerlingenaccounts controleren en corrigeren (na bevestiging van synchronisatie). Bestaande wachtwoorden worden niet gereset.</span></label>
     </div>
+    <p class="ad-field-help">Beschrijving wordt automatisch gevuld met dezelfde variabele naam als de weergavenaam: voornaam + achternaam.</p>
     <div class="library-field" style="margin-top:16px"><label for="ad-expiry">Account verloopt op</label><input id="ad-expiry" type="date" name="account_expiry" value="{{ $config['account_expiry'] }}"><p class="ad-field-help">Leeg laten als het account nooit mag verlopen.</p></div>
     <p class="ad-field-help">Omkeerbare wachtwoordversleuteling blijft uitgeschakeld. Verplicht wijzigen bij eerste aanmelding kan niet samen met nooit verlopen of niet kunnen wijzigen.</p>
     </fieldset>
     <fieldset class="ad-scope"><legend>Organisatiegegevens</legend>
     <p>Standaard AD-attributen voor deze school.</p>
     <div class="ad-form-grid">
-    @foreach(['title'=>'Functie','department'=>'Afdeling','company'=>'Bedrijf','description'=>'Beschrijving'] as $key=>$label)
+    @foreach(['title'=>'Functie','department'=>'Afdeling','company'=>'Bedrijf'] as $key=>$label)
     <div class="library-field"><label for="ad-org-{{ $key }}">{{ $label }}</label><input id="ad-org-{{ $key }}" name="{{ $key }}" value="{{ $config[$key] }}" maxlength="{{ $key==='description'?256:64 }}"></div>
     @endforeach
     </div>
-    <label class="ad-option"><input type="checkbox" name="check_organization" value="1" @checked($config['check_organization'])><span>Organisatiegegevens van bestaande accounts controleren en corrigeren na expliciete bevestiging van een voorbereide AD-actie</span></label>
+    <label class="ad-option"><input type="checkbox" name="check_organization" value="1" @checked($config['check_organization'])><span>Functie, afdeling, bedrijf en de automatisch bepaalde beschrijving van bestaande accounts controleren en corrigeren na expliciete bevestiging</span></label>
     </fieldset>
     <fieldset class="ad-scope"><legend>Groepslidmaatschappen</legend>
     <div class="ad-breakdown"><dl><div><dt>Klasgroep</dt><dd>Automatisch volgens LVS-klas</dd></div><div><dt>Primaire groep</dt><dd>Domain Users</dd></div><div><dt>Overige bestaande groepen</dt><dd>Behouden</dd></div></dl></div>
@@ -410,7 +411,7 @@
     <form method="post" action="{{ route('beheer.ad.batch') }}" onsubmit="return confirm('Echte AD-wijzigingen uitvoeren voor de geselecteerde leerlingen?')">@csrf
     <input type="hidden" name="confirm" value="1"><input type="hidden" name="token" value="{{ $batchToken }}">
     <div class="library-table-wrap"><table class="library-table"><thead><tr><th>Uitvoeren</th><th>Leerling</th><th>Actie</th><th>Doel en klasgroep</th><th>Oude groepen</th></tr></thead><tbody>
-    @foreach($batch as $item)<tr><td><input type="checkbox" name="selected[]" value="{{ $item['id'] }}" checked aria-label="Leerling selecteren"></td><td>{{ $item['plan']['name'] }}<br>{{ $item['plan']['username'] }}</td><td>{{ ['create'=>'Aanmaken','move'=>'Klas corrigeren','password_options'=>'Wachtwoordopties corrigeren','transfer'=>'Campusovergang'][$item['operation']]??$item['operation'] }}</td><td>{{ $item['plan']['group'] ?: 'Geen klaswijziging' }}@if(!empty($item['plan']['password_options']))<p>Wijzigen bij aanmelding: {{ $item['plan']['change_password']?'Aan':'Uit' }} · Verloopt nooit: {{ $item['plan']['never_expires']?'Aan':'Uit' }}</p>@endif @if(!empty($item['plan']['organization']))<p>Organisatiegegevens na uitvoering: {{ collect($item['plan']['organization'])->map(fn($value,$key)=>ucfirst($key).': '.($value!==''?$value:'(leeg)'))->implode(' · ') }}</p>@endif<details class="ad-dn"><summary>OU-pad</summary>@if($item['operation']==='transfer')<p>Van: {{ $item['plan']['source'] }}</p>@endif Naar: {{ $item['plan']['target'] }}</details></td><td>{{ implode('; ',$item['plan']['remove'])?:'Geen' }}</td></tr>@endforeach
+    @foreach($batch as $item)<tr><td><input type="checkbox" name="selected[]" value="{{ $item['id'] }}" checked aria-label="Leerling selecteren"></td><td>{{ $item['plan']['name'] }}<br>{{ $item['plan']['username'] }}</td><td>{{ ['create'=>'Aanmaken','move'=>'Klas corrigeren','password_options'=>'Wachtwoordopties corrigeren','transfer'=>'Campusovergang'][$item['operation']]??$item['operation'] }}</td><td>{{ $item['plan']['group'] ?: 'Geen klaswijziging' }}@if(!empty($item['plan']['password_options']))<p>Wijzigen bij aanmelding: {{ $item['plan']['change_password']?'Aan':'Uit' }} · Verloopt nooit: {{ $item['plan']['never_expires']?'Aan':'Uit' }}</p>@endif @if(!empty($item['plan']['organization']))<p>Organisatiegegevens na uitvoering: {{ collect($item['plan']['organization'])->map(fn($value,$key)=>(['title'=>'Functie','department'=>'Afdeling','company'=>'Bedrijf','description'=>'Beschrijving'][$key]??$key).': '.($value!==''?$value:'(leeg)'))->implode(' · ') }}</p>@endif<details class="ad-dn"><summary>OU-pad</summary>@if($item['operation']==='transfer')<p>Van: {{ $item['plan']['source'] }}</p>@endif Naar: {{ $item['plan']['target'] }}</details></td><td>{{ implode('; ',$item['plan']['remove'])?:'Geen' }}</td></tr>@endforeach
     </tbody></table></div><p>Bevestiging vijf minuten geldig. Stopt bij de eerste fout.</p><div class="ad-actions"><button class="library-button library-button-primary">{{ ($batchType??'standard')==='transfer'?'Geselecteerde campusovergangen uitvoeren':'Geselecteerde acties uitvoeren' }}</button></div></form>
     @endif
     @else
