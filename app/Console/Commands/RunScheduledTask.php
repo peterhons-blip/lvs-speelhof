@@ -182,62 +182,29 @@ class RunScheduledTask extends Command
         if ($key==='ad_sync' && preg_match('/AD_TRANSFERS overgezet=(\d+)/',$output,$t)) $transferSummary=" Campusovergangen: {$t[1]} uitgevoerd.";
         if ($key==='ad_sync' && preg_match('/AD_DEPARTURES wachtend=(\d+) geblokkeerd=(\d+)/',$output,$d)) $departureSummary=" Uitgeschreven: {$d[1]} in opvolging, {$d[2]} geblokkeerd en gearchiveerd.";
         if ($key==='ad_sync' && preg_match('/AD_RETURNS geregistreerd=(\d+) heractiveerd=(\d+)/',$output,$r)) $departureSummary=($departureSummary??'')." Nieuwe uitstroomregistraties: {$r[1]}. Heractiveerd: {$r[2]}.";
-        if ($key==='ad_sync' && preg_match('/AD_APPLY aangemaakt=(\\d+) klas=(\\d+) opties=(\\d+) structuur=(\\d+) mislukt=(\\d+) overgeslagen=(\\d+)/',$output,$m)) {
-            $details=[];
-            if (trim($stop)!=='') $details[]=trim($stop);
-            $details[]="Accounts aangemaakt: {$m[1]}";
-            $details[]="Klasgroepcorrecties: {$m[2]}";
-            $details[]="Wachtwoordopties aangepast: {$m[3]}";
-            $details[]="Structuuronderdelen bijgewerkt: {$m[4]}";
-            $details[]="Fouten of veiligheidsstops: {$m[5]}";
-            $details[]="Overgeslagen: {$m[6]}";
-            if (trim($departureSummary)!=='') $details[]=trim($departureSummary);
-            if (trim($transferSummary)!=='') $details[]=trim($transferSummary);
-            $details[]='Controleer de historiek bij problemen.';
-            return implode("\n",$details);
-        }
-        if ($key==='ad_sync' && preg_match('/AD_PREVIEW leerlingen=(\\d+) aandacht=(\\d+) accounts=(\\d+) wijzigingen=0/',$output,$m)) {
-            $details=["Testsynchronisatie: {$m[1]} leerlingen",'Aandachtspunten: '.$m[2],'AD-accounts in bereik: '.$m[3],'Geen AD-wijzigingen.'];
-            if (trim($departureSummary)!=='') $details[]=trim($departureSummary);
-            return implode("\n",$details);
-        }
+        if ($key==='ad_sync' && preg_match('/AD_APPLY aangemaakt=(\d+) klas=(\d+) opties=(\d+) structuur=(\d+) mislukt=(\d+) overgeslagen=(\d+)/',$output,$m)) return $stop."AD: {$m[1]} accounts aangemaakt, {$m[2]} klascorrecties, {$m[3]} wachtwoordopties, {$m[4]} structuuronderdelen, {$m[5]} fouten of veiligheidsstops, {$m[6]} overgeslagen. Controleer historiek bij problemen.".$departureSummary.$transferSummary;
+        if ($key==='ad_sync' && preg_match('/AD_PREVIEW leerlingen=(\d+) aandacht=(\d+) accounts=(\d+) wijzigingen=0/',$output,$m)) return "Testsynchronisatie: {$m[1]} leerlingen, {$m[2]} aandachtspunten, {$m[3]} AD-accounts in bereik. Geen AD-wijzigingen.".$departureSummary;
         if ($key==='ad_sync') return 'AD-testsynchronisatie niet bevestigd.';
         if ($key==='nightly_report') return str_contains($output,'Dagrapport verzonden.')?'Dagrapport verzonden.':'Dagrapport niet bevestigd.';
         // Never expose unfiltered Smartschool log lines containing pupil names or usernames.
         if ($key === 'student_sync') {
-            if (preg_match('/Klaar\\.\\s*Processed=(\\d+),\\s*created=(\\d+),\\s*updated=(\\d+),\\s*classes_created=(\\d+),\\s*deactivated=(\\d+),(?:\\s*reactivated=\\d+,\\s*pending_missing=\\d+,)?\\s*scancodes_updated=(\\d+),\\s*scancodes_missing=(\\d+),\\s*scancodes_conflicts=(\\d+),(?:\\s*stamnummers_received=\\d+,\\s*informatnummers_received=\\d+,\\s*identifier_conflicts=\\d+,)?\\s*failed_classes=(\\d+),\\s*empty_classes=(\\d+)/', $output, $m)) {
-                $details=[
-                    'Verwerkt: '.$m[1],
-                    'Nieuw: '.$m[2],
-                    'Bijgewerkt: '.$m[3],
-                    'Nieuwe klassen: '.$m[4],
-                    'Gedeactiveerd: '.$m[5],
-                    'QR-codes bijgewerkt: '.$m[6],
-                    'Ontbrekende QR-codes: '.$m[7],
-                    'Conflicten: '.$m[8],
-                    'Mislukte klassen: '.$m[9],
-                    'Lege klassen: '.$m[10],
-                ];
-                if ($m[10]>0 && preg_match('/^EMPTY_VERIFIED='.$m[10].'\\s*$/m',$output)) $details[]='Lege klassen gecontroleerd.';
-                elseif (str_contains($output,'EMPTY_UNVERIFIED')) $details[]='Lege klas met actieve leerlingen of ontbrekende koppeling. Deactivering geblokkeerd.';
+            if (preg_match('/Klaar\.\s*Processed=(\d+),\s*created=(\d+),\s*updated=(\d+),\s*classes_created=(\d+),\s*deactivated=(\d+),(?:\s*reactivated=\d+,\s*pending_missing=\d+,)?\s*scancodes_updated=(\d+),\s*scancodes_missing=(\d+),\s*scancodes_conflicts=(\d+),(?:\s*stamnummers_received=\d+,\s*informatnummers_received=\d+,\s*identifier_conflicts=\d+,)?\s*failed_classes=(\d+),\s*empty_classes=(\d+)/', $output, $m)) {
+                $summary="Verwerkt: {$m[1]}; nieuw: {$m[2]}; bijgewerkt: {$m[3]}; nieuwe klassen: {$m[4]}; gedeactiveerd: {$m[5]}; QR-codes bijgewerkt: {$m[6]}; ontbrekende QR-codes: {$m[7]}; conflicten: {$m[8]}; mislukte klassen: {$m[9]}; lege klassen: {$m[10]}.".($m[10]>0 && preg_match('/^EMPTY_VERIFIED='.$m[10].'\s*$/m',$output) ? ' Lege klassen gecontroleerd.' : (str_contains($output,'EMPTY_UNVERIFIED') ? ' Lege klas met actieve leerlingen of ontbrekende koppeling. Deactivering geblokkeerd.' : ''));
                 $accounts=$this->accountChangeDetails($output);
-                if ($accounts) $details[]=$accounts;
-                return implode("\n",$details);
+                return $summary.($accounts?"\n".$accounts:'');
             }
             return 'Leerlingensync uitgevoerd; resultaat controleren in serverlog.';
         }
         if ($key === 'class_staff_sync') {
             $summary=[];
             if(preg_match_all('/^(Leerkrachten|Klastitularissen): (\d+) koppelingen opgeslagen\./m',$output,$matches,PREG_SET_ORDER)) foreach($matches as $m) $summary[]=$m[1].': '.$m[2].' koppelingen';
-            if ($summary) $summary[]='Controleer het log bij waarschuwingen.';
-            return $summary ? implode("\n",$summary) : 'Geen bevestigde koppelingen opgeslagen; controleer het serverlog.';
+            return $summary ? implode('; ',$summary).'. Controleer het log bij waarschuwingen.' : 'Geen bevestigde koppelingen opgeslagen; controleer het serverlog.';
         }
         if ($key === 'staff_sync') {
-            if (preg_match('/Nieuw:\\s*(\\d+).*?Bijwerken:\\s*(\\d+).*?Uitschakelen:\\s*(\\d+)/u', $output, $m)) {
-                $details=["Nieuw: {$m[1]}","Bijgewerkt: {$m[2]}","Inactief te markeren: {$m[3]}"];
+            if (preg_match('/Nieuw:\s*(\d+).*?Bijwerken:\s*(\d+).*?Uitschakelen:\s*(\d+)/u', $output, $m)) {
+                $summary="Synchronisatie: {$m[1]} nieuw, {$m[2]} bij te werken, {$m[3]} inactief te markeren.";
                 $accounts=$this->accountChangeDetails($output);
-                if ($accounts) $details[]=$accounts;
-                return implode("\n",$details);
+                return $summary.($accounts?"\n".$accounts:'');
             }
             return 'Personeelssync uitgevoerd; controleer de beveiligde serverlog.';
         }
