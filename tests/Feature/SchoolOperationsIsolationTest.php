@@ -299,4 +299,76 @@ final class SchoolOperationsIsolationTest extends TestCase
         self::assertSame(0, $data['missingCount']);
         self::assertCount(0, $data['taskHistory']);
     }
+
+    public function test_management_campus_flags_are_independent_and_its_login_stays_open(): void
+    {
+        config(['portal_tenancy.central'=>true,'portal_tenancy.platform_admin_ids'=>'11',
+            'portal_tenancy.local_demo'=>false,'services.smartschool.url'=>'https://alpha.smartschool.be']);
+        DB::statement('create table scholen (id integer primary key)');
+        DB::insert('insert into scholen values (1),(2)');
+        DB::statement('alter table school_portal_settings add column smartschool_host text');
+        DB::insert("insert into school_portal_settings values (2,'[]','beta.smartschool.be')");
+        DB::statement('create table school_releases (school_id integer primary key, mode text, smartschool_host text unique, sync_enabled integer, jobs_enabled integer, messages_enabled integer, updated_by integer, updated_at text)');
+        DB::statement('create table school_portal_audit (id integer primary key, school_id integer, actor_id integer, event text, changed_fields text, created_at text)');
+        DB::insert("insert into school_releases values (2,'active','beta.smartschool.be',1,1,1,11,null)");
+        DB::insert("insert into school_task_settings values (2,'student_sync',1,'03:00')");
+        self::assertTrue(SchoolTaskPlan::mayExecute(1,'student_sync'));
+        foreach (['blocked','preparation','test','ict'] as $mode) {
+            try {
+                \App\Services\SchoolRelease::save(1,11,$mode,false,false,false);
+                self::fail('De beheercampus mag niet sluiten.');
+            } catch (\Symfony\Component\HttpKernel\Exception\HttpExceptionInterface $e) {
+                self::assertSame(403,$e->getStatusCode());
+            }
+        }
+        \App\Services\SchoolRelease::save(1,11,'active',false,true,true);
+        self::assertFalse(SchoolTaskPlan::mayExecute(1,'student_sync'));
+        self::assertTrue(SchoolTaskPlan::mayExecute(1,'birthdays'));
+        self::assertTrue(SchoolTaskPlan::mayExecute(2,'student_sync'));
+        \App\Services\SchoolRelease::save(1,11,'active',true,true,false);
+        self::assertFalse(\App\Services\SchoolRelease::permits(1,'messages'));
+        self::assertFalse(SchoolTaskPlan::mayExecute(1,'birthdays'));
+        self::assertTrue(SchoolTaskPlan::mayExecute(1,'student_sync'));
+        \App\Services\SchoolRelease::save(1,11,'active',true,false,true);
+        self::assertFalse(SchoolTaskPlan::mayExecute(1,'student_sync'));
+        self::assertTrue(\App\Services\SchoolRelease::permits(1,'sync'));
+        self::assertTrue(SchoolTaskPlan::mayExecute(2,'student_sync'));
+        self::assertSame('active',\App\Services\SchoolReadiness::state(1));
+        self::assertSame(3,DB::table('school_portal_audit')->where('school_id',1)->count());
+    }
+
+    public function test_school_cards_show_both_checklists_and_protect_management_campus(): void
+    {
+        config(['portal_tenancy.central'=>true,'portal_tenancy.local_demo'=>false,'app.url'=>'https://example.invalid',
+            'services.smartschool'=>['client_id'=>'test','client_secret'=>'test','redirect_uri'=>'https://example.invalid/callback',
+                'wsdl'=>'test','accesscode'=>'test']]);
+        $checks=\App\Services\SchoolReadiness::checks(1);
+        self::assertCount(7,$checks);
+        self::assertTrue($checks['OAuth ingesteld']);
+        self::assertTrue($checks['Alle officiële klassen']);
+        self::assertTrue($checks['Twee personeelsgroepen']);
+        self::assertFalse(\App\Services\SchoolReadiness::checks(2)['OAuth ingesteld']);
+        $root=sys_get_temp_dir().'/lvs-cards-'.bin2hex(random_bytes(8));
+        mkdir($root.'/layouts',0700,true);
+        try {
+            file_put_contents($root.'/layouts/app.blade.php',"@yield('content')");
+            view()->getFinder()->prependLocation($root);
+            $html=view('platform.schools',[
+                'schools'=>collect([(object)['id'=>1,'schoolnaam'=>'Alpha','instellingsnummer'=>'001'],
+                    (object)['id'=>2,'schoolnaam'=>'Beta','instellingsnummer'=>'002']]),
+                'configured'=>collect([2=>(object)['school_name'=>'Beta','campus'=>'Campus B','portal_slug'=>'beta']]),
+                'portalLinks'=>collect([1=>'/a',2=>'/b']),'ready'=>true,'loginReady'=>false,
+                'defaultSchool'=>null,'loginChoices'=>collect(),
+            ])->render();
+            self::assertSame(2,substr_count($html,'Schoolstatus en controles &nbsp;'));
+            self::assertSame(2,substr_count($html,'Portaal openen'));
+            $primary=explode('</article>',explode('id="school-1"',$html)[1])[0];
+            self::assertStringNotContainsString('value="blocked"',$primary);
+            self::assertStringContainsString('value="blocked"',$html);
+        } finally {
+            unlink($root.'/layouts/app.blade.php');
+            rmdir($root.'/layouts');
+            rmdir($root);
+        }
+    }
 }
