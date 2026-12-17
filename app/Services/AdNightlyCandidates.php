@@ -8,7 +8,11 @@ final class AdNightlyCandidates
     {
         if (!$actions) return null;
         if ($actions===['Campusovergang Tichelrij naar Speelhof: bestaande account verplaatsen (afzonderlijk goedkeuren)']) return !empty($settings['ad_transfer'])?'transfer':null;
-        if ($actions===['Account niet gevonden in AD-domein']) return !empty($settings['ad_create'])?'create':null;
+        if (in_array('Account niet gevonden in AD-domein',$actions,true)) {
+            $remaining=array_values(array_diff($actions,['Account niet gevonden in AD-domein']));
+            return (!$remaining || $remaining===['Mogelijk bestaand AD-account op naam: andere gebruikersnaam'])
+                && !empty($settings['ad_create'])?'create':null;
+        }
         $password=in_array('Wachtwoordopties corrigeren',$actions,true);
         $move=false;
         foreach ($actions as $action) {
