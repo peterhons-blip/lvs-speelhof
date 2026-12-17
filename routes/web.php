@@ -259,7 +259,7 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
         Route::post('/structuur',[\App\Http\Controllers\AdStudentController::class,'structure'])->middleware('throttle:10,1')->name('structure');
         Route::post('/bulk',[\App\Http\Controllers\AdStudentController::class,'batch'])->middleware('throttle:15,1')->name('batch');
         Route::post('/identiteit-ongedaan',[\App\Http\Controllers\AdStudentController::class,'undoIdentity'])->middleware('throttle:5,1')->name('undoIdentity');
-        Route::post('/koppelen',[\App\Http\Controllers\AdStudentController::class,'link'])->middleware('throttle:5,1')->name('link');
+        Route::post('/koppelen',[\App\Http\Controllers\AdStudentController::class,'link'])->middleware('throttle:30,1')->name('link');
         Route::post('/handmatig',[\App\Http\Controllers\AdStudentController::class,'manual'])->middleware('throttle:5,1')->name('manual');
         // Reloading a previous POST URL must never repeat an AD action.
         Route::get('/{action}',function(string $action){ return redirect()->route('beheer.ad.index')->with('ad_tab',match($action){'bulk'=>'batch','handmatig'=>'manual','structuur'=>'classes','verbindingstest','instellingen'=>'connection',default=>'overview'}); })->whereIn('action',['preview','bulk','handmatig','koppelen','verbindingstest','instellingen','structuur']);
