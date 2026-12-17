@@ -32,6 +32,40 @@ final class NightlyReport
         return $addresses;
     }
 
+    private static function formatSyncDetail(string $task,string $summary): string
+    {
+        $sections=preg_split('/\r\n|\r|\n/',trim($summary));
+        $headline=array_shift($sections)??'';
+        $details=[];
+        if ($task==='student_sync') {
+            $sentences=preg_split('/(?<=\.)\s+/u',$headline);
+            $metrics=array_shift($sentences)??$headline;
+            foreach (explode(';',$metrics) as $metric) $details[]=ucfirst(trim(rtrim($metric,'.')));
+            foreach ($sentences as $sentence) if (trim($sentence)!=='') $details[]=trim($sentence);
+        } elseif ($task==='staff_sync' && preg_match('/^Synchronisatie: (\d+) nieuw, (\d+) bij te werken, (\d+) inactief te markeren\.$/u',$headline,$m)) {
+            $details=["Nieuw: {$m[1]}","Bijgewerkt: {$m[2]}","Inactief te markeren: {$m[3]}"];
+        } elseif ($task==='ad_sync' && preg_match('/^AD: (\d+) accounts aangemaakt, (\d+) klascorrecties, (\d+) wachtwoordopties, (\d+) structuuronderdelen, (\d+) fouten of veiligheidsstops, (\d+) overgeslagen\.(.*)$/u',$headline,$m)) {
+            $details=[
+                "Accounts aangemaakt: {$m[1]}",
+                "Klasgroepcorrecties: {$m[2]}",
+                "Wachtwoordopties: {$m[3]}",
+                "Structuuronderdelen: {$m[4]}",
+                "Fouten of veiligheidsstops: {$m[5]}",
+                "Overgeslagen: {$m[6]}",
+            ];
+            $suffix=trim($m[7]);
+            if ($suffix!=='') foreach (preg_split('/(?<=\.)\s+/u',$suffix) as $sentence) if (trim($sentence)!=='') $details[]=trim($sentence);
+        } elseif ($task==='ad_sync' && preg_match('/^Testsynchronisatie: (\d+) leerlingen, (\d+) aandachtspunten, (\d+) AD-accounts in bereik\. (.*)$/u',$headline,$m)) {
+            $details=["Leerlingen: {$m[1]}","Aandachtspunten: {$m[2]}","AD-accounts in bereik: {$m[3]}",trim($m[4])];
+        } elseif ($task==='class_staff_sync') {
+            $details=preg_split('/;\s*/',$headline);
+        } else {
+            $details=[$headline];
+        }
+        foreach ($sections as $section) if (trim($section)!=='') $details[]=$section;
+        return implode("\n",array_values(array_filter(array_map('trim',$details),fn($line)=>$line!=='')));
+    }
+
     public static function send(int $school,?int $runId=null): bool
     {
         if (SchoolContext::id()!==$school || !SchoolContext::canRunSchool($school)
@@ -68,7 +102,7 @@ final class NightlyReport
             if ($row) {
                 $summary=(string)$row->summary;
                 // Never include raw command logs, names or calendar notes.
-                if (in_array($taskKey,self::SYNCS,true)) $detail=$summary;
+                if (in_array($taskKey,self::SYNCS,true)) $detail=self::formatSyncDetail($taskKey,$summary);
                 elseif ($taskKey==='birthdays' && preg_match('/^(\d+) leerling- en (\d+) personeelsverjaardagsberichten/',$summary,$m)) $detail="Verzonden volgens de taak: {$m[1]} leerlingen, {$m[2]} personeelsleden.";
                 elseif (preg_match('/^(\d+) van (\d+) (?:geplande |secretariaats)herinneringen verzonden/',$summary,$m)) $detail="{$m[1]} van {$m[2]} herinneringen verzonden.";
                 elseif ($taskKey==='becoming_18' && $status==='completed') $detail='Controle van 18-jarigen en co-accounts afgerond.';
