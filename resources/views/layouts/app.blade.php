@@ -26,14 +26,11 @@
     @if($schoolBrand['favicon_url'])<link rel="icon" type="{{ $schoolBrand['favicon_type'] }}" href="{{ $schoolBrand['favicon_url'] }}">@endif
     @if($schoolBrand['mark_url'])<link rel="apple-touch-icon" href="{{ $schoolBrand['mark_url'] }}">@endif
     <link rel="stylesheet" href="{{ asset('css/lvs.css') }}">
-    <link rel="stylesheet" href="{{ asset('css/portal.css') }}?v=61">
+    <link rel="stylesheet" href="{{ asset('css/portal.css') }}?v=62">
     <link rel="stylesheet" href="{{ asset('css/lvs-modern.css') }}?v=6">
     <style>
         .portal-admin-nav-group{margin-top:10px;padding-top:5px;border-top:1px solid #dce5ec}
         .portal-admin-nav-label{padding:5px 10px 3px;color:#52677b;font-size:.68rem;font-weight:750;letter-spacing:.045em;text-transform:uppercase}
-        .portal-dashboard-group{margin-top:20px}
-        .portal-dashboard-group h3{margin:0 0 10px;font-size:1rem;color:#173b60}
-        .portal-dashboard-group .portal-management-grid{margin-top:0}
         .portal-dashboard .portal-module,.portal-library .portal-library-feature,.portal-management-dashboard .portal-management-tile,.lvs-dashboard-page .lvs-dashboard-action,.external-card-grid .external-card{min-width:0;overflow-wrap:anywhere;transition:border-color .15s,box-shadow .15s}
         .portal-dashboard .portal-module:focus-visible,.portal-library .portal-library-feature:focus-visible,.portal-management-dashboard .portal-management-tile:focus-visible,.lvs-dashboard-page .lvs-dashboard-action:focus-visible,.external-card-grid .external-card:focus-visible{outline:2px solid #007f91;outline-offset:3px}
         .portal-dashboard .portal-module-footer{margin-top:auto}

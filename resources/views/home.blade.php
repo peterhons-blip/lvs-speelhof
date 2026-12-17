@@ -54,7 +54,8 @@
                 @endif
             </div>
 
-            <h2 class="portal-section-title">Toepassingen</h2>
+            <section class="portal-dashboard-section" aria-labelledby="dashboard-applications-title">
+            <h2 class="portal-section-title" id="dashboard-applications-title">Toepassingen</h2>
             <div class="portal-module-grid portal-module-grid-active">
                 @if(app(\App\Services\LibraryAccess::class)->has(request(), 'lvs.dashboard.view'))
                 <a class="portal-module portal-module-active" href="{{ route('lvs.dashboard') }}">
@@ -88,9 +89,12 @@
                 @endif
             </div>
 
+            </section>
+
             @if(app(\App\Services\LibraryAccess::class)->isManager(request()))
-            <h2 class="portal-section-title">Beheer en opvolging</h2>
-            <div class="portal-module-grid portal-module-grid-active">
+            <section class="portal-dashboard-section" aria-labelledby="dashboard-management-title">
+            <h2 class="portal-section-title" id="dashboard-management-title">Beheer en opvolging</h2>
+            <div class="portal-module-grid portal-module-grid-management">
                 <a class="portal-module portal-module-active" href="{{ route('beheer.dashboard') }}">
                     <span class="portal-module-icon" aria-hidden="true">⚙</span><strong>Beheer</strong><span>Schoolgegevens, instellingen, accounts en synchronisaties.</span>
                     <span class="portal-module-footer">Open beheer <span aria-hidden="true">→</span></span>
@@ -102,8 +106,10 @@
                 </a>
                 @endif
             </div>
+            </section>
             @endif
-            <h2 class="portal-section-title portal-future-title">Binnenkort beschikbaar</h2>
+            <section class="portal-dashboard-section" aria-labelledby="dashboard-upcoming-title">
+            <h2 class="portal-section-title portal-future-title" id="dashboard-upcoming-title">Binnenkort beschikbaar</h2>
             <div class="portal-module-grid portal-module-grid-future">
                 <div class="portal-module portal-module-disabled" aria-disabled="true">
                     <span class="portal-module-icon" aria-hidden="true">▣</span><span class="portal-module-status">Binnenkort</span>
@@ -127,6 +133,7 @@
                     <span>Nascholingen aanvragen, opvolgen en beheren.</span>
                 </div>
             </div>
+            </section>
 
         </main>
     @endif

@@ -59,8 +59,8 @@
             $followup=app(\App\Services\LibraryOverview::class)->followup(request(), isset($loanCounts)?(int)$loanCounts->overdue_count:null);
         @endphp
         @if($followup)
-            <h2 style="font-size:1.15rem;margin:22px 0 6px">Opvolging</h2>
-            <p style="font-size:.87rem;color:#526b83;margin:0 0 12px">Openstaande acties en aandachtspunten. Klik op een cijfer om de betreffende lijst te openen.</p>
+            <h2 class="portal-section-title has-description">Opvolging</h2>
+            <p class="portal-section-description">Openstaande acties en aandachtspunten. Klik op een cijfer om de betreffende lijst te openen.</p>
             <div class="bib-overview-counts" aria-label="Opvolging bibliotheek">
                 @foreach($followup as $action)
                     <a class="bib-overview-count {{ $action['count']>0?($action['danger']?'is-late':'is-pending'):'' }}" href="{{ $action['url'] }}">
@@ -73,7 +73,7 @@
         @endif
 
         @if($libraryAccess->has(request(),'bibliotheek.books.view') || $libraryAccess->has(request(),'bibliotheek.books.create') || $libraryAccess->has(request(),'bibliotheek.import.manage') || $libraryAccess->has(request(),'bibliotheek.import.history') || $libraryAccess->has(request(),'bibliotheek.qr.view') || $libraryAccess->has(request(),'bibliotheek.stock.export'))
-        <h2 style="font-size:1.15rem;margin:22px 0 12px">Catalogus en registratie</h2>
+        <h2 class="portal-section-title">Catalogus en registratie</h2>
         <div class="portal-library-feature-grid" aria-label="Catalogus en registratie">
             @if(Route::has('bibliotheek.books.index') && $libraryAccess->has(request(),'bibliotheek.books.view'))
             <a href="{{ route('bibliotheek.books.index',[]) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">▤</span><h2>Boekencatalogus</h2><p>Zoek en beheer boeken en exemplaren.</p><span class="portal-library-feature-state">Open de catalogus →</span></a>
@@ -114,7 +114,7 @@
         </div>
         @endif
         @if($libraryAccess->has(request(),'bibliotheek.loans.create') || $libraryAccess->has(request(),'bibliotheek.loans.view') || $libraryAccess->has(request(),'bibliotheek.requests.manage') || $libraryAccess->has(request(),'bibliotheek.escalations.view'))
-        <h2 style="font-size:1.15rem;margin:22px 0 12px">Uitleningen en opvolging</h2>
+        <h2 class="portal-section-title">Uitleningen en opvolging</h2>
         <div class="portal-library-feature-grid" aria-label="Uitleningen en opvolging">
             @if(Route::has('bibliotheek.loans.create') && $libraryAccess->has(request(),'bibliotheek.loans.create'))
             <a href="{{ route('bibliotheek.loans.create',[]) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">↗</span><h2>Boek uitlenen</h2><p>Scan of zoek een exemplaar en registreer de uitlening.</p><span class="portal-library-feature-state">Start een uitlening →</span></a>
@@ -140,7 +140,7 @@
         </div>
         @endif
         @if($libraryAccess->has(request(),'bibliotheek.reports.view') || $libraryAccess->has(request(),'bibliotheek.messages.manage') || $libraryAccess->has(request(),'bibliotheek.settings.manage'))
-        <h2 style="font-size:1.15rem;margin:22px 0 12px">Rapportages en instellingen</h2>
+        <h2 class="portal-section-title">Rapportages en instellingen</h2>
         <div class="portal-library-feature-grid" aria-label="Rapportages en instellingen">
             @if(Route::has('bibliotheek.reports.index') && $libraryAccess->has(request(),'bibliotheek.reports.view'))
             <a href="{{ route('bibliotheek.reports.index',[]) }}" class="portal-library-feature portal-library-feature-active"><span class="portal-library-feature-icon" aria-hidden="true">▥</span><h2>Rapportages</h2><p>Voorraad, uitleningen, populaire boeken en QR-status.</p><span class="portal-library-feature-state">Rapportages bekijken →</span></a>

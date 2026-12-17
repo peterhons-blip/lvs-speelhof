@@ -1,7 +1,7 @@
 @extends('layouts.app')
 @section('title','EMA · Overzicht')
 @section('content')
-<main class="library-page ema-page">
+<main class="library-page ema-page ema-dashboard-page">
 @include('ema.partials.messages')
 @php $access=app(\App\Services\LibraryAccess::class); @endphp
 <div class="library-page-head"><div><p class="portal-eyebrow">{{ app(\App\Services\SchoolPortalSettings::class)->branding()['display_name'] }} / EMA</p><h1>Extra-murosactiviteiten</h1><p>Aanvragen, beoordelen en plannen vanuit één centrale omgeving.</p></div><div class="ema-actions">

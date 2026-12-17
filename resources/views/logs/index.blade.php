@@ -7,7 +7,7 @@
 <main class="library-page">
     <div class="library-page-head"><div><p class="portal-eyebrow">PORTAAL / LOGS</p><h1>Logs</h1><p>Centraal overzicht van activiteiten en uitvoeringshistoriek.</p></div></div>
     <style>
-        .logs-overview-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:14px; }
+        .logs-overview-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:var(--portal-dashboard-card-gap,14px); }
         .logs-overview-tile { display:flex; flex-direction:column; gap:9px; margin:0; }
         .logs-overview-tile h2 { font-size:16px; margin:0; }
         .logs-overview-number { font-size:30px; line-height:1.15; font-weight:750; font-variant-numeric:tabular-nums; }

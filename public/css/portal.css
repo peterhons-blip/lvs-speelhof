@@ -1239,3 +1239,31 @@ button.portal-platform-link:hover,button.portal-platform-link:focus-visible{back
 .portal-directory-empty p{margin:8px 0 0}
 @media(max-width:600px){.portal-directory-header{padding:20px;gap:13px;margin-bottom:20px}.portal-directory-back{align-self:flex-start}.portal-directory-card{padding:18px}.portal-directory-logo img{max-width:min(100%,160px);max-height:52px}.portal-directory-card-top{gap:8px}.portal-directory-section-head h2{font-size:1rem}}
 @media(max-width:340px){.portal-directory-card-top{flex-wrap:wrap}.portal-directory-status{align-self:flex-start}}
+
+/* Shared dashboard rhythm: clear separation between sections, compact cards within them. */
+.portal-body{--portal-dashboard-section-gap:clamp(28px,3vw,44px);--portal-dashboard-heading-gap:16px;--portal-dashboard-card-gap:clamp(14px,1.5vw,20px)}
+.portal-dashboard>.portal-dashboard-section+.portal-dashboard-section{margin-top:var(--portal-dashboard-section-gap)}
+.portal-dashboard-section>.portal-section-title{margin:0 0 var(--portal-dashboard-heading-gap);line-height:1.35}
+.portal-dashboard-section>.portal-future-title{margin:0 0 var(--portal-dashboard-heading-gap)}
+.portal-dashboard .portal-module-grid,.portal-library .portal-library-feature-grid,.portal-management-dashboard .portal-management-grid,.lvs-dashboard-page .lvs-dashboard-stats,.lvs-dashboard-page .lvs-dashboard-quick-links,.lvs-dashboard-page .lvs-dashboard-columns{gap:var(--portal-dashboard-card-gap)}
+.portal-dashboard .portal-module-grid-management{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.portal-dashboard .portal-module-grid-management>.portal-module{min-height:0;padding:20px;gap:10px}
+.portal-dashboard .portal-module-grid-management .portal-module-footer{padding-top:10px}
+.portal-library>.portal-section-title{margin:var(--portal-dashboard-section-gap) 0 var(--portal-dashboard-heading-gap);line-height:1.35}
+.portal-library>.portal-section-title.has-description{margin-bottom:8px}
+.portal-library>.portal-section-description{font-size:.87rem;color:#526b83;margin:0 0 var(--portal-dashboard-heading-gap)}
+.portal-management-dashboard .portal-dashboard-group{margin:0}
+.portal-management-dashboard .portal-dashboard-group+.portal-dashboard-group{margin-top:var(--portal-dashboard-section-gap)}
+.portal-management-dashboard .portal-dashboard-group h3{margin:0 0 12px;color:var(--portal-navy);font-size:1.04rem;line-height:1.4}
+.portal-management-dashboard .portal-users-table-heading+.portal-dashboard-group{margin-top:24px}
+.portal-management-dashboard .portal-dashboard-group .portal-management-grid{margin-top:0;grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr))}
+.portal-management-dashboard>.library-form-card+.library-form-card{margin-top:var(--portal-dashboard-section-gap)}
+.lvs-dashboard-page>.lvs-dashboard-search,.lvs-dashboard-page>.lvs-dashboard-stats,.lvs-dashboard-page>.lvs-dashboard-quick-links,.lvs-dashboard-page>.lvs-dashboard-columns{margin:0 0 var(--portal-dashboard-section-gap)}
+.lvs-dashboard-page .lvs-stat-card,.lvs-dashboard-page .lvs-dashboard-action{margin:0}
+.ema-page.ema-dashboard-page>.ema-kpis{gap:var(--portal-dashboard-card-gap);margin-bottom:var(--portal-dashboard-section-gap)}
+.ema-dashboard-page>.ema-card+.ema-card{margin-top:var(--portal-dashboard-section-gap)}
+.external-card-grid,.logs-overview-grid{row-gap:var(--portal-dashboard-card-gap)}
+@media(max-width:640px){
+ .portal-dashboard .portal-module-grid-management{grid-template-columns:1fr}
+ .portal-management-dashboard .portal-management-stats{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+}

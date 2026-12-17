@@ -5,7 +5,7 @@
 @endsection
 @section('content')
 <style>
-.external-card-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:24px 0;max-width:1100px}
+.external-card-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--portal-dashboard-card-gap,16px);margin:var(--portal-dashboard-section-gap,28px) 0;max-width:1100px}
 .external-card{display:grid;grid-template-columns:48px minmax(0,1fr) auto;grid-template-rows:auto 1fr;column-gap:16px;row-gap:6px;align-items:start;min-height:125px;background:#fff;border:1px solid #dce5ec;border-radius:14px;padding:20px;text-decoration:none;color:inherit;box-shadow:0 2px 5px #12334a06}
 .external-card:hover,.external-card:focus-visible{border-color:#008599;box-shadow:0 4px 15px #12334a12}
 .external-card h2{grid-column:2;grid-row:1;font-size:17px;line-height:1.4;margin:0;color:#12365b;align-self:center}
