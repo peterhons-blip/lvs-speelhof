@@ -404,9 +404,10 @@ final class AdStudentController extends Controller
                 $selected=collect($inventory)->whereIn('guid',$ids)->keyBy('guid');
                 if (!$ids || $selected->count()!==count($ids)) throw new \RuntimeException('selection');
                 foreach ($selected as $candidate) {
-                    if ($op==='archive' && (!$candidate['allowed'] || !in_array($candidate['status'],['new','keep','ignore'],true))) throw new \RuntimeException('archive gate');
+                    if ($op==='archive' && (!$candidate['allowed'] || !in_array($candidate['status'],['new','keep','ignore','unconfirmed'],true))) throw new \RuntimeException('archive gate');
                     if ($op==='delete' && (!$candidate['allowed'] || $candidate['status']!=='archived' || $candidate['enabled'])) throw new \RuntimeException('delete gate');
-                    if (in_array($op,['keep','ignore','reset'],true) && !in_array($candidate['status'],['new','keep','ignore'],true)) throw new \RuntimeException('decision gate');
+                    if (in_array($op,['keep','ignore'],true) && !in_array($candidate['status'],['new','keep','ignore'],true)) throw new \RuntimeException('decision gate');
+                    if ($op==='reset' && !in_array($candidate['status'],['new','keep','ignore','unconfirmed'],true)) throw new \RuntimeException('decision gate');
                 }
                 $deadline=microtime(true)+720;
                 foreach ($ids as $guid) {
