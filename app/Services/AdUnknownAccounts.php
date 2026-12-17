@@ -37,7 +37,7 @@ final class AdUnknownAccounts
             if ($sameSchool->count()===1 || in_array($guid,$links,true)) continue;
             $candidates=$students->filter(fn($a)=>(bool)AdIdentity::candidates([$u],(string)$a->voornaam,(string)$a->naam));
             $reasons=[];
-            if (!preg_match('/^[a-z0-9._-]{1,20}$/D',$sam) || $upn!==$sam.'@'.mb_strtolower($cfg['upn_suffix'])) $reasons[]='Gebruikersnaam of UPN wijkt af';
+            if (!preg_match('/^[a-z0-9._-]{1,20}$/D',$sam) || !AdUsername::matchesUpn($sam,$upn,(string)$cfg['upn_suffix'])) $reasons[]='Gebruikersnaam of UPN wijkt af';
             if ($users->filter(fn($a)=>strcasecmp($a['sam'],$sam)===0 || strcasecmp((string)$a['upn'],$upn)===0)->count()!==1) $reasons[]='Dubbele AD-identiteit';
             $uniqueInactive=$candidates->count()===1 && (int)$candidates->first()->schoolid===SchoolContext::id() && (int)$candidates->first()->active===0;
             if ($candidates->contains(fn($a)=>(int)$a->active!==0)) $reasons[]='Mogelijke overeenkomst met actieve LVS-leerling';
