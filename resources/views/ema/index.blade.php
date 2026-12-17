@@ -4,7 +4,7 @@
 <main class="library-page ema-page">
 @include('ema.partials.messages')
 @php $access=app(\App\Services\LibraryAccess::class); @endphp
-<div class="library-page-head"><div><p class="portal-eyebrow">WERKOMGEVING / EMA</p><h1>Extra-murosactiviteiten</h1><p>Aanvragen, beoordelen en plannen vanuit één centrale omgeving.</p></div><div class="ema-actions">
+<div class="library-page-head"><div><p class="portal-eyebrow">{{ app(\App\Services\SchoolPortalSettings::class)->branding()['display_name'] }} / EMA</p><h1>Extra-murosactiviteiten</h1><p>Aanvragen, beoordelen en plannen vanuit één centrale omgeving.</p></div><div class="ema-actions">
 @if($access->has(request(),'ema.create'))<a class="library-button library-button-primary" href="{{ route('ema.create') }}">+ Nieuwe EMA</a>@endif
 <a class="library-button library-button-secondary" href="{{ route('ema.calendar') }}">Kalender</a>
 </div></div>

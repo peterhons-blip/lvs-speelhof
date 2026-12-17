@@ -48,6 +48,7 @@ class LibraryImportController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
+        abort_unless(\App\Services\SchoolRelease::permits(\App\Services\SchoolContext::id(),'jobs'),403,'Bibliotheekimport is niet vrijgegeven voor deze school.');
         $input = $request->validate([
             'isbns' => ['required', 'string', 'max:15000'],
             'shelf_location' => ['required', 'string', 'max:120'],

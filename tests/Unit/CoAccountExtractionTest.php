@@ -7,6 +7,22 @@ use PHPUnit\Framework\TestCase;
 
 class CoAccountExtractionTest extends TestCase
 {
+    public function test_login_links_in_saved_templates_follow_the_active_school(): void
+    {
+        $body="Smartschool via de browser: https://school-a.smartschool.be/\nSmartschool-app — Platform: school-a.smartschool.be";
+        $actual=CoAccountController::platformBody($body,'school-b.smartschool.be');
+        self::assertStringNotContainsString('school-a.smartschool.be',$actual);
+        self::assertSame(2,substr_count($actual,'school-b.smartschool.be'));
+        self::assertSame($actual,CoAccountController::platformBody($actual,'school-b.smartschool.be'));
+        self::assertStringContainsString('https://school-c.smartschool.be/',CoAccountController::platformBody('{platform_url}','school-c.smartschool.be'));
+    }
+
+    public function test_invalid_platform_is_rejected(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        CoAccountController::platformBody('Test','example.org');
+    }
+
     public function test_only_allowlisted_coaccount_fields_are_returned(): void
     {
         $rows=CoAccountController::extractAccounts([

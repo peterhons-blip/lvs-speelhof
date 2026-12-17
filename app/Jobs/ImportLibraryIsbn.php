@@ -34,7 +34,7 @@ class ImportLibraryIsbn implements ShouldQueue
 
     public function handle(LibraryIsbnLookup $lookup): void
     {
-        if ($this->schoolId!==1) throw new \RuntimeException('Imports van een tweede school zijn nog niet vrijgegeven.');
+        if (!\App\Services\SchoolRelease::permits($this->schoolId,'jobs')) throw new \RuntimeException('Bibliotheekimport is niet vrijgegeven voor deze school.');
         app(\App\Services\SchoolContext::class)->bind($this->schoolId);
         $item = \App\Services\SchoolData::table('library_import_items')->where('id', $this->itemId)->first();
         if (! $item || $item->status !== 'wachten') return;
@@ -115,7 +115,7 @@ class ImportLibraryIsbn implements ShouldQueue
 
     public function failed(?\Throwable $exception): void
     {
-        if ($this->schoolId!==1) return;
+        if (!\App\Services\SchoolContext::canRunSchool($this->schoolId)) return;
         app(\App\Services\SchoolContext::class)->bind($this->schoolId);
         $this->finish('fout', 'Technische fout tijdens het importeren.');
     }

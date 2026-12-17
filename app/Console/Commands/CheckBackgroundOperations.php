@@ -9,8 +9,8 @@ use Illuminate\Support\Facades\{Artisan,DB,Schema};
 /** Inspection only. Optional previews call exclusively known read-only command modes. */
 final class CheckBackgroundOperations extends Command
 {
-    protected $signature='portal:check-background {--preview : Voer ook de acht veilige previews uit; lees Smartschool, verstuur niets}';
-    protected $description='Controleer planning, configuratie, historische statussen en optionele veilige previews voor Speelhof';
+    protected $signature='portal:check-background {--schoolid=1 : School ID} {--preview : Voer ook de veilige previews uit; lees Smartschool, verstuur niets}';
+    protected $description='Controleer planning, configuratie, historische statussen en optionele veilige previews voor de gekozen school';
 
     public const PREVIEWS=[
         'becoming_18'=>['leerlingen:check-18',['--test'=>true]],
@@ -25,28 +25,29 @@ final class CheckBackgroundOperations extends Command
 
     public function handle(): int
     {
-        if (!SchoolContext::canRunSchool(1) || SchoolContext::releasedSchools()!==[1]) {
-            $this->error('Deze controle is uitsluitend bedoeld voor de vrijgegeven school 1.');return self::FAILURE;
+        $schoolId=filter_var($this->option('schoolid'),FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
+        if (!$schoolId || !SchoolContext::canRunSchool($schoolId)) {
+            $this->error('Kies een geldige, vrijgegeven school.');return self::FAILURE;
         }
-        app(SchoolContext::class)->bind(1);
-        $this->info('Databank: '.DB::connection()->getDatabaseName().' | school 1 | niets versturen of synchroniseren naar de databank.');
+        app(SchoolContext::class)->bind($schoolId);
+        $this->info('Databank: '.DB::connection()->getDatabaseName().' | school '.$schoolId.' | niets versturen of synchroniseren naar de databank.');
         $ok=true;
         $check=function(string $label,bool $valid)use(&$ok){
             $this->line(($valid?'OK: ':'CONTROLEER: ').$label);
             if (!$valid) $ok=false;
         };
-        $tasks=SchoolTaskPlan::schedules();
-        $expected = array_keys(array_filter(SchoolTaskPlan::forSchool(1), fn($task)=>$task['enabled'] && $task['released']));
-        $actual = array_column(array_filter($tasks,fn($task)=>$task['school_id']===1),'task_key');
+        $tasks=array_values(array_filter(SchoolTaskPlan::schedules(),fn($task)=>$task['school_id']===$schoolId));
+        $expected = array_keys(array_filter(SchoolTaskPlan::forSchool($schoolId), fn($task)=>$task['enabled'] && $task['released']));
+        $actual = array_column(array_filter($tasks,fn($task)=>$task['school_id']===$schoolId),'task_key');
         sort($expected);
         sort($actual);
-        $check(count($actual).' van '.count($expected).' actieve taken gepland voor school 1', $expected && $actual===$expected);
+        $check(count($actual).' van '.count($expected).' actieve taken gepland voor school '.$schoolId, $actual===$expected);
         usort($tasks,fn($a,$b)=>strcmp($a['time']??'99:99',$b['time']??'99:99'));
-        $check('Externe berichten toegestaan voor school 1',app(SchoolPortalSettings::class)->externalMessagesAllowed());
+        $check('Externe berichten toegestaan voor school '.$schoolId,app(SchoolPortalSettings::class)->externalMessagesAllowed());
         $check('PHP SOAP-extensie beschikbaar',class_exists(\SoapClient::class));
-        $check('SOAP-configuratie voor berichten aanwezig',filled(\App\Services\SchoolConnections::smart(1)['wsdl']??null) && filled(\App\Services\SchoolConnections::smart(1)['accesscode']??null));
-        $school=DB::table('scholen')->where('id',1)->first();
-        $check('SOAP-configuratie voor synchronisaties aanwezig',$school && (\App\Services\SchoolConnections::saved(1,'smartschool') || (filled($school->smartschool_wsdl??null) && filled($school->smartschool_accesscode??null))));
+        $check('SOAP-configuratie voor berichten aanwezig',filled(\App\Services\SchoolConnections::smart($schoolId)['wsdl']??null) && filled(\App\Services\SchoolConnections::smart($schoolId)['accesscode']??null));
+        $school=DB::table('scholen')->where('id',$schoolId)->first();
+        $check('SOAP-configuratie voor synchronisaties aanwezig',$school && (\App\Services\SchoolConnections::saved($schoolId,'smartschool') || (filled($school->smartschool_wsdl??null) && filled($school->smartschool_accesscode??null))));
         $required=['scheduled_task_runs','portal_sent_items','smartschool_sync_runs','smartschool_staff_sync_runs','smartschool_staff_memberships','users','leerlingen','klassen','class_staff_links','skore_student_teacher_links','birthday_settings','birthday_deliveries','birthday_18_actions','birthday_18_privacy_audit','adult_secretariat_visits','school_calendar_closures','library_loans','library_settings','library_loan_notifications','library_loan_escalations','jobs'];
         $missing=array_values(array_filter($required,fn($table)=>!Schema::hasTable($table)));
         $check($missing?'Ontbrekende tabellen: '.implode(', ',$missing):'Vereiste taak- en synchronisatietabellen aanwezig',!$missing);
@@ -72,7 +73,7 @@ final class CheckBackgroundOperations extends Command
         }
         foreach (['portal_sent_items','birthday_deliveries','birthday_18_actions','library_loan_notifications','ema_notifications','smartschool_sync_runs','smartschool_staff_sync_runs'] as $table) {
             if (!Schema::hasTable($table)) continue;
-            $query=$table==='portal_sent_items'?SchoolAudit::table($table):DB::table($table)->where('school_id',1);
+            $query=$table==='portal_sent_items'?SchoolAudit::table($table):DB::table($table)->where('school_id',$schoolId);
             // Show aggregate statuses of the last seven days only.
             $counts=$query->where('created_at','>=',now()->subDays(7))->groupBy('status')->selectRaw('status, count(*) as total')->pluck('total','status')->all();
             $this->line($table.' (7 dagen): '.json_encode($counts,JSON_UNESCAPED_UNICODE));
@@ -81,8 +82,12 @@ final class CheckBackgroundOperations extends Command
             $this->newLine();
             $this->info('Veilige previews: geen apply, geen verzending, geen co-accountwijzigingen.');
             foreach (self::PREVIEWS as $key=>[$command,$options]) {
+                if ($schoolId!==1 && !\App\Services\SchoolTaskPlan::mayExecute($schoolId,$key)) {
+                    $this->line($key.' preview: niet ingepland of niet vrijgegeven.');
+                    continue;
+                }
                 try {
-                    $result=Artisan::call($command,$options+['--schoolid'=>1]);
+                    $result=Artisan::call($command,$options+['--schoolid'=>$schoolId]);
                     $output=Artisan::output();
                     $partial=$key==='student_sync' && (!preg_match('/Processed=[1-9][0-9]*/',$output)
                         || preg_match('/\b(failed_classes|identifier_conflicts|scancodes_conflicts)=[1-9][0-9]*/',$output));

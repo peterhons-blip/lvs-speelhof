@@ -13,7 +13,7 @@
     <main class="portal-library" aria-labelledby="library-title">
         <div class="portal-library-heading">
             <div>
-                <p class="portal-eyebrow">ATHENEUM PORTAAL</p>
+                <p class="portal-eyebrow">{{ app(\App\Services\SchoolPortalSettings::class)->branding()['display_name'] }}</p>
                 <h1 id="library-title">Bibliotheekbeheer</h1>
                 <p>Beheer boeken, fysieke exemplaren, uitleningen, Smartschool-berichten en QR-etiketten.</p>
             </div>

@@ -11,7 +11,7 @@
     <div class="library-page-head">
         <div>
             <p class="portal-eyebrow">LEERLINGVOLGSYSTEEM</p>
-            <h1>LVS-dashboard</h1>
+            <h1>Leerlingvolgsysteem</h1>
             <p>Een centraal overzicht van leerlingen, gedragsmeldingen en de opvolging. Gegevens komen rechtstreeks uit het bestaande LVS.</p>
         </div>
         <div class="lvs-dashboard-header-actions">

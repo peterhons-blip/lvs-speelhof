@@ -105,9 +105,23 @@ class CoAccountController extends Controller
 
     private function withPlatform(string $body): string
     {
-        $url='https://atheneumsinttruiden.smartschool.be/';
-        if(!str_contains($body,$url)) $body.="\n\nSmartschool via de browser: ".$url;
-        if(!str_contains($body,'Platform: atheneumsinttruiden.smartschool.be')) $body.="\nSmartschool-app — Platform: atheneumsinttruiden.smartschool.be";
+        $host=\App\Services\CentralSchoolSession::platformHost(\App\Services\SchoolConnections::smart(\App\Services\SchoolContext::id())['url']??null);
+        if (!$host) throw new \RuntimeException('Smartschool-platform ontbreekt voor deze school.');
+        return self::platformBody($body,$host);
+    }
+
+    /** Normalize saved legacy templates as well as newly configured templates. */
+    public static function platformBody(string $body,string $host): string
+    {
+        if (!\App\Services\SchoolPortalSettings::validSmartschoolHost($host) || $host==='oauth.smartschool.be') {
+            throw new \InvalidArgumentException('Ongeldig Smartschool-platform.');
+        }
+        $url='https://'.$host.'/';
+        $body=strtr($body,['{platform_url}'=>$url,'{platform}'=>$host]);
+        // Existing templates may contain a previously saved campus login address.
+        $body=preg_replace('~(?<![a-z0-9.-])[a-z0-9-]+\.smartschool\.be(?![a-z0-9.-])~i',$host,$body);
+        if (!str_contains($body,'https://'.$host)) $body.="\n\nSmartschool via de browser: ".$url;
+        if (!str_contains($body,'Platform: '.$host)) $body.="\nSmartschool-app — Platform: ".$host;
         return $body;
     }
 
@@ -124,7 +138,7 @@ class CoAccountController extends Controller
         if($action==='email') $rules+=['email'=>'required|email:rfc|max:254'];
         if($action==='reset') $rules+=['notify'=>'required|in:1','cc_ict'=>'nullable|in:1','recipient'=>'required|email:rfc|max:254'];
         $data=$request->validate($rules);
-        abort_if($request->boolean('cc_ict') && $access->username($request)!=='peter.hons',403);
+        abort_if($request->boolean('cc_ict') && (\App\Services\SchoolContext::id()!==1 || $access->username($request)!=='peter.hons'),403);
         $redirect=fn()=>redirect()->route('beheer.coaccounts.show',$student->id);
         if(!\Illuminate\Support\Facades\Schema::hasTable('portal_sent_items')) return $redirect()->withErrors(['action'=>'Historiek ontbreekt; geen actie uitgevoerd.']);
         $lock=\Illuminate\Support\Facades\Cache::lock('coaccount-write:'.\App\Services\SchoolContext::id().':'.$student->id.':'.$account,180);
@@ -138,6 +152,8 @@ class CoAccountController extends Controller
             if($action==='create'?!self::isEmptySlot($target):$target['status']!=='actief') return $redirect()->withErrors(['action'=>'Actie niet mogelijk: controleer de accountstatus.']);
             if($action==='reset'){
                 if(!filter_var($target['email'],FILTER_VALIDATE_EMAIL) || !$access->has($request,'beheer.coaccounts.recovery.send') || $target['email']!==$data['recipient']) return $redirect()->withErrors(['action'=>'Geen geldig of ongewijzigd adres of verzendrecht. Reset niet uitgevoerd.']);
+                try { $this->withPlatform($this->recoveryTemplate('reset')['body']); }
+                catch (\Throwable) { return $redirect()->withErrors(['action'=>'Smartschool-platform ontbreekt of is ongeldig. Reset niet uitgevoerd.']); }
                 // Never route credentials through a log/array mailer or a failover to a log transport.
                 if(config('mail.mailers.'.\App\Services\SchoolConnections::transport().'.transport')!=='smtp') return $redirect()->withErrors(['action'=>'Voor resetmails moet een echte SMTP-mailer ingesteld zijn. Reset niet uitgevoerd.']);
             }
@@ -295,10 +311,10 @@ class CoAccountController extends Controller
     private function recoveryTemplate(string $kind='recovery'): array
     {
         $default=['subject'=>'Smartschool – wachtwoord herstellen','body'=>"Beste ouder of voogd,\n\nJe kan je Smartschool-wachtwoord herstellen via de aanmeldpagina van onze school. Kies daar ‘Wachtwoord vergeten?’, volg de instructies voor jouw co-account en gebruik je geregistreerde e-mailadres.\n\nLukt dit niet, neem dan contact op met het schoolsecretariaat. Deel je wachtwoord nooit via e-mail.\n\nMet vriendelijke groeten\nGO! Atheneum Sint-Truiden"];
-        $default['body']="Beste ouder of voogd,\n\nJe kan je Smartschool-wachtwoord herstellen via de aanmeldpagina van onze school. Kies ‘Wachtwoord vergeten?’ en volg de instructies voor jouw co-account.\n\nSmartschool via de browser: https://atheneumsinttruiden.smartschool.be/\nSmartschool-app — Platform: atheneumsinttruiden.smartschool.be\n\nLukt dit niet, neem dan contact op met het schoolsecretariaat.\n\nMet vriendelijke groeten\nGO! Atheneum Sint-Truiden — campus Speelhof";
+        $default['body']="Beste ouder of voogd,\n\nJe kan je Smartschool-wachtwoord herstellen via de aanmeldpagina van onze school. Kies ‘Wachtwoord vergeten?’ en volg de instructies voor jouw co-account.\n\nSmartschool via de browser: {platform_url}\nSmartschool-app — Platform: {platform}\n\nLukt dit niet, neem dan contact op met het schoolsecretariaat.\n\nMet vriendelijke groeten\nhet schoolteam";
         if($kind==='reset'){
             $default['subject']='Smartschool – nieuwe aanmeldgegevens';
-            $default['body']="Beste {voornaam},\n\nHet wachtwoord van jouw Smartschool-co-account werd opnieuw ingesteld.\n\nLeerling: {leerling}\nGebruikersnaam: {gebruikersnaam}\nCo-account: {coaccount}\nTijdelijk wachtwoord: {wachtwoord}\n\nBij de eerstvolgende aanmelding moet je dit tijdelijke wachtwoord wijzigen.\n\nSmartschool via de browser: https://atheneumsinttruiden.smartschool.be/\nSmartschool-app — Platform: atheneumsinttruiden.smartschool.be\n\nMet vriendelijke groeten\nGO! Atheneum Sint-Truiden — campus Speelhof";
+            $default['body']="Beste {voornaam},\n\nHet wachtwoord van jouw Smartschool-co-account werd opnieuw ingesteld.\n\nLeerling: {leerling}\nGebruikersnaam: {gebruikersnaam}\nCo-account: {coaccount}\nTijdelijk wachtwoord: {wachtwoord}\n\nBij de eerstvolgende aanmelding moet je dit tijdelijke wachtwoord wijzigen.\n\nSmartschool via de browser: {platform_url}\nSmartschool-app — Platform: {platform}\n\nMet vriendelijke groeten\nhet schoolteam";
         }
         $path=storage_path('app/private/'.(\App\Services\SchoolContext::id()===1?'':'school-'.\App\Services\SchoolContext::id().'-').'coaccount-'.$kind.'-template.json');
         if(!is_file($path)) return $default;
@@ -320,7 +336,8 @@ class CoAccountController extends Controller
         $templates=[];
         foreach(['recovery','reset'] as $kind){
             $templates[$kind]=$this->recoveryTemplate($kind);
-            $templates[$kind]['body']=$this->withPlatform($templates[$kind]['body']);
+            try { $templates[$kind]['body']=$this->withPlatform($templates[$kind]['body']); }
+            catch (\RuntimeException) { /* Editing the template remains possible before Smartschool is configured. */ }
         }
         return response()->view('beheer.coaccounts.template',compact('templates'))->header('Cache-Control','private, no-store');
     }
@@ -350,7 +367,7 @@ class CoAccountController extends Controller
         abort_unless($account>=1 && $account<=6,404);
         $request->validate(['confirm'=>'accepted','cc_ict'=>'nullable|in:1']);
         $cc=$request->boolean('cc_ict');
-        abort_if($cc && ($access->role($request)!=='ict_coordinator' || $access->username($request)!=='peter.hons'),403);
+        abort_if($cc && ($access->role($request)!=='ict_coordinator' || \App\Services\SchoolContext::id()!==1 || $access->username($request)!=='peter.hons'),403);
         $student=$this->students()->where('leerlingen.id',$student)->first();
         abort_unless($student,404);
         try {
@@ -365,10 +382,11 @@ class CoAccountController extends Controller
         $source='Co-account herstel '.$student->id;
         $template=$this->recoveryTemplate('recovery');
         $subject=$template['subject'];
-        $body=$this->withPlatform($template['body']);
+        try { $body=$this->withPlatform($template['body']); }
+        catch (\Throwable) { return back()->withErrors(['recovery'=>'Smartschool-platform ontbreekt of is ongeldig. Geen e-mail verstuurd.']); }
         // Never send a password, token, or sensitive dossier information.
         if(!\Illuminate\Support\Facades\Schema::hasTable('portal_sent_items')) return back()->withErrors(['recovery'=>'Verzendhistoriek niet beschikbaar. Geen e-mail verstuurd.']);
-        $lock=\Illuminate\Support\Facades\Cache::lock('coaccount-recovery:'.$student->id.':'.$account,60);
+        $lock=\Illuminate\Support\Facades\Cache::lock('coaccount-recovery:'.\App\Services\SchoolContext::id().':'.$student->id.':'.$account,60);
         if(!$lock->get()) return back()->withErrors(['recovery'=>'Er loopt al een verzending voor dit co-account.']);
         try {
             $actor=$access->username($request);

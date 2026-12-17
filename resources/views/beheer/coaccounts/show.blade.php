@@ -80,7 +80,7 @@ $caAccess=app(\App\Services\LibraryAccess::class);
 $caEdit=$account['status']==='actief' && $caAccess->role(request())==='ict_coordinator' && $caAccess->has(request(),'beheer.coaccounts.email.edit');
 $caReset=$account['status']==='actief' && $caAccess->role(request())==='ict_coordinator' && $caAccess->has(request(),'beheer.coaccounts.password.reset');
 $caMail=$canSend && $account['status']==='actief' && filter_var($account['email'],FILTER_VALIDATE_EMAIL);
-$caCc=$caAccess->role(request())==='ict_coordinator' && $caAccess->username(request())==='peter.hons';
+$caCc=\App\Services\SchoolContext::id()===1 && $caAccess->role(request())==='ict_coordinator' && $caAccess->username(request())==='peter.hons';
 $caId='ca-'.$account['number'];
 @endphp
 <div class="ca-action-buttons">

@@ -35,8 +35,11 @@
                 <p>Je ziet uitsluitend de onderdelen waarvoor je schoolrol toegang heeft.</p>
             </div>
         </div>
-        <div class="portal-management-grid">
-            @foreach($sections as $section)
+        @foreach($sections as $group=>$items)
+        <section class="portal-dashboard-group">
+            <h3>{{ $group }}</h3>
+            <div class="portal-management-grid">
+            @foreach($items as $section)
                 <a class="portal-management-tile" href="{{ route($section['route']) }}">
                     <div class="portal-management-tile-heading">
                         <strong>{{ $section['title'] }}</strong>
@@ -45,7 +48,9 @@
                     <p>{{ $section['description'] }}</p>
                 </a>
             @endforeach
-        </div>
+            </div>
+        </section>
+        @endforeach
     </section>
 
     @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.scheduled_tasks.view'))

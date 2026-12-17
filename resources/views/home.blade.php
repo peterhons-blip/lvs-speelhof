@@ -45,11 +45,13 @@
                 <div>
                     <p class="portal-eyebrow">MIJN WERKOMGEVING</p>
                     <h1 id="dashboard-title">Welkom, {{ session('ss_user.voornaam', 'collega') }}!</h1>
-                    <p>Welkom in {{ $schoolBrand['name'] }}. Beheer leerlinginformatie, aanvragen en schooladministratie vanuit één centrale omgeving.</p>
+                    <p>{{ $schoolBrand['display_name'] }} · Open een toepassing om aan de slag te gaan.</p>
                 </div>
+                @if($schoolBrand['mark_url']||$schoolBrand['logo_url'])
                 <div class="portal-dashboard-brand" aria-hidden="true">
                     @if($schoolBrand['mark_url']||$schoolBrand['logo_url'])<img src="{{ $schoolBrand['logo_url']?:$schoolBrand['mark_url'] }}" alt="" class="portal-dashboard-brand-image">@endif
                 </div>
+                @endif
             </div>
 
             <h2 class="portal-section-title">Toepassingen</h2>
@@ -86,6 +88,21 @@
                 @endif
             </div>
 
+            @if(app(\App\Services\LibraryAccess::class)->isManager(request()))
+            <h2 class="portal-section-title">Beheer en opvolging</h2>
+            <div class="portal-module-grid portal-module-grid-active">
+                <a class="portal-module portal-module-active" href="{{ route('beheer.dashboard') }}">
+                    <span class="portal-module-icon" aria-hidden="true">⚙</span><strong>Beheer</strong><span>Schoolgegevens, instellingen, accounts en synchronisaties.</span>
+                    <span class="portal-module-footer">Open beheer <span aria-hidden="true">→</span></span>
+                </a>
+                @if(\Illuminate\Support\Facades\Route::has('logs.index') && \App\Http\Controllers\PortalLogsController::canOpen(request(),app(\App\Services\LibraryAccess::class)))
+                <a class="portal-module portal-module-active" href="{{ route('logs.index') }}">
+                    <span class="portal-module-icon" aria-hidden="true">☷</span><strong>Logs</strong><span>Uitvoeringen, verzendingen en activiteiten opvolgen.</span>
+                    <span class="portal-module-footer">Open logs <span aria-hidden="true">→</span></span>
+                </a>
+                @endif
+            </div>
+            @endif
             <h2 class="portal-section-title portal-future-title">Binnenkort beschikbaar</h2>
             <div class="portal-module-grid portal-module-grid-future">
                 <div class="portal-module portal-module-disabled" aria-disabled="true">
