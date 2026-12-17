@@ -119,6 +119,8 @@ class SmartschoolSyncLeerlingen extends Command
         $processed = 0;
         $created = 0;
         $updated = 0;
+        $createdAccounts = [];
+        $updatedAccounts = [];
         $createdClasses = 0;
         $failedClasses = 0;
         $emptyClasses = 0;
@@ -335,6 +337,8 @@ class SmartschoolSyncLeerlingen extends Command
                     foreach ($identifiers as $column=>$value) $leerling->{$column}=$value;
                     $leerling->save();
 
+                    $label=trim($username.' — '.trim($voornaam.' '.$naam).' ('.$className.')');
+                    $createdAccounts[$username]=trim(preg_replace('/[\\r\\n]+/u',' ',$label));
                     $created++;
                     continue;
                 }
@@ -394,6 +398,9 @@ class SmartschoolSyncLeerlingen extends Command
                 }
                 if ($dirty) {
                     $existing->save();
+                    $label=trim($username.' — '.trim($voornaam.' '.$naam).' ('.$className.')');
+                    if (isset($createdAccounts[$username])) $createdAccounts[$username]=trim(preg_replace('/[\\r\\n]+/u',' ',$label));
+                    else $updatedAccounts[$username]=trim(preg_replace('/[\\r\\n]+/u',' ',$label));
                     $updated++;
                 }
             }
@@ -456,6 +463,10 @@ class SmartschoolSyncLeerlingen extends Command
         $msg = "Klaar. Processed={$processed}, created={$created}, updated={$updated}, classes_created={$createdClasses}, deactivated={$deactivated}, reactivated={$reactivated}, pending_missing={$pendingMissing}, scancodes_updated={$codesUpdated}, scancodes_missing={$codesMissing}, scancodes_conflicts={$codeConflicts}, stamnummers_received={$identifierCounts['stamnummer']}, informatnummers_received={$identifierCounts['InformatInternNr']}, identifier_conflicts={$identifierConflicts}, failed_classes={$failedClasses}, empty_classes={$emptyClasses}" . ($dryRun ? ' [DRY-RUN]' : '');
 
         $this->info($msg);
+        if (!$dryRun) {
+            foreach ($createdAccounts as $account) $this->line('SYNC_ACCOUNT_CREATED: '.$account);
+            foreach ($updatedAccounts as $account) $this->line('SYNC_ACCOUNT_UPDATED: '.$account);
+        }
         Log::info('Smartschool sync leerlingen: ' . $msg);
 
         // An empty class can be legitimate in Smartschool. The imported 645+ pupil
