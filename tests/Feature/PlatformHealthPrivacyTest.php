@@ -88,8 +88,11 @@ final class PlatformHealthPrivacyTest extends TestCase
             DB::table('scheduled_task_runs')->insert(['id'=>$id,'school_id'=>$school,'task_key'=>'student_sync',
                 'started_at'=>now('UTC'),'status'=>$status,'summary'=>'PRIVATE_SUMMARY']);
         }
+        DB::statement('create table school_portal_settings (school_id integer, school_name text, campus text)');
+        DB::insert("insert into school_portal_settings values (1,'Testschool Campus A','Campus A'),(2,'Testschool','Campus B')");
         $health=new PlatformHealth();
         $campuses=$health->campuses();
+        self::assertSame(['Testschool Campus A','Testschool Campus B'],array_column($campuses,'name'));
         self::assertSame('Voltooid',collect($campuses[0]['rows'])->firstWhere('label','Leerlingensynchronisatie')['status']);
         self::assertSame('Uit',collect($campuses[1]['rows'])->firstWhere('label','Leerlingensynchronisatie')['status']);
         $windows=\Mockery::mock(WindowsOperationsStatus::class);
