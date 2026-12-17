@@ -353,7 +353,9 @@ final class SchoolOperationsIsolationTest extends TestCase
         try {
             file_put_contents($root.'/layouts/app.blade.php',"@yield('content')");
             view()->getFinder()->prependLocation($root);
+            request()->setLaravelSession($this->app['session']->driver('array'));
             $html=view('platform.schools',[
+                'errors'=>new \Illuminate\Support\ViewErrorBag(),
                 'schools'=>collect([(object)['id'=>1,'schoolnaam'=>'Alpha','instellingsnummer'=>'001'],
                     (object)['id'=>2,'schoolnaam'=>'Beta','instellingsnummer'=>'002']]),
                 'configured'=>collect([2=>(object)['school_name'=>'Beta','campus'=>'Campus B','portal_slug'=>'beta']]),
