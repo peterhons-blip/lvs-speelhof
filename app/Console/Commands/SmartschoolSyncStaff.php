@@ -173,6 +173,8 @@ class SmartschoolSyncStaff extends Command
         $managed = DB::table('smartschool_staff_memberships')->where('schoolid', $schoolId)
             ->pluck('gebruikersnaam')->map(fn ($v) => mb_strtolower($v))->all();
         $changes = ['nieuw' => 0, 'bijwerken' => 0, 'uitschakelen' => 0];
+        $createdAccounts = [];
+        $updatedAccounts = [];
         $skippedService = 0;
         $missingUsernames = [];
         $matchedWithoutSchool = 0;
@@ -234,13 +236,17 @@ class SmartschoolSyncStaff extends Command
                 $this->error('Smartschool-gebruikersnaam komt voor bij een andere school: '.$username.'. Niets gewijzigd.');
                 return self::FAILURE;
             }
+            $displayName=trim(($row['first']??'').' '.($row['last']??''));
+            $accountLabel=trim(preg_replace('/[\\r\\n]+/u',' ',trim($username.' — '.($displayName?:$username))));
             if (! $existingUser) {
                 $changes['nieuw']++;
                 $missingUsernames[] = $username;
+                $createdAccounts[$username]=$accountLabel;
             } else {
                 if ($existingUser->schoolid === null) $matchedWithoutSchool++;
                 if ($this->needsUpdate($existingUser, $row, $groupIds)) {
                     $changes['bijwerken']++;
+                    $updatedAccounts[$username]=$accountLabel;
                 }
             }
         }
@@ -306,6 +312,8 @@ class SmartschoolSyncStaff extends Command
                     ->update(['allowed_login' => 0, 'smartschool_active' => 0, 'updated_at' => now()]);
             }
         });
+        foreach ($createdAccounts as $account) $this->line('SYNC_ACCOUNT_CREATED: '.$account);
+        foreach ($updatedAccounts as $account) $this->line('SYNC_ACCOUNT_UPDATED: '.$account);
         $this->info('Personeelssynchronisatie voltooid.');
         return self::SUCCESS;
     }
