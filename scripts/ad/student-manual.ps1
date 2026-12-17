@@ -107,6 +107,20 @@ try {
         $stage='department'
         if ($c.department) { Set-ADUser -Identity $u.ObjectGUID -Server $server @auth -Department $c.department }
     }
+    if ($c.operation -ne 'create' -and $c.check_organization) {
+        $stage='organization attributes'
+        $attributeMap=@{title='Title';department='Department';company='Company';description='Description'}
+        foreach ($key in $attributeMap.Keys) {
+            $value=[string]$c.$key
+            if ([string]$u.$($attributeMap[$key]) -cne $value) {
+                if ($value.Length -eq 0) {
+                    Set-ADUser -Identity $u.ObjectGUID -Server $server @auth -Clear $attributeMap[$key]
+                } else {
+                    Set-ADUser -Identity $u.ObjectGUID -Server $server @auth -Replace @{$attributeMap[$key]=$value}
+                }
+            }
+        }
+    }
     if ($c.operation -ne 'create' -and ($c.operation -eq 'password_options' -or $c.check_password_options)) {
         $stage='account options'
         if ($c.change_password -and $c.never_expires) { throw 'incompatible options' }
@@ -127,6 +141,11 @@ try {
     }
     if ($c.operation -in @('move','transfer','reactivate')) {
         foreach ($dn in $old) { if ($final.memberOf -contains $dn) { throw 'verify old class membership' } }
+    }
+    if ($c.operation -ne 'create' -and $c.check_organization) {
+        foreach ($key in @('title','department','company','description')) {
+            if ([string]$final.$($attributeMap[$key]) -cne [string]$c.$key) { throw 'verify organization attributes' }
+        }
     }
     if ($c.operation -eq 'reactivate') {
         if ($final.Enabled) { throw 'unexpected enabled account' }
