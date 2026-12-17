@@ -178,12 +178,19 @@ final class AdStudentPreview
             $result[]=['id'=>$student->id,'name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions,'candidates'=>$candidateDetails];
         }
         $inactive=DB::table('leerlingen')->where('schoolid',SchoolContext::id())->where('active',0)->pluck('gebruikersnaam')->map(fn($u)=>mb_strtolower(trim((string)$u)))->flip();
+        $inactiveAdNames=$inactive->keys()->map(fn($u)=>AdUsername::forStudent((string)$u))->countBy();
+        $activeAdNames=$students->groupBy(fn($s)=>AdUsername::forStudent((string)$s->gebruikersnaam))->map->count();
         $linkedGuids=$links->filter(fn($l)=>strcasecmp($l->domain,$config['domain'])===0 && $students->contains('id',$l->student_id))->pluck('object_guid')->map(fn($g)=>strtolower($g))->all();
-        $unmatchedUsers=$campusUsers->filter(fn($u)=>!in_array(strtolower($u['guid']),$linkedGuids,true) && !$localCounts->has(mb_strtolower($u['sam'])) && !(!empty($u['upn']) && str_ends_with(mb_strtolower($u['upn']),'@'.mb_strtolower($config['upn_suffix'])) && $localCounts->has(mb_strtolower(explode('@',$u['upn'])[0]))));
-        $unmatchedDetails=$unmatchedUsers->map(function($u) use ($inactive,$config) {
-            return ['name'=>(string)($u['name']??''),'sam'=>(string)$u['sam'],'upn'=>(string)($u['upn']??''),'dn'=>(string)$u['dn'],'enabled'=>(bool)$u['enabled'],'year'=>self::campusYear($u['dn'],$config['student_ou']),'category'=>$inactive->has(mb_strtolower($u['sam']))?'former':'unknown'];
+        $upnLocal=fn($u)=>!empty($u['upn'])?mb_strtolower(explode('@',(string)$u['upn'])[0]):'';
+        $hasActiveMatch=fn($u)=>$localCounts->has(mb_strtolower((string)$u['sam'])) || ($upnLocal($u)!=='' && $localCounts->has($upnLocal($u)))
+            || ($activeAdNames[AdUsername::forStudent((string)$u['sam'])]??0)===1;
+        $unmatchedUsers=$campusUsers->filter(fn($u)=>!in_array(strtolower($u['guid']),$linkedGuids,true) && !$hasActiveMatch($u));
+        $isFormerMatch=fn($u)=>$inactive->has(mb_strtolower((string)$u['sam'])) || ($upnLocal($u)!=='' && $inactive->has($upnLocal($u)))
+            || ($inactiveAdNames[AdUsername::forStudent((string)$u['sam'])]??0)===1;
+        $unmatchedDetails=$unmatchedUsers->map(function($u) use ($config,$isFormerMatch) {
+            return ['name'=>(string)($u['name']??''),'sam'=>(string)$u['sam'],'upn'=>(string)($u['upn']??''),'dn'=>(string)$u['dn'],'enabled'=>(bool)$u['enabled'],'year'=>self::campusYear($u['dn'],$config['student_ou']),'category'=>$isFormerMatch($u)?'former':'unknown'];
         })->sortBy('name',SORT_NATURAL|SORT_FLAG_CASE)->values()->all();
-        $former=$unmatchedUsers->filter(fn($u)=>$inactive->has(mb_strtolower($u['sam'])))->count();
+        $former=$unmatchedUsers->filter($isFormerMatch)->count();
         return ['rows'=>$result,'ad_count'=>$campusUsers->count(),'total_ad'=>$studentUsers->count(),'domain_accounts'=>$allUsers->count(),
             'tichelrij'=>$tichelrij->count(),'other_ou'=>$otherOu,'unmatched'=>$unmatchedUsers->count(),
             'former'=>$former,'unknown'=>$unmatchedUsers->count()-$former,'unmatched_details'=>$unmatchedDetails,
