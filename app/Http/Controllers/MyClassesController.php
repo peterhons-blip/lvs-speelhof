@@ -23,24 +23,46 @@ class MyClassesController extends Controller
             ->whereIn('l.kind',['mentor','teacher'])->select('l.class_id','l.kind','l.courses','k.klasnaam');
     }
 
-    private function pupils(int $id,int $class,bool $mentor)
+    private function pupils(int $id,array $classes,array $mentorClasses)
     {
-        $q=DB::table('leerlingen as p')->where('p.schoolid',\App\Services\SchoolContext::id())->where('p.active',1)->where('p.klasid',$class);
-        if(!$mentor)$q->whereExists(function($sub)use($id,$class){
-            $sub->selectRaw('1')->from('skore_student_teacher_links as s')->where('s.school_id',\App\Services\SchoolContext::id())->where('s.school_year',ClassStaffLinks::year())->where('s.class_id',$class)->where('s.user_id',$id)->whereColumn('s.student_id','p.id');
+        $school=\App\Services\SchoolContext::id();
+        $query=DB::table('leerlingen as p')->where('p.schoolid',$school)
+            ->where('p.active',1)->whereIn('p.klasid',$classes);
+        if (!array_diff($classes,$mentorClasses)) return $query;
+
+        return $query->where(function($visible)use($mentorClasses,$school,$id){
+            $visible->whereIn('p.klasid',$mentorClasses)->orWhereExists(function($sub)use($school,$id){
+                $sub->selectRaw('1')->from('skore_student_teacher_links as s')
+                    ->where('s.school_id',$school)->where('s.school_year',ClassStaffLinks::year())
+                    ->where('s.user_id',$id)->whereColumn('s.class_id','p.klasid')
+                    ->whereColumn('s.student_id','p.id');
+            });
         });
-        return $q;
+    }
+
+    private function classOverview(int $id)
+    {
+        $links=$this->links($id)->orderBy('k.klasnaam')->get();
+        if ($links->isEmpty()) return collect();
+        $classes=$links->pluck('class_id')->unique()->values()->all();
+        $mentors=$links->where('kind','mentor')->pluck('class_id')->all();
+        $counts=$this->pupils($id,$classes,$mentors)->groupBy('p.klasid')
+            ->selectRaw('p.klasid, count(*) as total')->pluck('total','klasid');
+
+        return $links->groupBy('class_id')->map(function($group)use($counts){
+            $first=$group->first();
+            $courses=$group->where('kind','teacher')->flatMap(fn($r)=>json_decode($r->courses??'[]',true)?:[])
+                ->unique()->sort(SORT_NATURAL|SORT_FLAG_CASE)->values();
+            return ['id'=>(int)$first->class_id,'name'=>$first->klasnaam,'mentor'=>$group->contains('kind','mentor'),
+                'courses'=>$courses,'count'=>(int)($counts[$first->class_id]??0)];
+        })->values();
     }
 
     public function index(Request $request,LibraryAccess $access)
     {
         $id=$this->staff($request,$access);
         $access->requirePermission($request,'lvs.my_classes.view');
-        $classes=$this->links($id)->orderBy('k.klasnaam')->get()->groupBy('class_id')->map(function($group)use($id){
-            $first=$group->first();$mentor=$group->contains('kind','mentor');
-            $courses=collect($group->where('kind','teacher'))->flatMap(fn($r)=>json_decode($r->courses??'[]',true)?:[])->unique()->sort(SORT_NATURAL|SORT_FLAG_CASE)->values();
-            return ['id'=>(int)$first->class_id,'name'=>$first->klasnaam,'mentor'=>$mentor,'courses'=>$courses,'count'=>$this->pupils($id,(int)$first->class_id,$mentor)->count()];
-        })->values();
+        $classes=$this->classOverview($id);
         return response()->view('lvs.my-classes',['classes'=>$classes,'year'=>ClassStaffLinks::year(),'staffId'=>$id])->header('Cache-Control','private, no-store');
     }
 
@@ -51,7 +73,7 @@ class MyClassesController extends Controller
         $links=$this->links($id)->where('l.class_id',$class)->get();
         abort_if($links->isEmpty(),404);
         $mentor=$links->contains('kind','mentor');
-        $students=$this->pupils($id,$class,$mentor)->orderBy('p.naam')->orderBy('p.voornaam')->get(['p.id','p.naam','p.voornaam']);
+        $students=$this->pupils($id,[$class],$mentor?[$class]:[])->orderBy('p.naam')->orderBy('p.voornaam')->get(['p.id','p.naam','p.voornaam']);
         $courses=DB::table('skore_student_teacher_links')->where('school_id',\App\Services\SchoolContext::id())->where('school_year',ClassStaffLinks::year())->where('class_id',$class)->where('user_id',$id)->pluck('courses','student_id');
         return response()->view('lvs.my-class-roster',['students'=>$students,'courses'=>$courses,'canCreate'=>$access->has($request,'lvs.meldingen.create')])->header('Cache-Control','private, no-store');
     }
