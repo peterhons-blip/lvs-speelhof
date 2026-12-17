@@ -8,4 +8,9 @@ final class AdUsername
     {
         return substr(mb_strtolower(trim($username)),0,20);
     }
+
+    public static function matchesLvsUser(string $adUsername,string $lvsUsername): bool
+    {
+        return mb_strtolower(trim($adUsername))===self::forStudent($lvsUsername);
+    }
 }
