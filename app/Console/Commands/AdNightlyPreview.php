@@ -10,7 +10,8 @@ final class AdNightlyPreview extends Command {
     protected $description='Nightly AD comparison and explicitly enabled bounded reconciliation';
     public static function completeImport(string $summary): bool
     {
-        return preg_match('/^Verwerkt: [1-9]\d*;[^\r\n]*conflicten: 0; mislukte klassen: 0; lege klassen: (?:0\.|[1-9]\d*\. Lege klassen gecontroleerd\.)$/Du', $summary) === 1;
+        $summary=explode("\n",$summary,2)[0];
+        return preg_match('/^Verwerkt: [1-9]\\d*;[^\\r\\n]*conflicten: 0; mislukte klassen: 0; lege klassen: (?:0\\.|[1-9]\\d*\\. Lege klassen gecontroleerd\\.)$/Du', $summary) === 1;
     }
 
     public function handle(): int {
