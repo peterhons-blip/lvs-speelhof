@@ -21,8 +21,24 @@ final class SchoolReadiness
 
     public static function checks(int $id): array
     {
-        $smart=SchoolConnections::saved($id,'smartschool');
+        $smart=$id===1 ? SchoolConnections::smart(1) : SchoolConnections::saved($id,'smartschool');
         $sync=Schema::hasTable('school_sync_settings')?DB::table('school_sync_settings')->where('school_id',$id)->first():null;
+        $smtp=SchoolConnections::saved($id,'smtp')!==null;
+        $allOfficial=false;
+        if ($id===1 && SchoolContext::id()===1) {
+            $smtp=$smtp || (config('mail.default')==='smtp' && filled(config('mail.mailers.smtp.host')) && filled(config('mail.from.address')));
+            try {
+                $active=app(SchoolPortalSettings::class)->sync();
+                $sync=(object)($active+[
+                    'teacher_group'=>array_search('leerkracht',$active['groups'],true) ?: null,
+                    'administration_group'=>array_search('administratie',$active['groups'],true) ?: null,
+                    'student_class_codes'=>$active['class_codes'],
+                ]);
+                $allOfficial=!$active['class_codes'];
+            } catch (\RuntimeException) {
+                $sync=null;
+            }
+        }
         $admin=Schema::hasColumns('users',['schoolid','groupId','allowed_login','smartschool_active','smartschool_gebruikersnaam'])
             && Schema::hasColumn('groups','groupname') && DB::table('users as u')->join('groups as g','g.id','=','u.groupId')
                 ->where('u.schoolid',$id)->where('u.allowed_login',1)->where('u.smartschool_active',1)
@@ -31,9 +47,9 @@ final class SchoolReadiness
         return [
             'OAuth ingesteld'=>filled($smart['client_id']??null) && filled($smart['client_secret']??null) && filled($smart['redirect_uri']??null),
             'SOAP ingesteld'=>filled($smart['accesscode']??null) && filled($smart['wsdl']??null),
-            'SMTP ingesteld'=>SchoolConnections::saved($id,'smtp')!==null,
+            'SMTP ingesteld'=>$smtp,
             'Twee personeelsgroepen'=>filled($sync->teacher_group??null) && filled($sync->administration_group??null) && $sync->teacher_group!==$sync->administration_group,
-            'Officiële klassen geselecteerd'=>filled($sync->student_class_codes??null),
+            ($allOfficial?'Alle officiële klassen':'Officiële klassen geselecteerd')=>$allOfficial || filled($sync->student_class_codes??null),
             'Veiligheidsdrempels ingesteld'=>min((int)($sync->min_total??0),(int)($sync->min_teachers??0),(int)($sync->min_administration??0))>0,
             'Actieve ICT-beheerder gekoppeld'=>$admin,
         ];
