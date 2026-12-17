@@ -85,7 +85,7 @@
 
         @if($health)
             <div class="night-health {{ $health['healthy'] ? 'night-preview-ok' : 'night-alert' }}">
-                <span>Scheduler · <b>{{ $health['healthy'] ? 'Actief' : ($health['last'] ? 'Meer dan 5 minuten stil' : 'Nog geen signaal') }}</b></span>
+                <span>Scheduler (gedeeld) · <b>{{ $health['healthy'] ? 'Actief' : ($health['last'] ? 'Meer dan 5 minuten stil' : 'Nog geen signaal') }}</b></span>
                 <span>Laatste controle · {{ $health['last'] ?? '—' }}</span>
                 <span>Onafhankelijke bewaking · {{ $health['watching'] ? $health['watch'] : 'Geen recent signaal' }}</span>
                 @if($health['alerted'])<span>Waarschuwing aangeboden aan mailtransport</span>@endif

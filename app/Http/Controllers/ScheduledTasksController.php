@@ -128,7 +128,9 @@ class ScheduledTasksController extends Controller
         $emaActive = $plan['ema_outbox']['enabled'] && $plan['ema_outbox']['released'];
         $selectedDate = $day->toDateString();
         $todayDate = $today->toDateString();
-        $health = $school === 1 ? \App\Services\SchedulerHealth::status() : null;
+        // The heartbeat belongs to the shared server, not to an individual campus.
+        // Share only the read-only status with authorized campus ICT staff; task logs and execution remain separately gated.
+        $health = $school === 1 || $canConfigure ? \App\Services\SchedulerHealth::status() : null;
         $canRun = $canConfigure && app()->environment('production') && $selectedDate === $todayDate
             && $taskMonitoringEnabled && \App\Services\SchoolContext::mayViewPlatformOperations($access->staffId($request) ?? 0);
         $retrySteps = $canRun && $scheduledTasks['ad_sync']['active'] ? \App\Services\AdRetry::next() : [];
