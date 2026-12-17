@@ -179,10 +179,11 @@ final class PlatformSchoolsController extends Controller
     public function stage(Request $request,LibraryAccess $access,int $school)
     {
         $actor=$this->authorizePlatform($request,$access);
-        abort_unless($school>1 && !\App\Services\LocalSchoolDemo::enabled(),403);
+        abort_unless($school>=1 && !\App\Services\LocalSchoolDemo::enabled(),403);
+        if ($school===1) abort_unless($request->input('stage')==='active',403);
         abort_unless(Schema::hasTable('school_portal_audit') && Schema::hasTable('school_portal_settings')
             && DB::table('scholen')->where('id',$school)->exists()
-            && DB::table('school_portal_settings')->where('school_id',$school)->exists(),404);
+            && ($school===1 || DB::table('school_portal_settings')->where('school_id',$school)->exists()),404);
         $next=$request->input('stage');
         $back=redirect()->route('platform.schools.index')->withFragment('school-'.$school);
         if ($next==='preview') {
