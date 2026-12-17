@@ -123,6 +123,55 @@ final class StudentAccessLettersTest extends TestCase
         self::assertFalse(StudentAccessLetters::unusedAccounts($details+['email_coaccount2_isVerified'=>'1']));
     }
 
+    public function test_first_two_free_coaccounts_can_be_selected_for_activation(): void
+    {
+        $details=['status1'=>'niet actief','status2'=>'niet actief','status3'=>'niet actief',
+            'type_coaccount1'=>0,'type_coaccount2'=>'0','last_successful_login_coaccount1'=>null,'last_successful_login_coaccount2'=>''];
+        self::assertSame([1,2],StudentAccessLetters::coAccountsToActivate($details,[0,1,2],true,true));
+        self::assertSame([1,2],StudentAccessLetters::coAccountsToActivate($details,[1,2],true));
+        self::assertSame([],StudentAccessLetters::coAccountsToActivate($details,[0],false));
+        self::assertFalse(StudentAccessLetters::freeCoAccount($details,3));
+        $active=array_replace($details,['status1'=>'actief','status2'=>'actief']);
+        self::assertSame([],StudentAccessLetters::coAccountsToActivate($active,[0,1,2],false));
+        $missing=$details; unset($missing['last_successful_login_coaccount1']);
+        self::assertTrue(StudentAccessLetters::freeCoAccount($missing,1));
+        self::assertFalse(StudentAccessLetters::freeCoAccount($missing,1,true));
+        foreach ([
+            ['voornaam_coaccount1'=>'Test'],['naam_coaccount1'=>'Ouder'],
+            ['type_coaccount1'=>'Vader'],['email_coaccount1'=>'parent@example.invalid'],
+            ['mobielnummer_coaccount1'=>'0123456789'],['telefoonnummer_coaccount1'=>'0123456789'],
+            ['last_successful_login_coaccount1'=>'2026-09-01 09:00:00'],
+            ['email_coaccount1_isVerified'=>true],['authenticator_app_enabled1'=>true],
+            ['yubikey_enabled1'=>'1'],['wettelijkverantwoordelijke_coaccount1'=>true],
+            ['status1'=>'geblokkeerd'],['naam_coaccount1'=>['unexpected']],
+        ] as $blocked) {
+            self::assertFalse(StudentAccessLetters::freeCoAccount(array_replace($details,$blocked),1));
+        }
+        try {
+            StudentAccessLetters::coAccountsToActivate($details,[1,2],false);
+            self::fail('Activation without authorization accepted.');
+        } catch (\RuntimeException $e) {
+            self::assertStringContainsString('Co-account 1',$e->getMessage());
+        }
+        $blocked=array_replace($details,['naam_coaccount2'=>'Existing parent']);
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('Co-account 2');
+        StudentAccessLetters::coAccountsToActivate($blocked,[0,1,2],true);
+    }
+
+    public function test_automatic_free_account_activation_requires_minor_and_no_contact_warning(): void
+    {
+        $birth=now('Europe/Brussels')->subYears(12)->toDateString();
+        $student=(object)['geboortedatum'=>$birth];
+        $details=['geboortedatum'=>$birth];
+        self::assertTrue(StudentAccessLetters::automaticFreeAccountAllowed($student,$details));
+        self::assertFalse(StudentAccessLetters::automaticFreeAccountAllowed($student,[]));
+        self::assertFalse(StudentAccessLetters::automaticFreeAccountAllowed($student,['geboortedatum'=>now()->subYears(19)->toDateString()]));
+        self::assertFalse(StudentAccessLetters::automaticFreeAccountAllowed((object)[],$details));
+        self::assertFalse(StudentAccessLetters::automaticFreeAccountAllowed($student,$details+['Overige'=>'Check restrictions']));
+        self::assertFalse(StudentAccessLetters::automaticFreeAccountAllowed($student,$details+['informat_comm_1_comment'=>'Check restrictions']));
+    }
+
     public function test_automatic_candidate_excludes_cross_campus_history_and_prior_letter_status(): void
     {
         Schema::create('leerlingen',function($table){

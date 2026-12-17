@@ -156,6 +156,69 @@ final class StudentAccessLetters
         return true;
     }
 
+    /** Only explicit, unused account places may be activated by this flow.
+     * Reuse the same free-slot definition as the co-account management screen.
+     */
+    public static function freeCoAccount(array $details,int $slot,bool $requireLoginEvidence=false): bool
+    {
+        if (!in_array($slot,[1,2],true) || ($details['status'.$slot]??null)!=='niet actief') return false;
+        $login='last_successful_login_coaccount'.$slot;
+        if (($requireLoginEvidence && !array_key_exists($login,$details)) || (array_key_exists($login,$details) && !in_array($details[$login],[null,''],true))) return false;
+        foreach (['voornaam_coaccount','naam_coaccount','type_coaccount','email_coaccount',
+            'telefoonnummer_coaccount','mobielnummer_coaccount'] as $prefix) {
+            $value=$details[$prefix.$slot]??null;
+            if ($value!==null && !is_string($value) && !is_numeric($value)) return false;
+        }
+        foreach (['authenticator_app_enabled'.$slot,'yubikey_enabled'.$slot,
+            'wettelijkverantwoordelijke_coaccount'.$slot,'email_coaccount'.$slot.'_isVerified'] as $field) {
+            if (array_key_exists($field,$details) && !in_array($details[$field],[null,'',false,0,'0','false','nee'],true)) return false;
+        }
+        return \App\Http\Controllers\CoAccountController::isEmptySlot(
+            \App\Http\Controllers\CoAccountController::extractAccounts($details)[$slot-1]
+        );
+    }
+
+    /** Do not automatically grant new parental access to adult pupils or when contact restrictions are indicated. */
+    public static function automaticFreeAccountAllowed(object $student,array $details): bool
+    {
+        if (filled($details['Overige']??null)) return false;
+        foreach ($details as $key=>$value) {
+            if (str_starts_with((string)$key,'informat_comm_') && str_ends_with((string)$key,'_comment') && filled($value)) return false;
+        }
+        try {
+            foreach ([$student->geboortedatum??null,$details['geboortedatum']??null] as $birth) {
+                if (!is_string($birth) || trim($birth)==='') return false;
+                $date=\Illuminate\Support\Carbon::parse($birth,'Europe/Brussels')->startOfDay();
+                $today=now('Europe/Brussels')->startOfDay();
+                if ($date->gt($today) || $date->copy()->addYears(18)->lte($today)) return false;
+            }
+        } catch (\Throwable) { return false; }
+        return true;
+    }
+
+    /** Determine all intended new slots before any password is changed. */
+    public static function coAccountsToActivate(array $details,array $slots,bool $allowActivation,bool $automatic=false): array
+    {
+        $activate=[];
+        foreach ($slots as $slot) {
+            if ($slot===0 || ($details['status'.$slot]??null)==='actief') continue;
+            if (!$allowActivation || !self::freeCoAccount($details,$slot,$automatic))
+                throw new \RuntimeException('Co-account '.$slot.' is niet actief of niet aantoonbaar vrij. Controleer de accountplaats eerst.');
+            $activate[]=$slot;
+        }
+        return $activate;
+    }
+
+    /** Read actual account state; never accept an ambiguous or different username. */
+    private static function readActiveDetails(SmartschoolSoap $soap,string $username): array
+    {
+        $raw=$soap->getUserDetails($username);
+        $details=is_string($raw)?json_decode($raw,true,512,JSON_THROW_ON_ERROR):$raw;
+        if (!is_array($details) || mb_strtolower(trim((string)($details['gebruikersnaam']??'')))!==mb_strtolower(trim($username))
+            || ($details['status']??'')!=='actief') throw new \RuntimeException('Smartschool-identiteit of status niet bevestigd.');
+        return $details;
+    }
+
     public static function student(int $id): ?object
     {
         return DB::table('leerlingen as l')->leftJoin('klassen as k',fn($j)=>$j->on('k.id','=','l.klasid')->on('k.schoolid','=','l.schoolid'))
@@ -293,7 +356,7 @@ final class StudentAccessLetters
         }
     }
 
-    public static function issue(int $studentId,string $scope,bool $mail,?int $actor): ?string
+    public static function issue(int $studentId,string $scope,bool $mail,?int $actor,bool $allowActivation=false): ?string
     {
         if (!app()->environment('production') || !SchoolContext::canRunSchool(SchoolContext::id())
             || !app(SchoolPortalSettings::class)->externalMessagesAllowed() || !Schema::hasTable('student_access_letters')) {
@@ -329,13 +392,10 @@ final class StudentAccessLetters
             }
             [$schoolName,$platform,$signer,$contact,$logo,$footer]=self::stationery();
             $soap=app(SmartschoolSoap::class);
-            $raw=$soap->getUserDetails($student->gebruikersnaam);
-            $details=is_string($raw)?json_decode($raw,true,512,JSON_THROW_ON_ERROR):$raw;
-            if (!is_array($details) || mb_strtolower(trim((string)($details['gebruikersnaam']??'')))!==mb_strtolower($student->gebruikersnaam)
-                || ($details['status']??'')!=='actief') throw new \RuntimeException('Smartschool-identiteit of status niet bevestigd.');
-            foreach ($slots as $slot) {
-                if ($slot && ($details['status'.$slot]??'')!=='actief') throw new \RuntimeException('Co-account '.$slot.' is niet actief. Controleer de accountplaats eerst.');
-            }
+            $details=self::readActiveDetails($soap,$student->gebruikersnaam);
+            $activate=self::coAccountsToActivate($details,$slots,$actor===null || $allowActivation,$actor===null);
+            if ($actor===null && $activate && !self::automaticFreeAccountAllowed($student,$details))
+                throw new \RuntimeException('Nieuwe co-accounttoegang vereist controle van leeftijd of contactbeperkingen.');
             if ($actor===null && (!in_array(strtolower(trim((string)($details['basisrol']??''))),['1','leerling','student'],true)
                 || !self::unusedAccounts($details))) {
                 throw new \RuntimeException('Automatische aanmeldbrief vereist controle van eerdere aanmeldingen.');
@@ -362,7 +422,24 @@ final class StudentAccessLetters
                 // Save before making any external changes. Until all writes are confirmed the codes are inaccessible.
                 StudentAccessLetterCodes::save($studentId,(string)$student->gebruikersnaam,$scope,$passwords);
                 foreach ($slots as $slot) {
+                    if (in_array($slot,$activate,true)) {
+                        // Recheck the slot immediately before changing its credentials.
+                        $current=self::readActiveDetails($soap,$student->gebruikersnaam);
+                        if (!self::freeCoAccount($current,$slot,$actor===null) || ($actor===null && !self::automaticFreeAccountAllowed($student,$current)))
+                            throw new \RuntimeException('Accountplaats gewijzigd.');
+                    }
                     $soap->setAccessLetterPassword($student->gebruikersnaam,$slot,$passwords[$slot]);
+                    if (in_array($slot,$activate,true)) {
+                        // Some Smartschool environments may activate a free account on password write.
+                        $current=self::readActiveDetails($soap,$student->gebruikersnaam);
+                        if (($current['status'.$slot]??null)!=='actief') {
+                            if (!self::freeCoAccount($current,$slot,$actor===null) || ($actor===null && !self::automaticFreeAccountAllowed($student,$current)))
+                                throw new \RuntimeException('Accountplaats gewijzigd.');
+                            $soap->writeCoAccountField($student->gebruikersnaam,$slot,'status','actief');
+                            $current=self::readActiveDetails($soap,$student->gebruikersnaam);
+                        }
+                        if (($current['status'.$slot]??null)!=='actief') throw new \RuntimeException('Activering niet bevestigd.');
+                    }
                     DB::table('student_access_letters')->where($key)->update(['confirmed_slots'=>++$confirmed,'updated_at'=>now()]);
                 }
                 if ($mail) {

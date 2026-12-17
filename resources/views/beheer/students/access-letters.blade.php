@@ -21,7 +21,7 @@ $letterAccess=app(\App\Services\LibraryAccess::class);
             <div class="library-field"><label for="letter-delivery">Aflevering</label><select required name="deliver" id="letter-delivery"><option value="pdf">PDF downloaden</option>@if(\App\Services\StudentAccessLetters::settings()['recipient'])<option value="mail">Mail naar ingestelde afdrukmailbox</option>@endif</select></div>
             <label><input required type="checkbox" name="confirm" value="1"> Ik bevestig de wachtwoordreset. De oude wachtwoorden werken niet meer.</label>
             @if($letterAccess->has(request(),'beheer.coaccounts.password.reset'))
-                <label id="letter-contact-confirm" hidden><input type="checkbox" name="contact_confirm" value="1"> Ik heb de rechten van beide ouders/voogden, leeftijd en eventuele contactbeperkingen gecontroleerd.</label>
+                <label id="letter-contact-confirm" hidden><input type="checkbox" name="contact_confirm" value="1"> Ik heb de rechten van beide ouders/voogden, leeftijd en eventuele contactbeperkingen gecontroleerd. Echt vrije co-accountplaatsen 1 en 2 mogen worden geactiveerd.</label>
                 <script>document.getElementById('letter-scope').addEventListener('change',function(){const el=document.getElementById('letter-contact-confirm');el.hidden=this.value==='student';el.querySelector('input').required=!el.hidden;});</script>
             @endif
             <div><button class="library-button library-button-primary">Wachtwoord instellen en brief genereren</button></div>

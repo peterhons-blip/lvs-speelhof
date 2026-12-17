@@ -71,12 +71,14 @@ final class StudentAccessLetterController extends Controller
             $request->validate(['contact_confirm'=>'accepted']);
         }
         try {
-            $pdf=StudentAccessLetters::issue($student,$data['scope'],$data['deliver']==='mail',$actor);
+            $pdf=StudentAccessLetters::issue($student,$data['scope'],$data['deliver']==='mail',$actor,
+                $access->has($request,'beheer.coaccounts.create'));
         } catch (\Throwable $e) {
             // Do not report exceptions or request arguments: SOAP and PDF data can contain credentials.
             $safe=['Aanmeldbrieven zijn niet vrijgegeven.','Er loopt al een accountwijziging.','Leerlingidentiteit niet eenduidig.',
                 'Tijdelijke codes konden niet veilig worden bewaard.','Stel eerst het afdrukmailadres in.','Stel eerst SMTP in.','Smartschool-platform niet geldig.','Smartschool-identiteit of status niet bevestigd.',
-                'Co-account 1 is niet actief. Controleer de accountplaats eerst.','Co-account 2 is niet actief. Controleer de accountplaats eerst.',
+                'Co-account 1 is niet actief of niet aantoonbaar vrij. Controleer de accountplaats eerst.','Co-account 2 is niet actief of niet aantoonbaar vrij. Controleer de accountplaats eerst.',
+                'Nieuwe co-accounttoegang vereist controle van leeftijd of contactbeperkingen.',
                 'Tekens niet ondersteund door PDF-lettertype.','Brief past niet op één pagina.','Briefsjabloon ontbreekt.',
                 'Voornaam of familienaam bevat geen bruikbare letters voor het wachtwoord.',
                 'Niet volledig bevestigd. Er kunnen wachtwoorden gewijzigd zijn. Controleer Smartschool en de afdrukmailbox voordat je opnieuw begint.'];
