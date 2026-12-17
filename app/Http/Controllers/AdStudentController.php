@@ -270,7 +270,22 @@ final class AdStudentController extends Controller
                             $batchDiagnostics[]=['name'=>$row['name'],'reason'=>implode(' · ',array_filter([$plan['stage']??null,$plan['error_type']??null,$plan['category']??null,$plan['error_id']??null]))?:'AD-controle afgewezen'];
                             continue;
                         }
-                        $batch[]=['id'=>(int)$student->id,'operation'=>$operation,'plan'=>$plan];
+                        $actionLabels=[];
+                        foreach ($row['actions'] as $action) {
+                            $label=match(true) {
+                                $action==='OU controleren / verplaatsen'=>'OU corrigeren',
+                                $action==='Klaslidmaatschap controleren / toevoegen' || str_starts_with($action,'Oude klasgroep controleren: ')=>'Klasgroep corrigeren',
+                                $action==='Wachtwoordopties corrigeren'=>'Wachtwoordopties corrigeren',
+                                $action==='Functie wijkt af'=>'Functie aanpassen',
+                                $action==='Afdeling wijkt af'=>'Afdeling aanpassen',
+                                $action==='Bedrijf wijkt af'=>'Bedrijf aanpassen',
+                                $action==='Beschrijving wijkt af'=>'Beschrijving aanpassen',
+                                default=>null,
+                            };
+                            if ($label!==null && !in_array($label,$actionLabels,true)) $actionLabels[]=$label;
+                        }
+                        if (!$actionLabels) $actionLabels[]=['create'=>'Account aanmaken','password_options'=>'Wachtwoordopties corrigeren','transfer'=>'Campusovergang','move'=>'AD-account corrigeren'][$operation]??$operation;
+                        $batch[]=['id'=>(int)$student->id,'operation'=>$operation,'action_label'=>implode(' · ',$actionLabels),'plan'=>$plan];
                     } catch (\Throwable $e) {
                         $safe=['Niet vrijgegeven.','Ongeldige actie.','Onbekende klas.','Leerling buiten bereik.','Ongeldige gebruikersnaam.','Meerdere of tegenstrijdige LVS-identiteiten.','SAM-naam te lang.','Doel buiten bereik.','Stel eerst een wachtwoordsjabloon in.','Geen bevestigde AD-respons.','Bestaande AD-koppeling: handmatige controle nodig.'];
                         $batchDiagnostics[]=['name'=>$row['name'],'reason'=>in_array($e->getMessage(),$safe,true)?$e->getMessage():get_class($e)];
