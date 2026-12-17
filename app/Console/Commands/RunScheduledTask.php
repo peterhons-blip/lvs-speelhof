@@ -150,6 +150,17 @@ class RunScheduledTask extends Command
         return preg_match('/(?:^|\n).*?(?:FOUT|mislukt|CO-ACCOUNTS NIET UITGESCHAKELD|mist geldig|E-mail uitgeschakeld: configureer|Schoolkalender ontbreekt|uitleentabellen ontbreken)/mi', $output) === 1;
     }
 
+    private function accountChangeDetails(string $output): string
+    {
+        $lines=[];
+        foreach (['CREATED'=>'Aangemaakt','UPDATED'=>'Bijgewerkt'] as $type=>$label) {
+            if (!preg_match_all('/^SYNC_ACCOUNT_'.$type.': (.+)$/mu',$output,$matches)) continue;
+            $lines[]=$label.':';
+            foreach ($matches[1] as $account) $lines[]='• '.$account;
+        }
+        return implode("\n",$lines);
+    }
+
     private function summary(string $key, string $output): string
     {
         $stop = '';
@@ -178,7 +189,9 @@ class RunScheduledTask extends Command
         // Never expose unfiltered Smartschool log lines containing pupil names or usernames.
         if ($key === 'student_sync') {
             if (preg_match('/Klaar\.\s*Processed=(\d+),\s*created=(\d+),\s*updated=(\d+),\s*classes_created=(\d+),\s*deactivated=(\d+),(?:\s*reactivated=\d+,\s*pending_missing=\d+,)?\s*scancodes_updated=(\d+),\s*scancodes_missing=(\d+),\s*scancodes_conflicts=(\d+),(?:\s*stamnummers_received=\d+,\s*informatnummers_received=\d+,\s*identifier_conflicts=\d+,)?\s*failed_classes=(\d+),\s*empty_classes=(\d+)/', $output, $m)) {
-                return "Verwerkt: {$m[1]}; nieuw: {$m[2]}; bijgewerkt: {$m[3]}; nieuwe klassen: {$m[4]}; gedeactiveerd: {$m[5]}; QR-codes bijgewerkt: {$m[6]}; ontbrekende QR-codes: {$m[7]}; conflicten: {$m[8]}; mislukte klassen: {$m[9]}; lege klassen: {$m[10]}.".($m[10]>0 && preg_match('/^EMPTY_VERIFIED='.$m[10].'\\s*$/m',$output) ? ' Lege klassen gecontroleerd.' : (str_contains($output,'EMPTY_UNVERIFIED') ? ' Lege klas met actieve leerlingen of ontbrekende koppeling. Deactivering geblokkeerd.' : ''));
+                $summary="Verwerkt: {$m[1]}; nieuw: {$m[2]}; bijgewerkt: {$m[3]}; nieuwe klassen: {$m[4]}; gedeactiveerd: {$m[5]}; QR-codes bijgewerkt: {$m[6]}; ontbrekende QR-codes: {$m[7]}; conflicten: {$m[8]}; mislukte klassen: {$m[9]}; lege klassen: {$m[10]}.".($m[10]>0 && preg_match('/^EMPTY_VERIFIED='.$m[10].'\\s*$/m',$output) ? ' Lege klassen gecontroleerd.' : (str_contains($output,'EMPTY_UNVERIFIED') ? ' Lege klas met actieve leerlingen of ontbrekende koppeling. Deactivering geblokkeerd.' : ''));
+                $accounts=$this->accountChangeDetails($output);
+                return $summary.($accounts?"\n".$accounts:'');
             }
             return 'Leerlingensync uitgevoerd; resultaat controleren in serverlog.';
         }
@@ -188,8 +201,10 @@ class RunScheduledTask extends Command
             return $summary ? implode('; ',$summary).'. Controleer het log bij waarschuwingen.' : 'Geen bevestigde koppelingen opgeslagen; controleer het serverlog.';
         }
         if ($key === 'staff_sync') {
-            if (preg_match('/Nieuw:\s*(\d+).*?Bijwerken:\s*(\d+).*?Uitschakelen:\s*(\d+)/u', $output, $m)) {
-                return "Synchronisatie: {$m[1]} nieuw, {$m[2]} bij te werken, {$m[3]} inactief te markeren.";
+            if (preg_match('/Nieuw:\\s*(\\d+).*?Bijwerken:\\s*(\\d+).*?Uitschakelen:\\s*(\\d+)/u', $output, $m)) {
+                $summary="Synchronisatie: {$m[1]} nieuw, {$m[2]} bij te werken, {$m[3]} inactief te markeren.";
+                $accounts=$this->accountChangeDetails($output);
+                return $summary.($accounts?"\n".$accounts:'');
             }
             return 'Personeelssync uitgevoerd; controleer de beveiligde serverlog.';
         }
