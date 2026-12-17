@@ -14,9 +14,11 @@ final class AdNightlyCandidates
                 && !empty($settings['ad_create'])?'create':null;
         }
         $password=in_array('Wachtwoordopties corrigeren',$actions,true);
-        $move=false;
+        $organization=array_intersect($actions,['Functie wijkt af','Afdeling wijkt af','Bedrijf wijkt af','Beschrijving wijkt af']);
+        if ($organization && empty($settings['check_organization'])) return null;
+        $move=(bool)$organization;
         foreach ($actions as $action) {
-            if ($action==='Wachtwoordopties corrigeren') continue;
+            if ($action==='Wachtwoordopties corrigeren' || in_array($action,['Functie wijkt af','Afdeling wijkt af','Bedrijf wijkt af','Beschrijving wijkt af'],true)) continue;
             if (in_array($action,['OU controleren / verplaatsen','Klaslidmaatschap controleren / toevoegen'],true) || str_starts_with($action,'Oude klasgroep controleren: ')) {$move=true;continue;}
             return null;
         }
