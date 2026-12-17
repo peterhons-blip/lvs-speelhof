@@ -31,9 +31,9 @@ try {
     $g=$groups[0]
     }
     $sam=[string]$c.username; $upn=[string]$c.upn
-    $matches=@(Get-ADUser -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth -Properties memberOf,UserPrincipalName,pwdLastSet,PasswordNeverExpires)
+    $matches=@(Get-ADUser -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn} -SearchBase $c.domain_dn -Server $server @auth -Properties memberOf,UserPrincipalName,pwdLastSet,PasswordNeverExpires,title,department,company,description)
     if ($c.linked_guid) {
-        $linked=Get-ADUser -Identity ([guid]$c.linked_guid) -Server $server @auth -Properties memberOf,UserPrincipalName,pwdLastSet,PasswordNeverExpires
+        $linked=Get-ADUser -Identity ([guid]$c.linked_guid) -Server $server @auth -Properties memberOf,UserPrincipalName,pwdLastSet,PasswordNeverExpires,title,department,company,description
         if (@($matches | Where-Object {$_.ObjectGUID -ne $linked.ObjectGUID}).Count -gt 0) { throw 'identity conflict' }
         $matches=@($linked)
     }
@@ -98,7 +98,7 @@ try {
         $stage='move'
         if (!$source.EndsWith(",$target",[StringComparison]::OrdinalIgnoreCase)) { Move-ADObject -Identity $u.ObjectGUID -TargetPath $target -Server $server @auth }
         $stage='add group'
-        $u=Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties memberOf,pwdLastSet,PasswordNeverExpires
+        $u=Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties memberOf,pwdLastSet,PasswordNeverExpires,title,department,company,description
         if ($u.memberOf -notcontains $g.DistinguishedName) { Add-ADGroupMember -Identity $g.ObjectGUID -Members $u.ObjectGUID -Server $server @auth }
         $stage='remove old group'
         foreach ($dn in $old) { Remove-ADGroupMember -Identity $dn -Members $u.ObjectGUID -Server $server @auth -Confirm:$false }
@@ -106,20 +106,6 @@ try {
     if ($c.operation -eq 'transfer') {
         $stage='department'
         if ($c.department) { Set-ADUser -Identity $u.ObjectGUID -Server $server @auth -Department $c.department }
-    }
-    if ($c.operation -ne 'create' -and $c.check_organization) {
-        $stage='organization attributes'
-        $attributeMap=@{title='Title';department='Department';company='Company';description='Description'}
-        foreach ($key in $attributeMap.Keys) {
-            $value=[string]$c.$key
-            if ([string]$u.$($attributeMap[$key]) -cne $value) {
-                if ($value.Length -eq 0) {
-                    Set-ADUser -Identity $u.ObjectGUID -Server $server @auth -Clear $attributeMap[$key]
-                } else {
-                    Set-ADUser -Identity $u.ObjectGUID -Server $server @auth -Replace @{$attributeMap[$key]=$value}
-                }
-            }
-        }
     }
     if ($c.operation -ne 'create' -and ($c.operation -eq 'password_options' -or $c.check_password_options)) {
         $stage='account options'
@@ -134,18 +120,13 @@ try {
         }
     }
     $stage='verify'
-    $final=Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties memberOf,pwdLastSet,PasswordNeverExpires
+    $final=Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties memberOf,pwdLastSet,PasswordNeverExpires,title,department,company,description
     if ($c.operation -ne 'password_options' -and (!$final.DistinguishedName.EndsWith(",$target",[StringComparison]::OrdinalIgnoreCase) -or $final.memberOf -notcontains $g.DistinguishedName)) { throw 'verify' }
     if ($c.operation -eq 'password_options' -or ($c.operation -in @('move','transfer','reactivate') -and $c.check_password_options)) {
         if (!(InScope $final.DistinguishedName) -or [bool]$final.PasswordNeverExpires -ne [bool]$c.never_expires -or (([string]$final.pwdLastSet -eq '0') -ne [bool]$c.change_password)) { throw 'verify password options' }
     }
     if ($c.operation -in @('move','transfer','reactivate')) {
         foreach ($dn in $old) { if ($final.memberOf -contains $dn) { throw 'verify old class membership' } }
-    }
-    if ($c.operation -ne 'create' -and $c.check_organization) {
-        foreach ($key in @('title','department','company','description')) {
-            if ([string]$final.$($attributeMap[$key]) -cne [string]$c.$key) { throw 'verify organization attributes' }
-        }
     }
     if ($c.operation -eq 'reactivate') {
         if ($final.Enabled) { throw 'unexpected enabled account' }
