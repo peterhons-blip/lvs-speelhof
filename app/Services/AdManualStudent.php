@@ -65,7 +65,7 @@ final class AdManualStudent
             'upn'=>$username.'@'.$config['upn_suffix'],'name'=>trim($student->voornaam.' '.$student->naam),'first'=>$student->voornaam,'last'=>$student->naam,
             'target'=>$target,'group'=>$group,'known_groups'=>$knownGroups,'operation'=>$operation,'apply'=>$apply,'expected'=>$expected,
             'title'=>$config['title'],'department'=>$config['department'],'company'=>$config['company'],'description'=>$config['description'],
-            'check_password_options'=>(bool)$config['check_password_options'],'change_password'=>$config['change_password'],'never_expires'=>$config['password_never_expires'],'cannot_change'=>$config['cannot_change_password'],
+            'check_password_options'=>(bool)$config['check_password_options'],'check_organization'=>(bool)$config['check_organization'],'change_password'=>$config['change_password'],'never_expires'=>$config['password_never_expires'],'cannot_change'=>$config['cannot_change_password'],
             'enabled'=>$config['account_enabled'],'expiry'=>$config['account_expiry']];
         if ($operation==='password_options' && (empty($config['check_password_options']) || $external!==null)) throw new \RuntimeException('Wachtwoordcontrole niet ingeschakeld.');
         $link=$external===null?DB::table('ad_student_links')->where('school_id',SchoolContext::id())->where('student_id',$id)->first():null;
