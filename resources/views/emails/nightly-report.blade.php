@@ -21,7 +21,7 @@
 @if(count($items)>1)<h2 style="margin:6px 0;font-size:17px">{{ $item['title'] }}</h2>@endif
 <div style="font-size:13px;color:#516779;line-height:1.7">{{ $item['timing'] }}</div>
 @if($item['detail'])
-<div style="margin-top:9px;font-size:15px;line-height:1.6">{{ $item['detail'] }}</div>
+<div style="margin-top:9px;font-size:14px;line-height:1.6;white-space:pre-line;overflow-wrap:anywhere">{{ $item['detail'] }}</div>
 @endif
 </td></tr>
 @endforeach
