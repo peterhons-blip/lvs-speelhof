@@ -255,7 +255,7 @@
     <p>Standaard AD-attributen voor deze school.</p>
     <div class="ad-form-grid">
     @foreach(['title'=>'Functie','department'=>'Afdeling','company'=>'Bedrijf'] as $key=>$label)
-    <div class="library-field"><label for="ad-org-{{ $key }}">{{ $label }}</label><input id="ad-org-{{ $key }}" name="{{ $key }}" value="{{ $config[$key] }}" maxlength="{{ $key==='description'?256:64 }}"></div>
+    <div class="library-field"><label for="ad-org-{{ $key }}">{{ $label }}</label><input id="ad-org-{{ $key }}" name="{{ $key }}" value="{{ $config[$key] }}" maxlength="64"></div>
     @endforeach
     </div>
     <label class="ad-option"><input type="checkbox" name="check_organization" value="1" @checked($config['check_organization'])><span>Functie, afdeling, bedrijf en de automatisch bepaalde beschrijving van bestaande accounts controleren en corrigeren na expliciete bevestiging</span></label>
