@@ -28,8 +28,12 @@ final class AdUnknownAccounts
             $year=AdStudentPreview::campusYear($u['dn'],$cfg['student_ou']);
             $archived=str_ends_with(mb_strtolower($u['dn']),','.mb_strtolower(AdSchoolScope::archive($cfg,SchoolContext::id())));
             if (!in_array($year,$years,true) && !($archived && $decision && $decision->status==='archived')) continue;
-            $local=$names->get($sam,collect())->concat($names->get(explode('@',$upn)[0],collect()))->unique('id');
-            if ($local->isNotEmpty() || in_array($guid,$links,true)) continue;
+            $local=$names->get($sam,collect())->concat($names->get(explode('@',$upn)[0],collect()));
+            // New AD accounts use the first 20 characters of a longer LVS username.
+            // Treat one unique same-school match as already accounted for.
+            $truncated=$students->filter(fn($s)=>(int)$s->schoolid===SchoolContext::id() && AdUsername::forStudent((string)$s->gebruikersnaam)===$sam);
+            $local=$local->concat($truncated)->unique('id');
+            if ($local->count()===1 || in_array($guid,$links,true)) continue;
             $candidates=$students->filter(fn($a)=>(bool)AdIdentity::candidates([$u],(string)$a->voornaam,(string)$a->naam));
             $reasons=[];
             if (!preg_match('/^[a-z0-9._-]{1,20}$/D',$sam) || $upn!==$sam.'@'.mb_strtolower($cfg['upn_suffix'])) $reasons[]='Gebruikersnaam of UPN wijkt af';
