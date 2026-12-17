@@ -81,7 +81,7 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
         Route::delete('/{id}/bijlagen/{attachment}', [\App\Http\Controllers\EmaController::class,'removeAttachment'])->whereNumber(['id','attachment'])->name('attachments.remove');
     });
     Route::get('/logs', [\App\Http\Controllers\PortalLogsController::class,'index'])->name('logs.index');
-    Route::get('/logs/{section}', [\App\Http\Controllers\PortalLogsController::class,'show'])->whereIn('section',['aanmeldingen','beheer','email','smartschool','synchronisaties','taken','systeemfouten','bibliotheek'])->name('logs.show');
+    Route::get('/logs/{section}', [\App\Http\Controllers\PortalLogsController::class,'show'])->whereIn('section',['aanmeldingen','beheer','email','smartschool','synchronisaties','taken','systeemfouten','bibliotheek','nieuwe-accounts'])->name('logs.show');
     Route::get('/mijn-bibliotheek', [\App\Http\Controllers\ExternalPortalController::class,'staff'])->name('personal-library.index');
     Route::post('/mijn-bibliotheek/aanvragen', [\App\Http\Controllers\ExternalLibraryWorkflowController::class,'submitStaff'])->middleware('throttle:20,1')->name('personal-library.submit');
     Route::post('/beheer/preview/{staff}', [\App\Http\Controllers\PortalPreviewController::class,'start'])->whereNumber('staff')->name('portal-preview.start');

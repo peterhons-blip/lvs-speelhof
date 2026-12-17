@@ -43,6 +43,10 @@ final class AdNightlyPreview extends Command {
                 }
             }
             if (!$settings['ad_apply']) {
+                foreach ($report['rows'] as $candidate) {
+                    if (in_array('Account niet gevonden in AD-domein',$candidate['actions']??[],true))
+                        \App\Services\PortalActivityLog::newAccount((int)$candidate['id'],'AD-account ontbreekt; enkel testsynchronisatie, geen aanmaak','Active Directory',409);
+                }
                 $this->line("AD_DEPARTURES wachtend=$departurePending geblokkeerd=0");
                 $this->line('AD_PREVIEW leerlingen='.count($report['rows']).' aandacht='.$issues.' accounts='.(int)$report['ad_count'].' wijzigingen=0');
                 if ($issues) $this->warn('WAARSCHUWING: AD-aandachtspunten aanwezig.');
@@ -91,11 +95,24 @@ final class AdNightlyPreview extends Command {
                 if ($failed) break;
                 if (!$candidate['actions']) continue;
                 $operation=AdNightlyCandidates::operation($candidate['actions'],$settings);
-                if (!$operation || $created+$moved+$transferred+$passwords+$structures+$reactivated >= $limit || microtime(true)>=$deadline) {$skipped++;continue;}
+                $needsAccount=in_array('Account niet gevonden in AD-domein',$candidate['actions'],true);
+                if (!$operation || $created+$moved+$transferred+$passwords+$structures+$reactivated >= $limit || microtime(true)>=$deadline) {
+                    if ($needsAccount) \App\Services\PortalActivityLog::newAccount((int)$candidate['id'],
+                        !$operation?'AD-aanmaak niet toegestaan of identiteit vereist controle':'AD-aanmaak overgeslagen: nachtlimiet of tijdslimiet bereikt','Active Directory',409);
+                    $skipped++;continue;
+                }
                 $fresh=NightlyReport::settings($school);
                 if (!$fresh['ad_enabled'] || !$fresh['ad_apply'] || AdNightlyCandidates::operation($candidate['actions'],$fresh)!==$operation || (int)$fresh['ad_limit']!==$limit) throw new \RuntimeException('settings changed');
-                $plan=AdManualStudent::run($cfg,(int)$candidate['id'],$operation);
-                if ($plan['status']!=='preview') {$skipped++;continue;}
+                try {
+                    $plan=AdManualStudent::run($cfg,(int)$candidate['id'],$operation);
+                } catch (\Throwable $e) {
+                    if ($operation==='create') \App\Services\PortalActivityLog::newAccount((int)$candidate['id'],'AD-aanmaak gestopt tijdens voorafgaande controle','Active Directory',409);
+                    throw $e;
+                }
+                if ($plan['status']!=='preview') {
+                    if ($operation==='create') \App\Services\PortalActivityLog::newAccount((int)$candidate['id'],'AD-aanmaak niet goedgekeurd bij voorafgaande controle','Active Directory',409);
+                    $skipped++;continue;
+                }
                 $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>$school,'actor_id'=>0,'student_id'=>$candidate['id'],'operation'=>$operation,'status'=>'started','created_at'=>now(),'updated_at'=>now()]);
                 try {$result=AdManualStudent::run($cfg,(int)$candidate['id'],$operation,true,$plan['hash']);}
                 catch (\Throwable $e) {$result=['status'=>'unconfirmed','stage'=>'exception'];}

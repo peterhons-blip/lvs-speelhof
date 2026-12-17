@@ -91,18 +91,28 @@ final class StudentAccessLetters
     {
         $result=['sent'=>0,'review'=>0,'queued'=>0,'baseline'=>false];
         if (!app()->environment('production') || !app()->runningInConsole()
-            || !app(SchoolPortalSettings::class)->externalMessagesAllowed() || !Schema::hasTable('student_access_letters')) return $result;
+            || !app(SchoolPortalSettings::class)->externalMessagesAllowed() || !Schema::hasTable('student_access_letters')) {
+            foreach ($newIds as $id) PortalActivityLog::newAccount($id,'Automatische verwerking niet vrijgegeven','Smartschool',409);
+            return $result;
+        }
         $mode=self::prepareAutomaticBatch($classCodes);
-        if ($mode==='disabled') return $result;
+        if ($mode==='disabled') {
+            foreach ($newIds as $id) PortalActivityLog::newAccount($id,'Automatische aanmeldbrieven uitgeschakeld','Smartschool',409);
+            return $result;
+        }
         self::registerExisting();
         if ($mode==='baseline') {
             // A changed scope, recipient, or lost baseline requires fresh review of any previous queue.
             DB::table('student_access_letters')->where('school_id',SchoolContext::id())->where('status','queued')
                 ->update(['status'=>'review','updated_at'=>now()]);
+            foreach ($newIds as $id) PortalActivityLog::newAccount($id,'Eerste volledige synchronisatie of gewijzigde instellingen; handmatige controle vereist','Smartschool',409);
             $result['baseline']=true;
             return $result;
         }
         self::enqueue($newIds);
+        foreach ($newIds as $id) {
+            if (self::status($id)?->status==='queued') PortalActivityLog::newAccount($id,'In wachtlijst voor automatische wachtwoorden en aanmeldbrieven');
+        }
         foreach (self::queuedIds() as $studentId) {
             try {
                 self::issue((int)$studentId,'all',true,null);
@@ -111,6 +121,7 @@ final class StudentAccessLetters
                 // A failed attempt is not automatically repeated. Preserve started/unconfirmed states.
                 DB::table('student_access_letters')->where(['school_id'=>SchoolContext::id(),'student_id'=>$studentId,'status'=>'queued'])
                     ->update(['status'=>'review','updated_at'=>now()]);
+                PortalActivityLog::newAccount((int)$studentId,'Automatische poging gestopt; geen automatische herhaling','Smartschool',409);
                 $result['review']++;
             }
         }
@@ -365,6 +376,12 @@ final class StudentAccessLetters
         $slots=match($scope){'student'=>[0],'parents'=>[1,2],'all'=>[0,1,2],default=>throw new \InvalidArgumentException('Ongeldige selectie.')};
         $school=SchoolContext::id();
         $locks=[];
+        $phase='Accountvergrendeling';
+        $writesStarted=false;
+        $log=static function(string $event,string $type='Smartschool',int $status=0) use ($actor,$studentId): void {
+            if ($actor===null) PortalActivityLog::newAccount($studentId,$event,$type,$status);
+        };
+        $log('Automatische verwerking gestart');
         try {
             // Share the co-account write lock with the existing co-account editor.
             foreach ($slots as $slot) {
@@ -372,16 +389,20 @@ final class StudentAccessLetters
                 if (!$lock->get()) throw new \RuntimeException('Er loopt al een accountwijziging.');
                 $locks[]=$lock;
             }
+            $phase='LVS-leerlingidentiteit';
             $student=self::student($studentId);
             if (!$student || trim((string)$student->gebruikersnaam)==='' || DB::table('leerlingen')->where('schoolid',$school)->where('gebruikersnaam',$student->gebruikersnaam)->count()!==1) {
                 throw new \RuntimeException('Leerlingidentiteit niet eenduidig.');
             }
+            $phase='Nieuwe inschrijving, bestaande identiteit of andere campus';
             $cfg=self::settings();
             if ($actor===null && (!$mail || $scope!=='all' || !app()->runningInConsole()
                 || !self::automaticReady(app(SchoolPortalSettings::class)->sync()['class_codes'])
                 || !self::automaticCandidate($studentId))) {
                 throw new \RuntimeException('Automatische aanmeldbrief vereist controle.');
             }
+            $log('LVS-identiteit en registratie gecontroleerd','LVS',200);
+            $phase='Afdrukmailbox en SMTP';
             $recipient=$cfg['recipient'];
             if ($mail && !filter_var($recipient,FILTER_VALIDATE_EMAIL)) throw new \RuntimeException('Stel eerst het afdrukmailadres in.');
             // Check that the exact school SMTP transport is usable before changing passwords.
@@ -390,16 +411,23 @@ final class StudentAccessLetters
                 if (empty($smtp['host']) || empty($smtp['from_address'])) throw new \RuntimeException('Stel eerst SMTP in.');
                 SchoolConnections::checkSmtp($smtp);
             }
+            if ($mail) $log('SMTP-verbinding gecontroleerd','E-mail',200);
+            $phase='Briefinstellingen en Smartschool-identiteit';
             [$schoolName,$platform,$signer,$contact,$logo,$footer]=self::stationery();
             $soap=app(SmartschoolSoap::class);
             $details=self::readActiveDetails($soap,$student->gebruikersnaam);
+            $phase='Co-accountplaatsen niet actief of niet aantoonbaar vrij';
             $activate=self::coAccountsToActivate($details,$slots,$actor===null || $allowActivation,$actor===null);
+            $phase='Leeftijd of contactbeperkingen bij nieuwe co-accounttoegang';
             if ($actor===null && $activate && !self::automaticFreeAccountAllowed($student,$details))
                 throw new \RuntimeException('Nieuwe co-accounttoegang vereist controle van leeftijd of contactbeperkingen.');
+            $phase='Smartschool-rol of eerdere aanmeldingen niet bevestigd';
             if ($actor===null && (!in_array(strtolower(trim((string)($details['basisrol']??''))),['1','leerling','student'],true)
                 || !self::unusedAccounts($details))) {
                 throw new \RuntimeException('Automatische aanmeldbrief vereist controle van eerdere aanmeldingen.');
             }
+            $log('Smartschool-identiteit, accountplaatsen en eerdere aanmeldingen gecontroleerd','Smartschool',200);
+            $phase='Wachtwoordgeneratie en PDF-opmaak';
             $passwords=StudentAccessLetterPassword::forSlots((string)$student->naam,(string)$student->voornaam,$slots);
             // Build PDFs first. Encoding/layout failures must never cause a password reset.
             $args=[$student,$schoolName,$platform,$signer,$contact];
@@ -407,6 +435,8 @@ final class StudentAccessLetters
             $pdf=StudentAccessLetterPdf::render(...[...$args,$passwords,$logo,$footer,$template]);
             $attachments=$mail?StudentAccessLetterPdf::attachments(...[...$args,$passwords,$logo,$footer,$template]):[];
             $message=$mail?self::mailMessage($student,$schoolName,$scope,$recipient,$attachments):null;
+            $log('PDF-aanmeldbrieven voorbereid'.($mail?' ('.count($attachments).' bijlagen)':''),'PDF',200);
+            $phase='Registratie verwerkingsstatus';
             $key=['school_id'=>$school,'student_id'=>$studentId];
             $start=['status'=>'started','scope'=>$scope,'actor_id'=>$actor,'confirmed_slots'=>0,'processed_at'=>null,'updated_at'=>now()];
             if ($actor===null) {
@@ -420,16 +450,22 @@ final class StudentAccessLetters
             $confirmed=0;
             try {
                 // Save before making any external changes. Until all writes are confirmed the codes are inaccessible.
+                $phase='Tijdelijke codes versleuteld bewaren';
                 StudentAccessLetterCodes::save($studentId,(string)$student->gebruikersnaam,$scope,$passwords);
                 foreach ($slots as $slot) {
+                    $account=$slot===0?'Hoofdaccount':'Co-account '.$slot;
+                    $phase=$account.' controleren en wachtwoord instellen';
                     if (in_array($slot,$activate,true)) {
                         // Recheck the slot immediately before changing its credentials.
                         $current=self::readActiveDetails($soap,$student->gebruikersnaam);
                         if (!self::freeCoAccount($current,$slot,$actor===null) || ($actor===null && !self::automaticFreeAccountAllowed($student,$current)))
                             throw new \RuntimeException('Accountplaats gewijzigd.');
                     }
+                    $writesStarted=true;
                     $soap->setAccessLetterPassword($student->gebruikersnaam,$slot,$passwords[$slot]);
+                    $log($account.': wachtwoord ingesteld','Smartschool',200);
                     if (in_array($slot,$activate,true)) {
+                        $phase=$account.' activeren';
                         // Some Smartschool environments may activate a free account on password write.
                         $current=self::readActiveDetails($soap,$student->gebruikersnaam);
                         if (($current['status'.$slot]??null)!=='actief') {
@@ -439,12 +475,17 @@ final class StudentAccessLetters
                             $current=self::readActiveDetails($soap,$student->gebruikersnaam);
                         }
                         if (($current['status'.$slot]??null)!=='actief') throw new \RuntimeException('Activering niet bevestigd.');
+                        $log($account.': activering bevestigd','Smartschool',200);
                     }
+                    $phase=$account.' resultaat registreren';
                     DB::table('student_access_letters')->where($key)->update(['confirmed_slots'=>++$confirmed,'updated_at'=>now()]);
                 }
                 if ($mail) {
+                    $phase='E-mail verzenden';
                     SchoolConnections::sendCredentialLetter($school,$message);
+                    $log('E-mail met PDF-brieven aangeboden aan SMTP','E-mail',200);
                 }
+                $phase='Eindstatus opslaan';
                 DB::table('student_access_letters')->where($key)->update(['status'=>$mail?'mailed':'downloaded','processed_at'=>now(),'updated_at'=>now()]);
             } catch (\Throwable) {
                 // Do not keep a set containing codes which were never fully confirmed.
@@ -455,7 +496,12 @@ final class StudentAccessLetters
                 DB::table('student_access_letters')->where($key)->update(['status'=>'unconfirmed','processed_at'=>now(),'updated_at'=>now()]);
                 throw new \RuntimeException('Niet volledig bevestigd. Er kunnen wachtwoorden gewijzigd zijn. Controleer Smartschool en de afdrukmailbox voordat je opnieuw begint.');
             }
+            $log('Automatische verwerking afgerond','LVS',200);
             return $mail?null:$pdf;
+        } catch (\Throwable $e) {
+            // Fixed phase only: never expose exception text, passwords or contact details.
+            $log('Gestopt bij: '.$phase,'Smartschool',$writesStarted?500:409);
+            throw $e;
         } finally {
             unset($passwords,$pdf,$attachments,$message);
             foreach (array_reverse($locks) as $lock) $lock->release();

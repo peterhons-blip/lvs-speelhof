@@ -22,6 +22,12 @@ class PortalActivityLog
         }
     }
 
+    /** Automatic onboarding: only local student ID, fixed action description and outcome. */
+    public static function newAccount(int $studentId, string $event, string $type = 'Smartschool', int $status = 0): void
+    {
+        self::record('new_accounts', $event, (string)$studentId, $type, $status);
+    }
+
     public function recent(string $kind): array
     {
         $rows = [];

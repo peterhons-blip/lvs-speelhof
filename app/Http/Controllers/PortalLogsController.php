@@ -15,6 +15,7 @@ class PortalLogsController extends Controller
         'email'=>'Verzonden e-mails','smartschool'=>'Verzonden Smartschool-berichten',
         'synchronisaties'=>'Synchronisatiegeschiedenis','taken'=>'Geplande taken',
         'systeemfouten'=>'Systeemfouten','bibliotheek'=>'Bibliotheekhistoriek',
+        'nieuwe-accounts'=>'Nieuwe accounts',
     ];
 
     public const SECTION_PERMISSIONS = [
@@ -22,6 +23,7 @@ class PortalLogsController extends Controller
         'email'=>'logs.email.view', 'smartschool'=>'logs.smartschool.view',
         'synchronisaties'=>'logs.sync.view', 'taken'=>'logs.tasks.view',
         'systeemfouten'=>'logs.errors.view', 'bibliotheek'=>'logs.library.view',
+        'nieuwe-accounts'=>'logs.sync.view',
     ];
 
     public static function canOpen(Request $request, LibraryAccess $access): bool
@@ -35,7 +37,7 @@ class PortalLogsController extends Controller
     {
         if (!self::canOpen($request, $access)) return [];
         return array_filter(self::SECTIONS, fn($key) =>
-            $access->has($request, self::SECTION_PERMISSIONS[$key]) && ($key!=='systeemfouten' || \App\Services\SchoolContext::mayViewPlatformOperations($access->staffId($request)??0)), ARRAY_FILTER_USE_KEY);
+            $access->has($request, self::SECTION_PERMISSIONS[$key]) && ($key!=='nieuwe-accounts' || $access->role($request)==='ict_coordinator') && ($key!=='systeemfouten' || \App\Services\SchoolContext::mayViewPlatformOperations($access->staffId($request)??0)), ARRAY_FILTER_USE_KEY);
     }
 
     private function authorizeLogs(Request $request, LibraryAccess $access): void
@@ -66,8 +68,38 @@ class PortalLogsController extends Controller
         return $rows;
     }
 
+    private function newAccountRows(PortalActivityLog $activity): array
+    {
+        $school=\App\Services\SchoolContext::id();
+        $rows=[];
+        foreach ($activity->recent('new_accounts') as [$time,$id,$type,$event,$status]) {
+            if (!ctype_digit($id) || (int)$id<1) continue;
+            $rows[]=[$time,(int)$id,$type,$event,match($status) {
+                '200'=>'Gelukt', '409'=>'Te controleren', '500'=>'Niet bevestigd', default=>'In verwerking',
+            }];
+        }
+        // Existing AD history already records the outcome of actual nightly account creations.
+        if (Schema::hasTable('ad_batch_history')) {
+            foreach (DB::table('ad_batch_history')->where('school_id',$school)->where('actor_id',0)
+                ->where('operation','create')->where('updated_at','>=',now()->subDays(30))
+                ->orderByDesc('updated_at')->orderByDesc('id')->limit(500)
+                ->get(['student_id','status','updated_at']) as $item) {
+                $rows[]=[$item->updated_at,(int)$item->student_id,'Active Directory','Nieuw AD-account aanmaken',match($item->status) {
+                    'success'=>'Gelukt','started'=>'Gestart · controle vereist','failed'=>'Mislukt',default=>'Niet bevestigd',
+                }];
+            }
+        }
+        usort($rows,fn($a,$b)=>strcmp((string)$b[0],(string)$a[0]));
+        return array_slice($rows,0,500);
+    }
+
     private function summarize(string $section, PortalActivityLog $activity): array
     {
+        if ($section==='nieuwe-accounts') {
+            $rows=$this->newAccountRows($activity);
+            return ['count'=>count($rows),'latest'=>$rows[0][0]??null,'scope'=>'Recente stappen (max. 500, 30 dagen)',
+                'secondary'=>null,'available'=>true];
+        }
         if (in_array($section,['aanmeldingen','beheer','systeemfouten'],true)) {
             $rows=$section==='systeemfouten' ? $this->recentErrors() : $activity->recent($section==='aanmeldingen'?'login':'management');
             return [
@@ -120,9 +152,25 @@ class PortalLogsController extends Controller
         abort_unless(isset(self::SECTIONS[$section]),404);
         $access->requirePermission($request, self::SECTION_PERMISSIONS[$section]);
         abort_if($section==='systeemfouten' && !\App\Services\SchoolContext::mayViewPlatformOperations($access->staffId($request)??0),403);
+        abort_if($section==='nieuwe-accounts' && $access->role($request)!=='ict_coordinator',403);
         $title=self::SECTIONS[$section];
         $headers=[]; $rows=[]; $note=''; $pagination=null;
-        if (in_array($section,['aanmeldingen','beheer'],true)) {
+        if ($section==='nieuwe-accounts') {
+            $headers=['Tijdstip','Leerling','Onderdeel','Actie / controle','Resultaat'];
+            $filters=$request->validate(['q'=>'nullable|string|max:120','date'=>'nullable|date_format:Y-m-d']);
+            $events=$this->newAccountRows($activity);
+            $ids=array_values(array_unique(array_column($events,1)));
+            $students=$ids?DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())
+                ->whereIn('id',$ids)->get(['id','voornaam','naam','gebruikersnaam'])->keyBy('id'):collect();
+            foreach ($events as [$time,$id,$type,$event,$status]) {
+                $student=$students->get($id);
+                $label=$student?trim($student->voornaam.' '.$student->naam).' · '.$student->gebruikersnaam:'Leerling #'.$id;
+                if (!empty($filters['date']) && !str_starts_with((string)$time,$filters['date'])) continue;
+                if (!empty($filters['q']) && mb_stripos($label,$filters['q'])===false) continue;
+                $rows[]=[$time,$label,$type,$event,$status];
+            }
+            $note='Automatische verwerking per leerling bij de synchronisatie (ook handmatig gestarte synchronisaties), inclusief nachtelijke AD-aanmaakacties en controles. Maximaal 500 stappen uit 30 dagen; Smartschool-details worden vanaf deze update geregistreerd. Geen wachtwoorden in de logs. Aangeboden aan SMTP betekent niet gegarandeerd bezorgd.';
+        } elseif (in_array($section,['aanmeldingen','beheer'],true)) {
             $headers=['Tijdstip','Gebruiker','Account / context','Gebeurtenis','HTTP-status'];
             $rows=$activity->recent($section==='aanmeldingen'?'login':'management');
             $note='Nieuwe registratie vanaf installatie, maximaal 500 recente gebeurtenissen uit 30 dagen. Beheershistoriek registreert verzoeken en HTTP-resultaat, niet bewezen veldwijzigingen. Mislukte Smartschool-aanmeldingen buiten het LVS zijn niet zichtbaar.';

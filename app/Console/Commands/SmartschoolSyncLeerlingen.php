@@ -338,13 +338,17 @@ class SmartschoolSyncLeerlingen extends Command
                     }
                     foreach ($identifiers as $column=>$value) $leerling->{$column}=$value;
                     $leerling->save();
+                    \App\Services\PortalActivityLog::newAccount((int)$leerling->id,'Nieuwe leerling opgeslagen in LVS','LVS',200);
                     try {
                         if (\App\Services\StudentAccessLetters::trackNew((int)$leerling->id)) {
                             $registeredLetters++;
                             // The live detail response must confirm the role before automatic issuance.
                             $newLetterIds[]=(int)$leerling->id;
+                        } else {
+                            \App\Services\PortalActivityLog::newAccount((int)$leerling->id,'Geen nieuwe registratie voor aanmeldbrieven (uitgeschakeld of reeds geregistreerd)','LVS',409);
                         }
                     } catch (\Throwable) {
+                        \App\Services\PortalActivityLog::newAccount((int)$leerling->id,'Registratie aanmeldbrieven niet bevestigd','LVS',500);
                         $this->warn('Nieuwe leerling opgeslagen; registratie voor aanmeldbrieven niet bevestigd.');
                     }
 
@@ -481,9 +485,11 @@ class SmartschoolSyncLeerlingen extends Command
                     $this->info('Aanmeldbrieven: '.$letters['sent'].' automatisch verzonden, '.$letters['queued'].' in wachtlijst, '.$letters['review'].' pogingen ter controle.');
                 }
             } catch (\Throwable) {
+                foreach ($newLetterIds as $id) \App\Services\PortalActivityLog::newAccount($id,'Automatische verwerking niet volledig bevestigd; controleer de status','LVS',500);
                 $this->warn('Automatische aanmeldbrieven niet volledig bevestigd. Controleer de historiek; geen automatische herhaling van onzekere resets.');
             }
         } elseif (!$dryRun && $registeredLetters) {
+            foreach ($newLetterIds as $id) \App\Services\PortalActivityLog::newAccount($id,'Onvolledige of onzekere synchronisatie; handmatige controle vereist','LVS',409);
             $this->warn('Aanmeldbrieven: onvolledige of onzekere synchronisatie; alle nieuwe registraties blijven ter controle.');
         }
 

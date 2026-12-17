@@ -19,6 +19,19 @@ final class StudentAccessLettersTest extends TestCase
         app(SchoolContext::class)->bind(2);
     }
 
+    public function test_new_account_log_records_only_school_local_id_and_action(): void
+    {
+        $logger=\Mockery::mock(\Psr\Log\LoggerInterface::class);
+        $logger->shouldReceive('info')->once()->with('portal_activity',[
+            'school_id'=>2,'kind'=>'new_accounts','event'=>'Hoofdaccount: wachtwoord ingesteld',
+            'actor'=>'42','type'=>'Smartschool','status'=>200,
+        ]);
+        \Illuminate\Support\Facades\Log::shouldReceive('build')->once()->with(\Mockery::on(
+            fn(array $config)=>$config['driver']==='daily' && str_ends_with($config['path'],'portal-activity-school-2.log')
+        ))->andReturn($logger);
+        \App\Services\PortalActivityLog::newAccount(42,'Hoofdaccount: wachtwoord ingesteld','Smartschool',200);
+    }
+
     public function test_campus_template_and_defaults_are_school_scoped(): void
     {
         self::assertSame('tichelrij',StudentAccessLetters::letterTemplate());
