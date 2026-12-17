@@ -28,9 +28,11 @@ final class AdRetry
         // Only a prerequisite failure before AD writes qualifies. Never clear a reservation.
         $zero = 'AD: 0 accounts aangemaakt, 0 klascorrecties, 0 wachtwoordopties, 0 structuuronderdelen, 1 fouten of veiligheidsstops, 0 overgeslagen. Controleer historiek bij problemen. Campusovergangen: 0 uitgevoerd.';
         $original = $students->first();
+        $originalSummary=explode("\n",(string)$original->summary,2)[0];
+        $syncSummary=explode("\n",(string)$sync->summary,2)[0];
         $legacy = $ad->summary === $zero && $original->id < $ad->id
             && $original->finished_at && $original->finished_at <= $ad->started_at
-            && preg_match('/lege klassen: [1-9]\d*\.$/D',(string)$original->summary);
+            && preg_match('/lege klassen: [1-9]\\d*\\.$/D',$originalSummary);
         if (!$legacy && !in_array($ad->summary,[
             'Leerlingensync onvolledig of lege klassen nog niet gecontroleerd. '.$zero,
             'Vandaag ontbreekt een afgeronde leerlingensync met status Gelukt. '.$zero,
