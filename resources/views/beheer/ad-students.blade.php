@@ -339,9 +339,10 @@
     @if(app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator')
     <form method="post" action="{{ route('beheer.ad.manual') }}">@csrf
     @php($manualStudents=\App\Services\AdManualStudent::students($config))
+    @php($manualSelectedId=(int)($data['student_id']??session('ad_manual_student.'.$adSchool,0)))
     @if($manualStudents->isEmpty())<p class="ad-field-help">{{ empty($config['years'])?'Selecteer eerst leerjaren onder Verbinding en bewaar de instellingen.':'Geen actieve leerlingen gevonden in de ingestelde leerjaren. Controleer de klassen en leerlingensynchronisatie.' }}</p>@endif
     <div class="library-field"><label for="ad-manual-student">Leerling</label><select required name="student_id" id="ad-manual-student"><option value="">Selecteer leerling</option>
-    @foreach($manualStudents as $student)<option value="{{ $student->id }}">{{ $student->naam }} {{ $student->voornaam }} · {{ $student->klasnaam }} · {{ $student->gebruikersnaam }}</option>@endforeach
+    @foreach($manualStudents as $student)<option value="{{ $student->id }}" @selected((int)$student->id===$manualSelectedId)>{{ $student->naam }} {{ $student->voornaam }} · {{ $student->klasnaam }} · {{ $student->gebruikersnaam }}</option>@endforeach
     </select></div>
     <div class="ad-actions"><button class="library-button ad-secondary" name="operation" value="reset_password">Wachtwoord resetten testen</button><button class="library-button ad-secondary" name="operation" value="move">Verplaats naar LVS-klas testen</button><button class="library-button ad-secondary" name="operation" value="transfer" @disabled($adSchool!==1)>Campusovergang testen</button><button class="library-button library-button-primary" name="operation" value="create">Toevoegen aan AD testen</button></div></form>
     <details class="ad-advanced" style="margin-top:20px"><summary>Nieuw account handmatig invoeren (zonder LVS-leerling)</summary>
@@ -356,7 +357,7 @@
     </div><div class="ad-actions"><button class="library-button library-button-primary">Handmatig account testen</button></div></form></details>
     @if(isset($manual))
         @if($manual['status']==='preview')
-        <div class="ad-breakdown"><h3>{{ $data['operation']==='reset_password'?'Wachtwoordreset (nog niets uitgevoerd)':'Voorgestelde wijziging (nog niets uitgevoerd)' }}</h3><dl>
+        <div class="ad-breakdown" id="ad-manual-result"><h3>{{ $data['operation']==='reset_password'?'Wachtwoordreset (nog niets uitgevoerd)':'Voorgestelde wijziging (nog niets uitgevoerd)' }}</h3><dl>
         @foreach(($data['operation']==='reset_password'?['name'=>'Leerling','username'=>'AD-gebruikersnaam','upn'=>'AD-UPN','source'=>'Huidige locatie']:['name'=>'Leerling','username'=>'Gebruikersnaam','upn'=>'UPN','source'=>'Huidige locatie','target'=>'Doel-OU','group'=>'Klasgroep']) as $key=>$label)<div><dt>{{ $label }}</dt><dd style="overflow-wrap:anywhere">{{ $manual[$key]?:'—' }}</dd></div>@endforeach
         @if($data['operation']!=='reset_password')<div><dt>Oude rechtstreekse klasgroepen verwijderen</dt><dd>{{ implode('; ',$manual['remove'])?:'Geen' }}</dd></div>@endif</dl>
         @if($data['operation']==='reset_password')<p><strong>{{ !empty($manual['identity_linked'])?'Bestaande accountkoppeling':'Unieke overeenkomst gecontroleerd' }}</strong> · AD-naam: {{ $manual['ad_name']??'—' }}. Kies hieronder het gewenste nieuwe wachtwoord voor dit AD-account. Het oude wachtwoord werkt niet meer. Er worden geen accounts aangemaakt of klasgroepen aangepast. Bevestiging is vijf minuten geldig.</p>@else<p>Bevestigen voert een echte wijziging uit. Persoonlijke groepen blijven behouden. Bij een campusovergang wordt de klasgroep die exact overeenkomt met de oorspronkelijke klas-OU verwijderd. Andere groepen blijven behouden. Bevestiging is vijf minuten geldig.</p>@endif
@@ -671,6 +672,8 @@
         @endif
         const initial=@json(isset($structure)?'classes':(isset($batch)?'batch':(isset($manual)?'manual':session('ad_tab',request('ad_tab')==='classes'?'classes':''))));
         activate(initial || (location.hash.startsWith('#ad-')?location.hash.slice(4):'overview'));
+        const manualResult=document.getElementById('ad-manual-result');
+        if(initial==='manual' && manualResult) manualResult.scrollIntoView({block:'start'});
     })();
     </script>
     @endif

@@ -141,8 +141,11 @@ final class AdStudentController extends Controller
         $external=(int)$data['student_id']===0?collect($data)->only(['first','last','username','class_id'])->all():null;
         if ($external!==null && $data['operation']!=='create') abort(422);
         abort_if(SchoolContext::id()!==1 && $data['operation']==='transfer',403);
+        // Keep only the selected ID, scoped to this campus; never flash credentials.
+        $manualRedirect=fn()=>redirect()->route('beheer.ad.index')->with('ad_tab','manual')
+            ->with('ad_manual_student.'.SchoolContext::id(),(int)$data['student_id']);
         $pending=$request->session()->pull('ad_manual_pending.'.SchoolContext::id());
-        if ($apply && (!$pending || $pending['id']!==(int)$data['student_id'] || ($pending['external']??null)!==$external || $pending['operation']!==$data['operation'] || $pending['expires']<time() || !hash_equals($pending['token'],(string)($data['token']??'')))) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Bevestiging verlopen. Maak een nieuwe test.'])->with('ad_tab','manual');
+        if ($apply && (!$pending || $pending['id']!==(int)$data['student_id'] || ($pending['external']??null)!==$external || $pending['operation']!==$data['operation'] || $pending['expires']<time() || !hash_equals($pending['token'],(string)($data['token']??'')))) return $manualRedirect()->withErrors(['ad'=>'Bevestiging verlopen. Maak een nieuwe test.']);
         $customPassword=null;
         if ($apply && $data['operation']==='reset_password') {
             $mode=$request->input('password_mode','template');
@@ -150,15 +153,15 @@ final class AdStudentController extends Controller
             $confirmation=$request->input('password_confirmation');
             if ($mode==='custom') {
                 if (!is_string($password) || !is_string($confirmation) || !AdPasswordTemplate::validCustom($password) || !hash_equals($password,$confirmation))
-                    return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Vul tweemaal hetzelfde geldige wachtwoord in. Maak een nieuwe test.'])->with('ad_tab','manual');
+                    return $manualRedirect()->withErrors(['ad'=>'Vul tweemaal hetzelfde geldige wachtwoord in. Maak een nieuwe test.']);
                 $customPassword=$password;
             } elseif ($mode!=='template') {
-                return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Kies een geldige wachtwoordoptie. Maak een nieuwe test.'])->with('ad_tab','manual');
+                return $manualRedirect()->withErrors(['ad'=>'Kies een geldige wachtwoordoptie. Maak een nieuwe test.']);
             }
         }
         try {
             $lock=\Illuminate\Support\Facades\Cache::lock(AdSchoolScope::lockKey(),180);
-            if (!$lock->get()) return redirect()->route('beheer.ad.index')->withErrors(['ad'=>'Er loopt al een AD-actie.'])->with('ad_tab','manual');
+            if (!$lock->get()) return $manualRedirect()->withErrors(['ad'=>'Er loopt al een AD-actie.']);
             try {
                 if ($apply) \Illuminate\Support\Facades\Log::notice('AD manual action started',['school_id'=>SchoolContext::id(),'student_id'=>(int)$data['student_id'],'actor'=>$access->staffId($request),'operation'=>$data['operation']]);
                 $manual=\App\Services\AdManualStudent::run($config,(int)$data['student_id'],$data['operation'],$apply,$apply?$pending['hash']:null,$external,$customPassword);
@@ -167,7 +170,7 @@ final class AdStudentController extends Controller
             $safeMessages=['Niet vrijgegeven.','Ongeldige actie.','Koppel eerst het bestaande AD-account aan deze leerling.','Wachtwoordreset vereist het AD-serviceaccount in productie.','Het eigen wachtwoord voldoet niet aan de minimale lengte of bevat ongeldige tekens.','Gebruikersnaam is niet uniek na afkapping of over de campussen. Koppel eerst het juiste AD-account.','Onbekende klas.','Leerling buiten bereik.','Ongeldige gebruikersnaam.','Meerdere of tegenstrijdige LVS-identiteiten.','Gebruikersnaam bestaat in LVS met andere gegevens. Selecteer de bestaande leerling.','SAM-naam te lang.','Doel buiten bereik.','Stel eerst een wachtwoordsjabloon in.','Geen bevestigde AD-respons.','Serviceaccount niet volledig ingesteld.','Stel eerst een afzonderlijk AD-serviceaccount in voor schrijfoperaties.','Ongeldig wachtwoordsjabloon.','Gegenereerd wachtwoord heeft een ongeldige lengte.'];
             $message=in_array($e->getMessage(),$safeMessages,true)?$e->getMessage():'Technische fout tijdens AD-actie. Controleer de Laravel-log op de foutcategorie.';
             \Illuminate\Support\Facades\Log::warning('AD manual action failed',['school_id'=>SchoolContext::id(),'operation'=>$data['operation'],'apply'=>$apply,'exception_type'=>get_class($e),'reason'=>in_array($e->getMessage(),$safeMessages,true)?$e->getMessage():'unexpected']);
-            return redirect()->route('beheer.ad.index')->withErrors(['ad'=>$message.($apply?' Controleer AD op eventuele deelwijzigingen voordat je opnieuw test.':' Er is geen schrijfopdracht uitgevoerd.')])->with('ad_tab','manual');
+            return $manualRedirect()->withErrors(['ad'=>$message.($apply?' Controleer AD op eventuele deelwijzigingen voordat je opnieuw test.':' Er is geen schrijfopdracht uitgevoerd.')]);
         }
         if ($manual['status']==='preview') {
             $manual['token']=bin2hex(random_bytes(24));

@@ -741,6 +741,43 @@ final class CentralSchoolLoginTest extends TestCase
         self::assertFalse(\App\Services\AdPasswordTemplate::validCustom(str_repeat('x',129)));
     }
 
+    public function test_ad_manual_reset_keeps_selected_student_after_redirect_in_each_campus(): void
+    {
+        $this->prepareIctLogin();
+        (require database_path('migrations/2026_12_13_120000_create_ad_sync_settings.php'))->up();
+        $primary=['domain'=>'ad.example.invalid','server'=>'dc.ad.example.invalid','student_ou'=>'OU=Leerlingen,DC=ad,DC=example,DC=invalid','group_ou'=>'OU=Groepen,DC=ad,DC=example,DC=invalid','years'=>[3,4,5,6,7],'upn_suffix'=>'example.invalid','auth_mode'=>'service'];
+        DB::table('ad_sync_settings')->insert([
+            ['school_id'=>1,'configuration'=>json_encode($primary)],
+            ['school_id'=>2,'configuration'=>json_encode(array_replace($primary,['years'=>[1,2]]))],
+        ]);
+        DB::table('users')->where('id',22)->update(['groupId'=>1]);
+        DB::table('klassen')->insert([['id'=>201,'schoolid'=>1,'klasnaam'=>'3A'],['id'=>202,'schoolid'=>2,'klasnaam'=>'1A']]);
+        $base=['voornaam'=>'Test','naam'=>'Student','geboortedatum'=>'2012-01-01','active'=>1];
+        DB::table('leerlingen')->insert([
+            $base+['id'=>301,'schoolid'=>1,'klasid'=>201,'gebruikersnaam'=>'primary.test'],
+            $base+['id'=>302,'schoolid'=>2,'klasid'=>202,'gebruikersnaam'=>'secondary.test'],
+        ]);
+        foreach ([1=>301,2=>302] as $school=>$id) {
+            $this->app->forgetScopedInstances();
+            $this->withSession(['ss_user'=>$this->identity($school),'_token'=>'csrf'])
+                ->post(self::ORIGIN.'/beheer/active-directory/handmatig',['_token'=>'csrf','student_id'=>$id,'operation'=>'reset_password','confirm'=>1])
+                ->assertRedirect(route('beheer.ad.index'))->assertSessionHasErrors('ad')
+                ->assertSessionHas('ad_manual_student.'.$school,$id);
+            $this->get(self::ORIGIN.'/beheer/active-directory')->assertOk()
+                ->assertSee('value="'.$id.'" selected',false)
+                ->assertDontSee('value="'.($school===1?302:301).'" selected',false);
+            // Simulate a busy AD worker without invoking PowerShell or contacting AD.
+            $lock=\Illuminate\Support\Facades\Cache::lock(\App\Services\AdSchoolScope::lockKey(),180);
+            self::assertTrue($lock->get());
+            try {
+                $this->post(self::ORIGIN.'/beheer/active-directory/handmatig',['_token'=>'csrf','student_id'=>$id,'operation'=>'reset_password'])
+                    ->assertRedirect(route('beheer.ad.index'))->assertSessionHasErrors(['ad'=>'Er loopt al een AD-actie.']);
+            } finally { $lock->release(); }
+            $this->get(self::ORIGIN.'/beheer/active-directory')->assertOk()->assertSee('value="'.$id.'" selected',false);
+        }
+        Http::assertNothingSent();
+    }
+
     public function test_secondary_ad_settings_are_scoped_and_legacy_writes_remain_blocked(): void
     {
         $this->prepareIctLogin();
