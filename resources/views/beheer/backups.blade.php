@@ -10,7 +10,7 @@
 @section('content')
 <main class="library-page">
     <div class="library-page-head">
-        <div><p class="portal-eyebrow">PORTAALBEHEER / ICT</p><h1>Back-ups</h1><p>Versleutelde databankback-ups van SRV-WEB naar Azure. Alleen-lezen.</p></div>
+        <div><p class="portal-eyebrow">PORTAALBEHEER / ICT</p><h1>Back-ups</h1><p>Versleutelde databankback-ups van SRV-WEB naar Azure voor alle campussen. Alleen-lezen.</p></div>
         <a class="library-button library-button-secondary" href="{{ route('beheer.backups.index') }}">Vernieuwen</a>
     </div>
     @if(!$backup || $backup['age'] > 5400 || $backup['local'] !== 'ok' || $backup['external'] !== 'ok')

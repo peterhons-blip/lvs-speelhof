@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Http\Request;
 use Illuminate\Database\Query\Builder;
 use LogicException;
 
@@ -70,6 +71,23 @@ final class SchoolContext
     {
         if (LocalSchoolDemo::enabled() || self::id()!==1 || $staffId<1) return false;
         return !config('portal_tenancy.enabled') || self::mayManagePlatform($staffId);
+    }
+
+    /** Read-only shared server status, not global logs, task execution or platform management. */
+    public static function mayViewServerStatus(Request $request, LibraryAccess $access): bool
+    {
+        if (LocalSchoolDemo::enabled() || $request->session()->has('portal_preview')
+            || $access->role($request)!=='ict_coordinator') return false;
+        $staffId=$access->staffId($request)??0;
+        if ($staffId<1) return false;
+        if (self::mayViewPlatformOperations($staffId)) return true;
+
+        // Only a campus switch from the independently authenticated, still
+        // authorized primary platform admin grants access to shared metadata.
+        return config('portal_tenancy.enabled') && self::id()>1
+            && $request->session()->get('ss_user.school_id')===self::id()
+            && $request->session()->get('ss_user.local_staff_id')===$staffId
+            && CentralSchoolSession::canReturnToPlatform($request);
     }
 
     public static function mayManagePlatform(int $staffId): bool

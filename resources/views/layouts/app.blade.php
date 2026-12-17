@@ -334,10 +334,11 @@
                                 @if((app(\App\Services\LibraryAccess::class)->role(request()) === 'ict_coordinator' && !session()->has('portal_preview')) || (app(\App\Services\LibraryAccess::class)->role(request()) === 'ict_coordinator' && !session()->has('portal_preview') && \Illuminate\Support\Facades\Route::has('beheer.backups.index')) || (app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.scheduled_tasks.view')))
                                 <div role="group" aria-label="Systeembeheer" style="margin-top:9px">
                                     <div aria-hidden="true" style="padding:5px 10px 3px;color:#64748b;font-size:10px;font-weight:700;letter-spacing:.055em;text-transform:uppercase">Systeembeheer</div>
-                                    @if(app(\App\Services\LibraryAccess::class)->role(request()) === 'ict_coordinator' && !session()->has('portal_preview'))
+                                    @php($canViewServerStatus = \App\Services\SchoolContext::mayViewServerStatus(request(),app(\App\Services\LibraryAccess::class)))
+                                    @if($canViewServerStatus)
                                     <a href="{{ route('beheer.performance.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.performance.*') ? 'is-active' : '' }}">Systeemprestaties</a>
                                     @endif
-                                    @if(app(\App\Services\LibraryAccess::class)->role(request()) === 'ict_coordinator' && !session()->has('portal_preview') && \Illuminate\Support\Facades\Route::has('beheer.backups.index'))
+                                    @if($canViewServerStatus && \Illuminate\Support\Facades\Route::has('beheer.backups.index'))
                                     <a href="{{ route('beheer.backups.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.backups.*') ? 'is-active' : '' }}">Back-ups</a>
                                     @endif
                                     @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.scheduled_tasks.view'))

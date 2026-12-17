@@ -10,7 +10,7 @@
 @section('content')
 <main class="library-page">
     <div class="library-page-head">
-        <div><p class="portal-eyebrow">PORTAALBEHEER / ICT</p><h1>Systeemprestaties</h1><p>Responstijden, databankbelasting en indexanalyse. Uitsluitend voor ICT.</p></div>
+        <div><p class="portal-eyebrow">PORTAALBEHEER / ICT</p><h1>Systeemprestaties</h1><p>Responstijden, databankbelasting en indexanalyse van de gedeelde server voor alle campussen.</p></div>
         <a class="library-button library-button-secondary" href="{{ route('beheer.performance.index',['period'=>$period]) }}">Vernieuwen</a>
     </div>
     @php

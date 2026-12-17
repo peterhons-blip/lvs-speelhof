@@ -36,7 +36,7 @@ class ManagementDashboardController extends Controller
         $sections = array_values(array_filter($sections,
             fn ($section) => $access->has($request, $section['permission'])));
 
-        if ($access->role($request) === 'ict_coordinator' && !$request->session()->has('portal_preview') && \App\Services\SchoolContext::mayViewPlatformOperations($access->staffId($request)??0)) {
+        if (\App\Services\SchoolContext::mayViewServerStatus($request,$access)) {
             $sections[] = ['route'=>'beheer.performance.index','title'=>'Systeemprestaties','description'=>'Responstijden, SQL-belasting en databankindexen analyseren.','icon'=>'activity'];
             if (\Illuminate\Support\Facades\Route::has('beheer.backups.index')) {
                 $sections[] = ['route'=>'beheer.backups.index','title'=>'Back-ups','description'=>'Lokale en externe databankback-ups, status en historiek.','icon'=>'shield-check'];

@@ -903,6 +903,44 @@ final class CentralSchoolLoginTest extends TestCase
             ->post(self::ORIGIN.'/scholen-kiezen/1',['_token'=>'csrf','platform_management'=>1])->assertForbidden();
     }
 
+    public function test_linked_primary_platform_admin_can_view_shared_server_status_from_secondary_ict(): void
+    {
+        DB::table('users')->where('id',22)->update(['groupId'=>1]);
+        \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
+        $linked=\App\Services\StaffSchoolLinks::resolve($this->identity(1),2);
+        config(['lvs_performance.status_directory'=>null]);
+        $this->withSession(['ss_user'=>$linked])
+            ->get(self::ORIGIN.'/beheer/back-ups')->assertOk()->assertViewIs('beheer.backups')
+            ->assertSee(route('beheer.performance.index'))->assertSee(route('beheer.backups.index'));
+        $this->get(self::ORIGIN.'/beheer/systeemprestaties')->assertOk()->assertViewIs('beheer.performance');
+        $this->get(self::ORIGIN.'/beheer')->assertOk()->assertSee('Systeemprestaties')->assertSee('Back-ups');
+        $this->get(self::ORIGIN.'/platform/scholen')->assertForbidden();
+        self::assertSame(2,session('ss_user.school_id'));
+        self::assertFalse(SchoolContext::mayViewPlatformOperations(22));
+    }
+
+    public function test_direct_secondary_ict_cannot_view_shared_server_status_or_see_links(): void
+    {
+        DB::table('users')->where('id',22)->update(['groupId'=>1]);
+        \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
+        config(['portal_tenancy.platform_admin_ids'=>'11,22']);
+        $this->withSession(['ss_user'=>$this->identity(2)])->get(self::ORIGIN.'/beheer/back-ups')->assertForbidden();
+        $this->get(self::ORIGIN.'/beheer/systeemprestaties')->assertForbidden();
+        $this->get(self::ORIGIN.'/beheer')->assertOk()
+            ->assertDontSee(route('beheer.performance.index'))->assertDontSee(route('beheer.backups.index'));
+    }
+
+    public function test_linked_server_status_requires_current_primary_admin_allowlist_and_local_ict_role(): void
+    {
+        \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
+        $linked=\App\Services\StaffSchoolLinks::resolve($this->identity(1),2);
+        $this->withSession(['ss_user'=>$linked])->get(self::ORIGIN.'/beheer/back-ups')->assertForbidden();
+        DB::table('users')->where('id',22)->update(['groupId'=>1]);
+        config(['portal_tenancy.platform_admin_ids'=>'']);
+        $this->get(self::ORIGIN.'/beheer/systeemprestaties')->assertForbidden();
+        $this->get(self::ORIGIN.'/beheer/back-ups')->assertForbidden();
+    }
+
     public function test_a_link_does_not_confer_platform_management_from_a_secondary_login(): void
     {
         \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
