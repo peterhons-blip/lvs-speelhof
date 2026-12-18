@@ -28,11 +28,11 @@ final class BackgroundTaskSafetyTest extends TestCase
         });
     }
 
-    private function runTask(string $task): int
+    private function runTask(string $task,int $school=1): int
     {
         $command=new RunScheduledTask();
         $command->setLaravel($this->app);
-        return (new CommandTester($command))->execute(['task'=>$task,'--schoolid'=>1]);
+        return (new CommandTester($command))->execute(['task'=>$task,'--schoolid'=>$school]);
     }
 
     private function syncTables(): void
@@ -164,6 +164,111 @@ final class BackgroundTaskSafetyTest extends TestCase
         $row=DB::table('scheduled_task_runs')->sole();
         self::assertSame('failed',$row->status);
         self::assertNotNull($row->finished_at);
+        self::assertStringNotContainsString('private-test',$row->summary);
+    }
+
+    public function test_secondary_class_links_and_ad_are_independent_of_primary_runs_and_release(): void
+    {
+        config(['portal_tenancy.central'=>true]);
+        Schema::create('school_portal_settings',function(Blueprint $t){
+            $t->integer('school_id');$t->string('smartschool_host');
+        });
+        Schema::create('school_releases',function(Blueprint $t){
+            $t->integer('school_id');$t->string('smartschool_host');$t->string('mode');
+            $t->boolean('jobs_enabled');$t->boolean('sync_enabled');$t->boolean('messages_enabled');
+        });
+        Schema::create('school_task_settings',function(Blueprint $t){
+            $t->integer('school_id');$t->string('task_key');$t->boolean('enabled');
+        });
+        Schema::create('nightly_report_settings',function(Blueprint $t){
+            $t->integer('school_id');$t->boolean('ad_enabled');
+        });
+        $school=['school_id'=>2,'smartschool_host'=>'test-b.smartschool.be'];
+        DB::table('school_portal_settings')->insert($school);
+        DB::table('school_releases')->insert($school+['mode'=>'active','jobs_enabled'=>1,'sync_enabled'=>0,'messages_enabled'=>0]);
+        DB::table('school_task_settings')->insert(['school_id'=>2,'task_key'=>'class_staff_sync','enabled'=>1]);
+        DB::table('nightly_report_settings')->insert(['school_id'=>2,'ad_enabled'=>1]);
+        foreach (['class_staff_sync','ad_sync'] as $task) {
+            DB::table('scheduled_task_runs')->insert(['school_id'=>1,'task_key'=>$task,'status'=>'completed',
+                'started_at'=>now(),'finished_at'=>now(),'summary'=>'Primary']);
+        }
+        // Only the scheduling gate sees production. All child commands are mocked.
+        Artisan::shouldReceive('call')->once()->withArgs(fn($name,$args)=>
+            $name==='smartschool:sync-klaskoppelingen' && $args==['--apply'=>true,'--schoolid'=>2])->andReturn(0);
+        Artisan::shouldReceive('call')->once()->with('ad:nightly-preview',['--schoolid'=>2])->andReturn(1);
+        Artisan::shouldReceive('output')->twice()->andReturn(
+            "Leerkrachten: 23 koppelingen opgeslagen.\nKlastitularissen: 7 koppelingen opgeslagen.",
+            "AD_STOP=technical\nprivate-test\nAD_APPLY aangemaakt=0 klas=0 opties=0 structuur=0 mislukt=1 overgeslagen=0");
+        $this->app->instance('env','production');
+        try {
+            self::assertSame(1,$this->runTask('class_staff_sync',2));
+            self::assertSame(1,$this->runTask('ad_sync',2));
+            self::assertSame(0,DB::table('scheduled_task_runs')->where('school_id',2)->count());
+            DB::table('school_releases')->where('school_id',2)->update(['sync_enabled'=>1]);
+            self::assertSame(0,$this->runTask('class_staff_sync',2));
+            self::assertSame(1,$this->runTask('ad_sync',2));
+            self::assertSame(1,$this->runTask('ad_sync',2));
+        } finally { $this->app->instance('env','testing'); }
+        $rows=DB::table('scheduled_task_runs')->where('school_id',2)->get()->keyBy('task_key');
+        self::assertSame('completed',$rows['class_staff_sync']->status);
+        self::assertStringContainsString('Klastitularissen: 7',$rows['class_staff_sync']->summary);
+        self::assertSame('failed',$rows['ad_sync']->status);
+        self::assertStringNotContainsString('private-test',$rows['ad_sync']->summary);
+        self::assertSame(2,DB::table('scheduled_task_runs')->where('school_id',1)->where('summary','Primary')->count());
+        Mail::assertNothingSent();Http::assertNothingSent();
+    }
+
+    public function test_coaccount_changes_require_explicit_confirmation_for_each_slot(): void
+    {
+        $soap=new class extends \App\Services\SmartschoolSoap {
+            public array $attempts=[];
+            public array $responses=[];
+            public function __construct() {}
+            protected function saveAccountParameter(string $username,string $field,string $value): mixed
+            {
+                $this->attempts[$field]=$value;
+                return array_shift($this->responses);
+            }
+        };
+        $soap->responses=[0,'0',0,0,'0',0];
+        $soap->disableCoAccounts('fixture');
+        self::assertSame(array_map(fn($i)=>'status_coaccount'.$i,range(1,6)),array_keys($soap->attempts));
+        self::assertSame(['niet actief'],array_values(array_unique($soap->attempts)));
+        $soap->responses=[0,5,'0',false,null,0];
+        try {
+            $soap->disableCoAccounts('fixture');
+            self::fail('Unconfirmed writes must not be reported as successful');
+        } catch (\RuntimeException $error) {
+            self::assertStringContainsString('nummers 2, 4, 5',$error->getMessage());
+        }
+        self::assertSame([],$soap->responses);
+        $soap->responses=[false];
+        $this->expectException(\RuntimeException::class);
+        $soap->enableCoAccount('fixture',1);
+    }
+
+    public function test_explicit_smartschool_rejection_is_never_logged_as_sent(): void
+    {
+        $log=\Mockery::mock(\App\Services\SentItemLog::class);
+        $log->shouldReceive('sourceFromStack')->once()->andReturn('test');
+        $log->shouldReceive('record')->once()->withArgs(fn(...$args)=>$args[4]==='failed');
+        $this->app->instance(\App\Services\SentItemLog::class,$log);
+        $soap=new class extends \App\Services\SmartschoolSoap {
+            public function __construct() {}
+            protected function submitMessage(mixed ...$arguments): mixed { return false; }
+        };
+        $this->expectException(\RuntimeException::class);
+        $soap->sendMessage('fixture','test','test','fixture-sender');
+    }
+
+    public function test_unconfirmed_privacy_action_is_a_warning_without_personal_details(): void
+    {
+        Artisan::shouldReceive('call')->once()->with('leerlingen:check-18',['--schoolid'=>1])->andReturn(0);
+        Artisan::shouldReceive('output')->once()->andReturn('Controle co-accounts vereist: private-test');
+        self::assertSame(0,$this->runTask('becoming_18'));
+        $row=DB::table('scheduled_task_runs')->sole();
+        self::assertSame('warning',$row->status);
+        self::assertStringContainsString('actiehistoriek',$row->summary);
         self::assertStringNotContainsString('private-test',$row->summary);
     }
 

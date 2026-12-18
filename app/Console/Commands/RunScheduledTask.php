@@ -143,6 +143,7 @@ class RunScheduledTask extends Command
         if ($key === 'student_sync') {
             return \App\Support\StudentSyncSafety::hasWarning($output);
         }
+        if ($key==='becoming_18' && preg_match('/Controle co-accounts vereist|Handmatige opvolging vereist|niet bevestigd|SS-overzicht crash|Ongeldig overzichtsmailadres|Geen Smartschool gebruikersnaam/i',$output)) return true;
         if ($key === 'library_reminders' && preg_match('/Klaar:\s*(\d+)\s+van\s+(\d+)\s+herinneringen/', $output, $m)) {
             return (int) $m[1] < (int) $m[2];
         }
@@ -226,6 +227,7 @@ class RunScheduledTask extends Command
             return 'Secretariaatsherinneringen gecontroleerd; zie serverlog.';
         }
         if ($key === 'becoming_18') {
+            if ($this->hasWarning($key,$output)) return 'Niet alle privacyacties of berichten zijn bevestigd. Controleer de actiehistoriek van de 18-jarigen.';
             return '18-jarigen en waarschuwingen gecontroleerd; details in beveiligd serverlog.';
         }
         return 'Taak uitgevoerd.';

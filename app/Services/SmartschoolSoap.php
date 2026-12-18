@@ -78,8 +78,7 @@ class SmartschoolSoap
              * sendMsg(string $accesscode, string $userIdentifier, string $title, string $body,
              *         string $senderIdentifier, mixed $attachments, integer $coaccount, boolean $copyToLVS=false)
              */
-            $response = $this->client->sendMsg(
-                $this->accesscode,
+            $response = $this->submitMessage(
                 $userIdentifier,
                 $title,
                 $body,
@@ -88,29 +87,38 @@ class SmartschoolSoap
                 $coaccount,
                 $copyToLVS
             );
-            // SOAP returning without exception means Smartschool accepted the API call,
-            // not that the end user has read the message.
+            // An explicit rejection must not become a successful delivery in the audit trail.
+            if ($response===false) {
+                $sentItemLog->record('smartschool',$userIdentifier,$sender,$title,'failed',$source,$coaccount,'Verzending geweigerd.');
+                throw new \RuntimeException('Smartschool heeft de verzending geweigerd.');
+            }
             $sentItemLog->record('smartschool', $userIdentifier, $sender, $title,
                 'sent', $source, $coaccount);
             return $response;
         } catch (SoapFault $e) {
             $sentItemLog->record('smartschool', $userIdentifier, $sender, $title,
-                'failed', $source, $coaccount, $e->getMessage());
-            Log::error("Smartschool sendMsg faalde (user={$userIdentifier}, co={$coaccount}, sender={$sender}): " . $e->getMessage());
-            throw $e;
+                'failed', $source, $coaccount, 'SOAP-fout bij verzending.');
+            Log::error('Smartschool sendMsg mislukt',['school_id'=>SchoolContext::id(),'coaccount'=>$coaccount]);
+            throw new \RuntimeException('Smartschool-verzending niet bevestigd.');
         }
     }
 
-    /**
-     * Zet co-accounts 1..6 op 'niet actief'
-     * (logt fouten maar stopt de flow niet)
-     */
+    protected function submitMessage(#[\SensitiveParameter] mixed ...$arguments): mixed
+    {
+        return $this->client->sendMsg($this->accesscode,...$arguments);
+    }
+
+    protected function saveAccountParameter(string $username,string $field,string $value): mixed
+    {
+        return $this->client->saveUserParameter($this->accesscode,$username,$field,$value);
+    }
+
     /** Experimental co-account writes. Only explicit slot numbers, never the main account. */
     public function writeCoAccountField(string $username,int $slot,string $field,string $value): void
     {
         if (!app(SchoolPortalSettings::class)->externalMessagesAllowed()) throw new \RuntimeException('Smartschool-wijzigingen zijn geblokkeerd voor deze school.');
         if($slot<1 || $slot>6 || !in_array($field,['voornaam','naam','email','status'],true)) throw new \InvalidArgumentException('Invalid co-account field');
-        $this->assertCoAccountWriteResult($this->client->saveUserParameter($this->accesscode,$username,$field.'_coaccount'.$slot,$value));
+        $this->assertCoAccountWriteResult($this->saveAccountParameter($username,$field.'_coaccount'.$slot,$value));
     }
 
     public function resetCoAccountPassword(string $username,int $slot,#[\SensitiveParameter] string $password): void
@@ -148,14 +156,11 @@ class SmartschoolSoap
         $failures = [];
         for ($i = 1; $i <= 6; $i++) {
             try {
-                $this->client->saveUserParameter(
-                    $this->accesscode,
-                    $userIdentifier,
-                    "status_coaccount{$i}",
-                    'niet actief'
-                );
-            } catch (SoapFault $e) {
-                Log::error("Fout bij uitschakelen co-account {$i} voor {$userIdentifier}: " . $e->getMessage());
+                $this->writeCoAccountField($userIdentifier,$i,'status','niet actief');
+            } catch (SoapFault|\RuntimeException $e) {
+                Log::error('Uitschakeling co-account niet bevestigd',[
+                    'school_id'=>SchoolContext::id(),'slot'=>$i,'exception'=>get_class($e),
+                ]);
                 $failures[] = (string) $i;
             }
         }
@@ -172,17 +177,7 @@ class SmartschoolSoap
         if (!app(SchoolPortalSettings::class)->externalMessagesAllowed()) throw new \RuntimeException('Smartschool-wijzigingen zijn geblokkeerd voor deze school.');
         $coaccountNr = max(1, min(6, (int) $coaccountNr));
 
-        try {
-            $this->client->saveUserParameter(
-                $this->accesscode,
-                $userIdentifier,
-                "status_coaccount{$coaccountNr}",
-                'actief'
-            );
-        } catch (SoapFault $e) {
-            Log::error("Fout bij activeren co-account {$coaccountNr} voor {$userIdentifier}: " . $e->getMessage());
-            throw $e;
-        }
+        $this->writeCoAccountField($userIdentifier,$coaccountNr,'status','actief');
     }
 
     /**

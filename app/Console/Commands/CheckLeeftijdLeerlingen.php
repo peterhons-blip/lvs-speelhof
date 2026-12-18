@@ -291,7 +291,7 @@ class CheckLeeftijdLeerlingen extends Command
                             'disable_coaccounts', $username,
                             fn () => $ss->disableCoAccounts($username));
                         if (! $coaccountsUit) {
-                            $this->error('Controle co-accounts vereist: '.$username.' (zie actiehistoriek).');
+                            $this->error('Controle co-accounts vereist: zie actiehistoriek.');
                         }
                     } else {
                         $this->warn('CO-ACCOUNTS NIET UITGESCHAKELD: automatisering gepauzeerd voor '.$username.'. Handmatige opvolging noodzakelijk.');
@@ -316,6 +316,7 @@ class CheckLeeftijdLeerlingen extends Command
                                         'school' => $school, 'beleid' => $beleid])->render();
                                 $ss->sendMessage($username, $onderwerpVandaagCo, $body, $sender, false, 0);
                             });
+                        if (!$berichtCoVerzonden) $this->warn('Bericht aan 18-jarige niet bevestigd.');
                     }
 
                     if ($warningSettings['adult_secretariat_notice'] === '1') {
@@ -331,12 +332,13 @@ class CheckLeeftijdLeerlingen extends Command
                                         'school' => $school])->render();
                                 $ss->sendMessage($username, $onderwerpSecretariaat, $body, $sender, false, 0);
                             });
+                        if (!$berichtSecrVerzonden) $this->warn('Uitnodiging secretariaat niet bevestigd.');
                     }
                 } else {
                     $actionLog->flag($schoolId, $studentId, $actionDate,
                         'disable_coaccounts', 'Geen Smartschool-gebruikersnaam; handmatige controle nodig.');
                     Log::warning('18-jaar: geen Smartschool-gebruikersnaam voor leerling '.$studentId);
-                    $this->error('Handmatige opvolging vereist: ontbrekende gebruikersnaam voor '.$leerling->voornaam.' '.$leerling->naam);
+                    $this->error('Handmatige opvolging vereist: ontbrekende gebruikersnaam.');
                 }
 
                 if ($warningSettings['adult_secretariat_notice'] === '1' && \Illuminate\Support\Facades\Schema::hasTable('adult_secretariat_visits')) {
