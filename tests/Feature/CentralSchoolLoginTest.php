@@ -968,10 +968,20 @@ final class CentralSchoolLoginTest extends TestCase
 
     public function test_linked_admin_manages_only_active_campus_connections_without_switching(): void
     {
+        $this->assertCampusConnections(false);
+    }
+
+    public function test_direct_linked_ict_manages_only_active_campus_connections(): void
+    {
+        $this->assertCampusConnections(true);
+    }
+
+    private function assertCampusConnections(bool $direct): void
+    {
         (require database_path('migrations/2026_12_16_190000_create_school_connections.php'))->up();
         DB::table('users')->where('id',22)->update(['groupId'=>1]);
         \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
-        $linked=\App\Services\StaffSchoolLinks::resolve($this->identity(1),2);
+        $linked=$direct ? $this->identity(2) : \App\Services\StaffSchoolLinks::resolve($this->identity(1),2);
         $base=self::ORIGIN.'/platform/scholen/2/koppeling/';
         $this->withSession(['ss_user'=>$linked,'_token'=>'csrf'])->get(self::ORIGIN.'/beheer')->assertOk()
             ->assertSee('href="'.$base.'smartschool"',false)->assertSee('href="'.$base.'smtp"',false)
@@ -997,14 +1007,28 @@ final class CentralSchoolLoginTest extends TestCase
         $this->get($base.'smtp')->assertForbidden();
     }
 
-    public function test_secondary_ict_without_verified_primary_session_cannot_manage_connections(): void
+    public function test_direct_campus_connections_require_current_link_and_both_ict_roles(): void
     {
         (require database_path('migrations/2026_12_16_190000_create_school_connections.php'))->up();
+        $values=$this->installLinks();
+        $base=self::ORIGIN.'/platform/scholen/2/koppeling/';
+        $this->withSession(['ss_user'=>$this->identity(2),'_token'=>'csrf']);
         DB::table('users')->where('id',22)->update(['groupId'=>1]);
-        \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
-        $this->withSession(['ss_user'=>$this->identity(2)]);
+        $this->get($base.'smtp')->assertForbidden();
+        \App\Services\StaffSchoolLinks::link($values,11);
+        $this->get($base.'smtp')->assertOk();
+        $this->get(self::ORIGIN.'/platform/scholen')->assertForbidden();
+        foreach ([11,22] as $id) {
+            DB::table('users')->where('id',$id)->update(['groupId'=>2]);
+            $this->get($base.'smartschool')->assertForbidden();
+            DB::table('users')->where('id',$id)->update(['groupId'=>1]);
+        }
+        $this->get($base.'smartschool')->assertOk();
+        \App\Services\StaffSchoolLinks::unlink(DB::table('staff_school_links')->value('person_uuid'),11);
         foreach (['smartschool','smtp'] as $kind) {
-            $this->get(self::ORIGIN.'/platform/scholen/2/koppeling/'.$kind)->assertForbidden();
+            $this->get($base.$kind)->assertForbidden();
+            $this->post($base.$kind,['_token'=>'csrf'])->assertForbidden();
+            $this->post($base.$kind.'/test',['_token'=>'csrf'])->assertForbidden();
         }
     }
 
