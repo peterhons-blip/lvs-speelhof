@@ -102,7 +102,7 @@
                         <td><strong>{{ $user->smartschool_gebruikersnaam ?: $user->gebruikersnaam }}</strong></td>
                         <td>{{ $user->groupname ?: 'Geen groep' }}</td>
                         <td class="staff-functions-cell">
-                            @if($functionsInstalled && (int)$user->schoolid===1 && !session()->has('portal_preview'))
+                            @if($functionsInstalled && (int)$user->schoolid===\App\Services\SchoolContext::id() && !session()->has('portal_preview'))
                             <div class="staff-function-labels">
                             @forelse(\App\Services\StaffFunctions::forUser($staffFunctions,(int)$user->id) as $key)
                             <span>{{ $functionLabels[$key] }}</span>

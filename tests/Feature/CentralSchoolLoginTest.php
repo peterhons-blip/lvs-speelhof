@@ -634,6 +634,24 @@ final class CentralSchoolLoginTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_secondary_staff_list_shows_local_functions_and_rejects_foreign_edits(): void
+    {
+        Schema::table('users',fn(Blueprint $t)=>$t->string('gebruikersnaam')->nullable());
+        Schema::create('school_staff_functions',function(Blueprint $t){
+            $t->integer('school_id');$t->integer('user_id');$t->string('function_key');
+        });
+        DB::table('users')->where('id',22)->update(['groupId'=>1,'gebruikersnaam'=>'collega']);
+        DB::table('school_staff_functions')->insert([
+            ['school_id'=>1,'user_id'=>11,'function_key'=>'preventie'],
+            ['school_id'=>2,'user_id'=>22,'function_key'=>'planner'],
+        ]);
+        $this->withSession(['ss_user'=>$this->identity(2)])->get(self::ORIGIN.'/beheer/gebruikers')
+            ->assertOk()->assertSee('Planner (planning en uurroosters)')->assertDontSee('Preventieadviseur')
+            ->assertSee(route('beheer.staff-functions.edit',22))->assertDontSee(route('beheer.staff-functions.edit',11));
+        $this->get(self::ORIGIN.'/beheer/gebruikers/22/functies')->assertOk();
+        $this->get(self::ORIGIN.'/beheer/gebruikers/11/functies')->assertNotFound();
+    }
+
     public function test_tichelrij_ad_profile_is_prepared_once_without_copying_secrets(): void
     {
         (require database_path('migrations/2026_12_13_120000_create_ad_sync_settings.php'))->up();
