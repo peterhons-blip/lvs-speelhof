@@ -339,18 +339,11 @@
                                     @if(app(\App\Services\LibraryAccess::class)->has(request(), 'beheer.scheduled_tasks.view'))
                                     <a href="{{ route('beheer.scheduled-tasks.index') }}" class="portal-nav-subitem {{ request()->routeIs('beheer.scheduled-tasks.*') ? 'is-active' : '' }}">Geplande taken</a>
                                     @endif
-                                    @if(!session()->has('portal_preview') && app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && \App\Services\SchoolContext::mayManagePlatform(app(\App\Services\LibraryAccess::class)->staffId(request())??0) && \Illuminate\Support\Facades\Schema::hasTable('school_connections'))
-                                        @php($connectionSchool = $managedId ?: \App\Services\SchoolContext::id())
+                                    @php($connectionSchool = $managedId ?: \App\Services\SchoolContext::id())
+                                        @if(\Illuminate\Support\Facades\Schema::hasTable('school_connections') && \App\Services\SchoolContext::mayManageConnections(request(),app(\App\Services\LibraryAccess::class),$connectionSchool))
                                         @foreach(['smartschool'=>'Smartschool-instellingen','smtp'=>'E-mailinstellingen (SMTP)'] as $connectionKind=>$connectionLabel)
                                             @php($connectionActive = request()->routeIs('platform.connections') && request()->route('kind')===$connectionKind)
                                             <a href="{{ route('platform.connections',[$connectionSchool,$connectionKind]) }}" class="portal-nav-subitem {{ $connectionActive ? 'is-active' : '' }}" @if($connectionActive) aria-current="page" @endif>{{ $connectionLabel }}</a>
-                                        @endforeach
-                                    @elseif(\App\Services\CentralSchoolSession::canReturnToPlatform(request()) && \Illuminate\Support\Facades\Schema::hasTable('school_connections'))
-                                        @foreach(['smartschool'=>'Smartschool-instellingen','smtp'=>'E-mailinstellingen (SMTP)'] as $connectionKind=>$connectionLabel)
-                                            <form method="post" action="{{ route('central.schools.select',1) }}" class="portal-nav-action">
-                                                @csrf<input type="hidden" name="platform_management" value="1">
-                                                <button type="submit" name="platform_destination" value="{{ $connectionKind }}" class="portal-nav-subitem">{{ $connectionLabel }}</button>
-                                            </form>
                                         @endforeach
                                     @endif
                                 </div>
