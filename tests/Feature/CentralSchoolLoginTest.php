@@ -419,9 +419,12 @@ final class CentralSchoolLoginTest extends TestCase
         $this->post($base.'smtp/test',['_token'=>'csrf','check'=>'mail'])->assertForbidden();
         DB::table('school_portal_settings')->where('school_id',2)->update(['campus'=>'Campus B']);
         $this->get(self::ORIGIN.'/platform/scholen/2/koppeling/smtp')->assertOk()
-            ->assertSee('Campus B')->assertSee('Terug naar Testcampus A')
+            ->assertSee('Campus B')->assertSee('Je blijft aangemeld bij Testcampus A')
+            ->assertSee('aria-label="Modules"',false)
             ->assertSee('/platform/scholen/2/koppeling/smartschool')
-            ->assertDontSee('href="'.route('lvs.dashboard').'"',false);
+            ->assertSee('action="'.route('platform.connections',[2,'smtp']).'"',false)
+            ->assertDontSee('href="'.$base.'smartschool"',false)
+            ->assertDontSee('synthetic-mail-password');
         self::assertSame('client-a',Central::oauth(1)['client_id']);
         self::assertFalse(Central::oauthReady(2));
     }
