@@ -228,4 +228,40 @@ final class SchoolLayoutRenderTest extends TestCase
             ->get('/__test-letter-history')->assertOk()->assertSee('portal-users-pagination',false)
             ->assertSee('Volgende')->assertDontSee('Showing');
     }
+
+    public function test_both_campuses_keep_the_module_menu_and_target_school_on_connection_pages(): void
+    {
+        $context=new SchoolContext();
+        $context->bind(1);
+        $this->app->instance(SchoolContext::class,$context);
+        config(['portal_tenancy.platform_admin_ids'=>'11','app.url'=>'https://school-a.example.be',
+            'portal_tenancy.hosts_json'=>'{"school-a.example.be":1,"school-b.example.be":2}']);
+        Schema::create('school_connections',function(Blueprint $t){
+            $t->integer('school_id'); $t->string('kind'); $t->text('payload');
+        });
+        foreach ([1,2] as $school) {
+            foreach (['smtp','smartschool'] as $kind) {
+                $values=['password'=>'hidden-password','accesscode'=>'hidden-access','client_secret'=>'hidden-client'];
+                DB::table('school_connections')->insert(['school_id'=>$school,'kind'=>$kind,
+                    'payload'=>\Illuminate\Support\Facades\Crypt::encryptString(json_encode(compact('school','kind','values')))]);
+            }
+        }
+        $this->withSession(['ss_user'=>$this->identity('collega','Collega A',11,'ICT-coördinator',1)]);
+        foreach ([1,2] as $school) {
+            foreach (['smtp','smartschool'] as $kind) {
+                $response=$this->get("/platform/scholen/$school/koppeling/$kind")->assertOk()
+                    ->assertSee('aria-label="Modules"',false)->assertSee('WERKOMGEVING')
+                    ->assertDontSee('aria-label="Schoolinstellingen"',false)
+                    ->assertDontSee('hidden-password')->assertDontSee('hidden-access')->assertDontSee('hidden-client')
+                    ->assertSee('action="'.route('platform.connections',[$school,$kind]).'"',false);
+                foreach (['smtp','smartschool'] as $target) {
+                    $response->assertSee('href="'.route('platform.connections',[$school,$target]).'"',false);
+                }
+                if ($school===2) $response->assertSee('Je beheert Testschool B')->assertSee('Testcampus B');
+                else $response->assertDontSee('Je beheert Testschool B');
+            }
+        }
+        $this->get('/platform/scholen/2/instellen')->assertOk()->assertSee('aria-label="Modules"',false)
+            ->assertSee('href="'.route('platform.connections',[2,'smtp']).'"',false);
+    }
 }
