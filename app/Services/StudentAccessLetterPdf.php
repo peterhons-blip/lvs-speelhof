@@ -303,17 +303,40 @@ final class StudentAccessLetterPdf
         return $out;
     }
 
+    /** One safe filename for HTTP downloads and print-mail attachments. */
+    public static function filename(object $student,string $scope): string
+    {
+        $type=match($scope) {
+            'student'=>'Leerling',
+            'parents'=>'Co-accounts',
+            'co1'=>'Co-account 1',
+            'co2'=>'Co-account 2',
+            'all'=>'Leerling en co-accounts',
+        };
+        $part=static function (?string $value,string $fallback): string {
+            $ascii=\Illuminate\Support\Str::ascii($value??'');
+            $clean=preg_replace("/[^a-zA-Z0-9'-]+/",' ',$ascii);
+            return trim(substr($clean,0,50)," '-") ?: $fallback;
+        };
+        return implode(' - ',[
+            $part($student->naam??null,'Naam onbekend'),
+            $part($student->voornaam??null,'Voornaam onbekend'),
+            $part($student->klasnaam??null,'Geen klas'),
+            'Smartschool '.$type,
+        ]).'.pdf';
+    }
+
     /** Keep each co-account's credentials isolated in Tichelrij mail attachments. */
     public static function attachments(object $student,string $school,string $platform,string $signature,string $contact,
         #[\SensitiveParameter] array $passwords,?string $logoPath=null,string $footer='',string $template='speelhof'): array
     {
         $attachments=[];
         $render=fn(array $codes)=>self::render($student,$school,$platform,$signature,$contact,$codes,$logoPath,$footer,$template);
-        if (isset($passwords[0])) $attachments['Smartschool-leerling.pdf']=$render([0=>$passwords[0]]);
+        if (isset($passwords[0])) $attachments[self::filename($student,'student')]=$render([0=>$passwords[0]]);
         if ($template==='tichelrij') {
-            foreach ([1,2] as $slot) if (isset($passwords[$slot])) $attachments['Smartschool-co-account-'.$slot.'.pdf']=$render([$slot=>$passwords[$slot]]);
+            foreach ([1,2] as $slot) if (isset($passwords[$slot])) $attachments[self::filename($student,'co'.$slot)]=$render([$slot=>$passwords[$slot]]);
         } elseif (isset($passwords[1],$passwords[2])) {
-            $attachments['Smartschool-co-accounts.pdf']=$render([1=>$passwords[1],2=>$passwords[2]]);
+            $attachments[self::filename($student,'parents')]=$render([1=>$passwords[1],2=>$passwords[2]]);
         }
         return $attachments;
     }
