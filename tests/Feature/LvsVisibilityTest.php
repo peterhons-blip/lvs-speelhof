@@ -49,6 +49,22 @@ class LvsVisibilityTest extends TestCase
         return LvsIncidentVisibility::apply(DB::table('meldingen'))->orderBy('id')->pluck('id')->map(fn($id)=>(int)$id)->all();
     }
 
+    public function test_class_change_ends_teacher_and_mentor_access_until_new_links_exist(): void
+    {
+        $this->identity('leerkracht');
+        self::assertContains(1,$this->ids());
+        DB::table('leerlingen')->where('id',1)->update(['klasid'=>20]);
+        self::assertNotContains(1,$this->ids());
+        $this->identity('leerkracht',20);
+        self::assertNotContains(1,$this->ids());
+        DB::table('class_staff_links')->insert(['school_id'=>1,'class_id'=>20,'user_id'=>20,
+            'school_year'=>ClassStaffLinks::year(),'kind'=>'mentor']);
+        self::assertContains(1,$this->ids());
+        self::assertNotContains(2,$this->ids());
+        DB::table('leerlingen')->where('id',1)->update(['active'=>0]);
+        self::assertNotContains(1,$this->ids());
+    }
+
     public function test_teacher_only_sees_actual_lesson_pupils_and_own_ordinary_incidents(): void
     {
         $this->identity('leerkracht');

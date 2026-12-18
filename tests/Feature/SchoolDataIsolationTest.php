@@ -72,6 +72,55 @@ final class SchoolDataIsolationTest extends TestCase
         $this->app->forgetInstance(SchoolPortalSettings::class);
     }
 
+    private function externalStudents(): \App\Services\ExternalPortalAccess
+    {
+        Schema::create('leerlingen',function(Blueprint $t){
+            $t->id();$t->integer('schoolid');$t->boolean('active');$t->string('gebruikersnaam');
+            $t->string('geboortedatum')->nullable();
+        });
+        foreach ([1,2] as $school) DB::table('leerlingen')->insert(['id'=>$school,'schoolid'=>$school,
+            'active'=>1,'gebruikersnaam'=>'pupil.test','geboortedatum'=>'2008-12-18']);
+        return app(\App\Services\ExternalPortalAccess::class);
+    }
+
+    public function test_coaccount_access_ends_at_brussels_midnight_and_student_access_remains(): void
+    {
+        $access=$this->externalStudents();
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-17 23:59:59','Europe/Brussels'));
+        self::assertNotNull($access->student('pupil.test','coaccount',1));
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-18 00:00:00','Europe/Brussels'));
+        self::assertNull($access->student('pupil.test','coaccount',1));
+        self::assertNotNull($access->student('pupil.test','leerling',1));
+    }
+
+    public function test_coaccount_requires_a_real_past_birth_date(): void
+    {
+        $access=$this->externalStudents();
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-18 10:00','Europe/Brussels'));
+        foreach ([null,'','2015-02-29','2016-04-31','yesterday','2026-12-19'] as $date) {
+            DB::table('leerlingen')->where('id',1)->update(['geboortedatum'=>$date]);
+            $this->app->instance('request',Request::create('/','POST'));
+            self::assertNull($access->student('pupil.test','coaccount',1));
+        }
+    }
+
+    public function test_external_session_and_student_must_belong_to_same_active_school(): void
+    {
+        $access=$this->externalStudents();
+        $request=Request::create('/','POST');
+        $request->setLaravelSession(app('session')->driver());
+        $this->app->instance('request',$request);
+        $request->session()->put('ss_user',['school_id'=>2,'leerling_id'=>1,
+            'gebruikersnaam'=>'pupil.test','principal_type'=>'leerling']);
+        self::assertNull($access->current($request));
+        self::assertNull($access->student('pupil.test','leerling',2));
+        $this->school(2);
+        $request->session()->put('ss_user.leerling_id',2);
+        self::assertSame(2,$access->current($request)->id);
+        DB::table('leerlingen')->where('id',2)->update(['active'=>0]);
+        self::assertNull($access->current($request));
+    }
+
     public function test_same_isbn_and_barcode_are_independent_per_school(): void
     {
         $first=LibraryBook::create(['isbn'=>'9780000000002','title'=>'School A']);

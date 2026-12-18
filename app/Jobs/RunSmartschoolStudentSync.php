@@ -48,11 +48,11 @@ class RunSmartschoolStudentSync implements ShouldQueue
                 str_contains($line, 'Klaar.') || str_contains($line, 'Sync reeds actief')
             )->last();
             $hasSummary = (bool) $summary && str_contains($summary, 'Klaar.');
-            $hasPartial = $hasSummary && preg_match('/\b(?:failed_classes|scancodes_conflicts)=[1-9][0-9]*/', $summary);
-            DB::table('smartschool_sync_runs')->where('school_id',$this->schoolId)->where('id', $this->runId)->update([
+            $hasPartial = !$hasSummary || \App\Support\StudentSyncSafety::hasWarning($output);
+            DB::table('smartschool_sync_runs')->where('school_id',$this->schoolId)->where('id', $this->runId)->where('status','running')->update([
                 'status' => $code === 0 ? ($hasPartial ? 'warning' : 'completed') : 'failed',
                 'summary' => mb_substr((string) ($summary ?: ($code === 0
-                    ? 'Synchronisatie voltooid.' : 'Synchronisatie niet geslaagd; zie Laravel-log.')), 0, 1000),
+                    ? 'Resultaat niet bevestigd. Controleer het synchronisatielog.' : 'Synchronisatie niet geslaagd; zie Laravel-log.')), 0, 1000),
                 'finished_at' => now(), 'updated_at' => now(),
             ]);
             if ($code !== 0) Log::warning('Handmatige Smartschool-leerlingensync exitcode', ['run_id' => $this->runId, 'code' => $code]);
@@ -64,13 +64,15 @@ class RunSmartschoolStudentSync implements ShouldQueue
 
     public function failed(?\Throwable $exception): void
     {
-        DB::table('smartschool_sync_runs')->where('school_id',$this->schoolId)->where('id', $this->runId)->update([
+        $changed=DB::table('smartschool_sync_runs')->where('school_id',$this->schoolId)->where('id', $this->runId)
+            ->whereIn('status',['waiting','running'])->update([
             'status' => 'failed',
             'summary' => 'Technische fout. Controleer het Laravel-log.',
             'finished_at' => now(), 'updated_at' => now(),
         ]);
+        if (!$changed) return;
         Log::error('Handmatige leerlingen-sync mislukt', [
-            'run_id' => $this->runId, 'error' => $exception?->getMessage(),
+            'run_id' => $this->runId, 'school_id'=>$this->schoolId, 'exception'=>$exception ? get_class($exception) : null,
         ]);
     }
 }

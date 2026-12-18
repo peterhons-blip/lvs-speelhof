@@ -124,7 +124,7 @@ class SmartschoolStaffSyncController extends Controller
         } finally { $lock->release(); }
         try { RunSmartschoolStaffSync::dispatch($id,$school,true); }
         catch (\Throwable) {
-            DB::table('smartschool_staff_sync_runs')->where('school_id',$school)->where('id',$id)->update(['status'=>'failed','summary'=>'Wachtrij niet beschikbaar.','finished_at'=>now(),'updated_at'=>now()]);
+            DB::table('smartschool_staff_sync_runs')->where('school_id',$school)->where('id',$id)->where('status','waiting')->update(['status'=>'failed','summary'=>'Wachtrij niet beschikbaar.','finished_at'=>now(),'updated_at'=>now()]);
             return back()->withErrors(['sync'=>'Wachtrij niet beschikbaar.']);
         }
         return back()->with('success','Preview van voorgestelde groepen aangevraagd.');
@@ -147,27 +147,34 @@ class SmartschoolStaffSyncController extends Controller
             || ! \App\Support\LegacyDatabaseSchema::hasColumn('users', 'smartschool_active')) {
             return back()->withErrors(['sync' => 'Voer eerst de migratie voor personeelssynchronisatie uit.']);
         }
-        if (DB::table('smartschool_staff_sync_runs')->where('school_id', \App\Services\SchoolContext::id())
-            ->whereIn('status', ['waiting', 'running'])->exists()) {
-            return back()->withErrors(['sync' => 'Er loopt al een personeelssynchronisatie.']);
-        }
+        // Serialize the active-run check and insert. Release before dispatching to a worker.
+        $lock=\Illuminate\Support\Facades\Cache::lock('smartschool:sync-personeel:'.$school,60);
+        if (!$lock->get()) return back()->withErrors(['sync'=>'Er loopt al een synchronisatie voor deze school.']);
+        try {
+            if (DB::table('smartschool_staff_sync_runs')->where('school_id', \App\Services\SchoolContext::id())
+                ->whereIn('status', ['waiting', 'running'])->exists()) {
+                return back()->withErrors(['sync' => 'Er loopt al een personeelssynchronisatie.']);
+            }
 
-        $id = DB::table('smartschool_staff_sync_runs')->insertGetId([
-            'school_id' => \App\Services\SchoolContext::id(),
-            'requested_by' => $access->username($request),
-            'status' => 'waiting',
-            'apply_changes' => (int) ($data['apply_changes'] ?? 0),
-            'created_at' => now(), 'updated_at' => now(),
-        ]);
+            $id = DB::table('smartschool_staff_sync_runs')->insertGetId([
+                'school_id' => \App\Services\SchoolContext::id(),
+                'requested_by' => $access->username($request),
+                'status' => 'waiting',
+                'apply_changes' => (int) ($data['apply_changes'] ?? 0),
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        } finally {
+            $lock->release();
+        }
         try {
             RunSmartschoolStaffSync::dispatch($id,\App\Services\SchoolContext::id());
         } catch (\Throwable $e) {
-            DB::table('smartschool_staff_sync_runs')->where('school_id',\App\Services\SchoolContext::id())->where('id', $id)->update([
+            DB::table('smartschool_staff_sync_runs')->where('school_id',\App\Services\SchoolContext::id())->where('id', $id)->where('status','waiting')->update([
                 'status' => 'failed', 'summary' => 'Wachtrij niet beschikbaar.',
                 'finished_at' => now(), 'updated_at' => now(),
             ]);
             Log::error('Personeelssync kon niet in wachtrij geplaatst worden', [
-                'run_id' => $id, 'error' => $e->getMessage(),
+                'run_id' => $id, 'exception'=>get_class($e),
             ]);
             return back()->withErrors(['sync' => 'Wachtrij niet beschikbaar.']);
         }

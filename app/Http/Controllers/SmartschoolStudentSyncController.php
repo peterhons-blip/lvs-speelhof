@@ -64,29 +64,35 @@ class SmartschoolStudentSyncController extends Controller
             return back()->withErrors(['sync' => 'De migraties voor QR-codes en sync-status zijn nog niet uitgevoerd.']);
         }
 
-        $active = DB::table('smartschool_sync_runs')->where('school_id', \App\Services\SchoolContext::id())
-            ->whereIn('status', ['waiting', 'running'])->exists();
-        if ($active) return back()->withErrors(['sync' =>
-            'Er staat al een handmatige synchronisatie gepland of deze is bezig.']);
+        // Serialize the active-run check and insert. Release before dispatching to a worker.
+        $lock=\Illuminate\Support\Facades\Cache::lock('smartschool:sync-leerlingen:school:'.\App\Services\SchoolContext::id(),60);
+        if (!$lock->get()) return back()->withErrors(['sync'=>'Er loopt al een synchronisatie voor deze school.']);
+        try {
+            $active = DB::table('smartschool_sync_runs')->where('school_id', \App\Services\SchoolContext::id())
+                ->whereIn('status', ['waiting', 'running'])->exists();
+            if ($active) return back()->withErrors(['sync' =>
+                'Er staat al een handmatige synchronisatie gepland of deze is bezig.']);
 
-        $id = DB::table('smartschool_sync_runs')->insertGetId([
-            'school_id' => \App\Services\SchoolContext::id(),
-            'requested_by' => $access->username($request),
-            'status' => 'waiting',
-            'refresh_scancodes' => (int) ($data['refresh_scancodes'] ?? 0),
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
-
+            $id = DB::table('smartschool_sync_runs')->insertGetId([
+                'school_id' => \App\Services\SchoolContext::id(),
+                'requested_by' => $access->username($request),
+                'status' => 'waiting',
+                'refresh_scancodes' => (int) ($data['refresh_scancodes'] ?? 0),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        } finally {
+            $lock->release();
+        }
         try {
             RunSmartschoolStudentSync::dispatch($id,\App\Services\SchoolContext::id());
         } catch (\Throwable $e) {
-            DB::table('smartschool_sync_runs')->where('school_id',\App\Services\SchoolContext::id())->where('id', $id)->update([
+            DB::table('smartschool_sync_runs')->where('school_id',\App\Services\SchoolContext::id())->where('id', $id)->where('status','waiting')->update([
                 'status' => 'failed', 'summary' => 'Kon opdracht niet in de wachtrij plaatsen.',
                 'finished_at' => now(), 'updated_at' => now(),
             ]);
             \Illuminate\Support\Facades\Log::error('Leerlingensync in wachtrij plaatsen mislukt', [
-                'run_id' => $id, 'error' => $e->getMessage(),
+                'run_id' => $id, 'exception'=>get_class($e),
             ]);
             return back()->withErrors(['sync' => 'Wachtrij niet beschikbaar. Controleer Laravel-log.']);
         }

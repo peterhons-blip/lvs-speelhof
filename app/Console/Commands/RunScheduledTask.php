@@ -19,9 +19,9 @@ class RunScheduledTask extends Command
         'secretariat_reminders' => ['command'=>'leerlingen:secretariaat-herinneringen'],
         'becoming_18' => ['command' => 'leerlingen:check-18'],
         'birthdays' => ['command' => 'verjaardagen:check'],
-        'student_sync' => ['command' => 'smartschool:sync-leerlingen', 'parameters' => ['--schoolid' => 1]],
+        'student_sync' => ['command' => 'smartschool:sync-leerlingen'],
         'class_staff_sync' => ['command' => 'smartschool:sync-klaskoppelingen', 'parameters' => ['--apply' => true]],
-        'staff_sync' => ['command' => 'smartschool:sync-personeel', 'parameters' => ['--schoolid' => 1, '--apply' => true]],
+        'staff_sync' => ['command' => 'smartschool:sync-personeel', 'parameters' => ['--apply' => true]],
         'library_reminders' => ['command' => 'bibliotheek:herinneringen'],
     ];
 
@@ -84,7 +84,7 @@ class RunScheduledTask extends Command
                 return $code === 0 ? self::SUCCESS : self::FAILURE;
             } catch (\Throwable $e) {
                 Log::error('Geplande taak mislukt zonder monitoring', [
-                    'task' => $key, 'error' => $e->getMessage(),
+                    'task' => $key, 'school_id'=>$schoolId, 'exception'=>get_class($e),
                 ]);
                 return self::FAILURE;
             }
@@ -117,7 +117,7 @@ class RunScheduledTask extends Command
                 'status' => 'failed', 'summary' => 'Technische fout; raadpleeg het Laravel-log.',
                 'finished_at' => now(), 'updated_at' => now(),
             ]);
-            Log::error('Nachtelijke taak mislukt', ['task' => $key, 'error' => $e->getMessage()]);
+            Log::error('Nachtelijke taak mislukt', ['task' => $key, 'school_id'=>$schoolId, 'exception'=>get_class($e)]);
             $this->mailSync($schoolId,$key,$runId);
             $this->error('Nachtelijke taak mislukt. Raadpleeg het Laravel-log.');
             return self::FAILURE;
@@ -141,8 +141,7 @@ class RunScheduledTask extends Command
             $output = preg_replace('/\bmislukt=0(?=\s|$)/i', '', $output);
         }
         if ($key === 'student_sync') {
-            return preg_match('/\b(failed_classes|scancodes_conflicts|identifier_conflicts)=[1-9][0-9]*/', $output) === 1
-                || preg_match('/Onverwacht grote daling|QR-opvraging mislukt|WAARSCHUWING:/i', $output) === 1;
+            return \App\Support\StudentSyncSafety::hasWarning($output);
         }
         if ($key === 'library_reminders' && preg_match('/Klaar:\s*(\d+)\s+van\s+(\d+)\s+herinneringen/', $output, $m)) {
             return (int) $m[1] < (int) $m[2];

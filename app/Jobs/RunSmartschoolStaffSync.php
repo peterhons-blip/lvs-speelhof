@@ -49,13 +49,13 @@ class RunSmartschoolStaffSync implements ShouldQueue
             $sources=collect($lines)->filter(fn($line)=>str_starts_with($line,'Brongroep: '))->implode("\n");
             $failure=collect($lines)->reverse()->first(fn($line)=>preg_match('/^(Smartschool-groep kon niet worden opgehaald:|Onverwacht |Leerlingenaccount |Ongeldig accountrecord |Een personeelsaccount |Er loopt al |Geen voorgestelde |Dubbele lokale |De laatste actieve |Groep leerkracht |School niet vrijgegeven |De Smartschool-configuratie )/u',trim($line)));
             $summary = $code!==0 ? ($failure ?: 'Synchronisatie niet geslaagd; controleer Laravel-log.') : ($counts ?: 'Preview uitgevoerd.');
-            DB::table('smartschool_staff_sync_runs')->where('school_id',$this->schoolId)->where('id', $this->runId)->update([
+            DB::table('smartschool_staff_sync_runs')->where('school_id',$this->schoolId)->where('id', $this->runId)->where('status','running')->update([
                 'status' => $code === 0 ? 'completed' : 'failed',
                 'summary' => mb_substr(($sources?$sources."\n":'').$summary, 0, 4000),
                 'finished_at' => now(), 'updated_at' => now(),
             ]);
             if ($code !== 0) Log::warning('Smartschool personeelssync niet geslaagd', [
-                'run_id' => $this->runId, 'code' => $code, 'output' => mb_substr($output, 0, 2000),
+                'run_id' => $this->runId, 'code' => $code, 'school_id'=>$this->schoolId,
             ]);
         } catch (\Throwable $exception) {
             $this->failed($exception);
@@ -65,13 +65,15 @@ class RunSmartschoolStaffSync implements ShouldQueue
 
     public function failed(?\Throwable $exception): void
     {
-        DB::table('smartschool_staff_sync_runs')->where('school_id',$this->schoolId)->where('id', $this->runId)->update([
+        $changed=DB::table('smartschool_staff_sync_runs')->where('school_id',$this->schoolId)->where('id', $this->runId)
+            ->whereIn('status',['waiting','running'])->update([
             'status' => 'failed',
             'summary' => 'Technische fout. Controleer het Laravel-log.',
             'finished_at' => now(), 'updated_at' => now(),
         ]);
+        if (!$changed) return;
         Log::error('Smartschool personeelssync mislukt', [
-            'run_id' => $this->runId, 'error' => $exception?->getMessage(),
+            'run_id' => $this->runId, 'school_id'=>$this->schoolId, 'exception'=>$exception ? get_class($exception) : null,
         ]);
     }
 }

@@ -35,6 +35,138 @@ final class BackgroundTaskSafetyTest extends TestCase
         return (new CommandTester($command))->execute(['task'=>$task,'--schoolid'=>1]);
     }
 
+    private function syncTables(): void
+    {
+        foreach (['smartschool_sync_runs','smartschool_staff_sync_runs'] as $table) {
+            Schema::create($table,function(Blueprint $t){
+                $t->id();$t->integer('school_id');$t->string('status');$t->string('summary')->nullable();
+                $t->boolean('refresh_scancodes')->default(false);$t->boolean('apply_changes')->default(false);
+                $t->string('requested_by')->nullable();$t->timestamp('started_at')->nullable();
+                $t->timestamp('finished_at')->nullable();$t->timestamps();
+            });
+        }
+    }
+
+    public function test_duplicate_worker_delivery_and_late_failure_preserve_final_results(): void
+    {
+        $this->syncTables();
+        Artisan::shouldReceive('call')->once()->with('smartschool:sync-leerlingen',['--schoolid'=>1])->andReturn(0);
+        Artisan::shouldReceive('call')->once()->with('smartschool:sync-personeel',['--schoolid'=>1])->andReturn(0);
+        Artisan::shouldReceive('output')->twice()->andReturn(
+            "Klaar. Processed=8, identifier_conflicts=1, failed_classes=0\nSYNC_ACCOUNT_CREATED: private-test",
+            'Nieuw: 0 | Bijwerken: 1 | Uitschakelen: 0');
+        foreach ([
+            ['smartschool_sync_runs',new \App\Jobs\RunSmartschoolStudentSync(1,1),'warning'],
+            ['smartschool_staff_sync_runs',new \App\Jobs\RunSmartschoolStaffSync(1,1),'completed'],
+        ] as [$table,$job,$expected]) {
+            DB::table($table)->insert(['school_id'=>1,'status'=>'waiting']);
+            $job->handle();
+            $job->handle();
+            $job->failed(new \RuntimeException('late failure'));
+            $row=DB::table($table)->first();
+            self::assertSame($expected,$row->status);
+            self::assertStringNotContainsString('private-test',$row->summary);
+        }
+    }
+
+    public function test_failed_worker_preserves_other_campus_and_hides_exception_details(): void
+    {
+        $this->syncTables();
+        foreach ([
+            'smartschool_sync_runs'=>\App\Jobs\RunSmartschoolStudentSync::class,
+            'smartschool_staff_sync_runs'=>\App\Jobs\RunSmartschoolStaffSync::class,
+        ] as $table=>$type) {
+            DB::table($table)->insert(['school_id'=>2,'status'=>'running']);
+            $error=new \RuntimeException('private-test');
+            (new $type(1,1))->failed($error);
+            self::assertSame('running',DB::table($table)->value('status'));
+            (new $type(1,2))->failed($error);
+            $row=DB::table($table)->first();
+            self::assertSame('failed',$row->status);
+            self::assertNotNull($row->finished_at);
+            self::assertStringNotContainsString('private-test',$row->summary);
+        }
+    }
+
+    public function test_manual_student_sync_respects_lock_and_only_queues_once(): void
+    {
+        $this->syncTables();
+        Schema::create('leerlingen',fn(Blueprint $t)=>$t->string('scannable_code'));
+        \Illuminate\Support\Facades\Queue::fake();
+        $access=\Mockery::mock(\App\Services\LibraryAccess::class);
+        $access->shouldReceive('requirePermission')->times(3);
+        $access->shouldReceive('username')->once()->andReturn('test');
+        $controller=new \App\Http\Controllers\SmartschoolStudentSyncController();
+        $request=\Illuminate\Http\Request::create('/','POST',['confirm_sync'=>'1']);
+        $lock=\Illuminate\Support\Facades\Cache::lock('smartschool:sync-leerlingen:school:1',60);
+        self::assertTrue($lock->get());
+        try {
+            $controller->start($request,$access);
+            self::assertSame(0,DB::table('smartschool_sync_runs')->count());
+        } finally { $lock->release(); }
+        DB::table('smartschool_sync_runs')->insert(['school_id'=>2,'status'=>'running']);
+        $controller->start($request,$access);
+        $controller->start($request,$access);
+        self::assertSame(1,DB::table('smartschool_sync_runs')->where('school_id',1)->count());
+        \Illuminate\Support\Facades\Queue::assertPushed(\App\Jobs\RunSmartschoolStudentSync::class,1);
+    }
+
+    public function test_uncertain_and_successful_adult_actions_are_never_sent_twice(): void
+    {
+        Schema::create('birthday_18_actions',function(Blueprint $t){
+            $t->id();$t->integer('school_id');$t->integer('student_id');$t->date('target_date');
+            $t->string('action_key');$t->string('recipient');$t->string('status');$t->text('error_message')->nullable();
+            $t->timestamps();$t->unique(['school_id','student_id','target_date','action_key']);
+        });
+        $actions=new \App\Services\Birthday18Actions();
+        foreach ([true,false] as $success) {
+            $calls=0;
+            $callback=function() use (&$calls,$success) {
+                $calls++;
+                if (!$success) throw new \RuntimeException('Simulated timeout');
+            };
+            $key=$success?'confirmed':'timeout';
+            foreach ([1,1,2] as $school) {
+                self::assertSame($success && $school===1,$actions->run($school,10,'2026-12-18',$key,'fixture',$callback));
+            }
+            self::assertSame(1,$calls);
+        }
+        Mail::assertNothingSent();Http::assertNothingSent();
+    }
+
+    public function test_ad_scope_separates_years_archives_and_domains(): void
+    {
+        Schema::create('ad_sync_settings',function(Blueprint $t){$t->integer('school_id');$t->text('configuration');});
+        $scope=\App\Services\AdSchoolScope::class;
+        $first=['domain'=>'ad.example.org','server'=>'dc.example.org','upn_suffix'=>'example.org','years'=>[3,4],
+            'student_ou'=>'OU=Pupils,DC=ad,DC=example,DC=org','group_ou'=>'OU=Groups,DC=ad,DC=example,DC=org'];
+        DB::table('ad_sync_settings')->insert(['school_id'=>1,'configuration'=>json_encode($first)]);
+        $next=array_replace($first,['years'=>[1,2]]);
+        $scope::validate($next,2);
+        self::assertSame('', $scope::defaults(2)['server']);
+        foreach ([['years'=>[2,3]],['archive_ou'=>'OU=3de,'.$first['student_ou']],
+            ['server'=>'dc.other.example.org'],['group_ou'=>'OU=4de,'.$first['student_ou']]] as $change) {
+            try {
+                $scope::validate(array_replace($next,$change),2);
+                self::fail('Unsafe AD scope accepted');
+            } catch (\Illuminate\Validation\ValidationException $e) {
+                self::assertArrayHasKey('ad',$e->errors());
+            }
+        }
+    }
+
+    public function test_student_sync_exception_stays_failed_and_does_not_trigger_a_second_call(): void
+    {
+        Artisan::shouldReceive('call')->once()->with('smartschool:sync-leerlingen',['--schoolid'=>1])
+            ->andThrow(new \RuntimeException('private-test'));
+        self::assertSame(1,$this->runTask('student_sync'));
+        self::assertSame(1,$this->runTask('student_sync'));
+        $row=DB::table('scheduled_task_runs')->sole();
+        self::assertSame('failed',$row->status);
+        self::assertNotNull($row->finished_at);
+        self::assertStringNotContainsString('private-test',$row->summary);
+    }
+
     public function test_all_seven_monitored_tasks_forward_original_arguments_and_school_id(): void
     {
         $tasks=[

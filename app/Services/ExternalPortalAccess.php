@@ -39,7 +39,10 @@ class ExternalPortalAccess
         if ($id!==null && (int)$student->id!==$id) return null;
         // Fail closed for co-accounts when age is unknown or the student is an adult.
         if ($role==='coaccount') {
-            if (!$student->geboortedatum) return null;
+            $date=(string)($student->geboortedatum??'');
+            // Carbon's permissive parser can roll an invalid calendar date into the next month.
+            if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})(?: 00:00:00)?$/D',$date,$parts)
+                || !checkdate((int)$parts[2],(int)$parts[3],(int)$parts[1])) return null;
             try {
                 $birth=CarbonImmutable::parse($student->geboortedatum,'Europe/Brussels')->startOfDay();
                 if ($birth->isFuture() || $birth->addYearsNoOverflow(18)->lte(CarbonImmutable::today('Europe/Brussels'))) return null;
@@ -51,6 +54,7 @@ class ExternalPortalAccess
     public function current(Request $request): ?object
     {
         $session=$request->session()->get('ss_user',[]);
+        if (isset($session['school_id']) && (int)$session['school_id']!==SchoolContext::id()) return null;
         $id=(int)($session['leerling_id']??0);
         return $id>0 ? $this->student((string)($session['gebruikersnaam']??''),(string)($session['principal_type']??''),$id) : null;
     }
