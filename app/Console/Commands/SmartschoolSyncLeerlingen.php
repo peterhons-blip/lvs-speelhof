@@ -91,7 +91,7 @@ class SmartschoolSyncLeerlingen extends Command
             return self::FAILURE;
         }
 
-        $ss = new SmartschoolSoap($wsdl, $accesscode);
+        $ss = app()->makeWith(SmartschoolSoap::class, ['wsdl'=>$wsdl, 'accesscode'=>$accesscode]);
 
         try {
             $smartschoolClasses = $ss->getClassListJson();

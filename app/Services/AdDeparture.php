@@ -76,6 +76,11 @@ final class AdDeparture
         return $result;
     }
 
+    public static function waitingPeriodPassed(object $departure,string $cutoff,int $days): bool
+    {
+        return $departure->first_seen<=$cutoff && $departure->observations>=($days+1);
+    }
+
     public static function observe(array $cfg,array $directory,string $day): array
     {
         $table=DB::table('ad_departure_tracking')->where('school_id',SchoolContext::id());

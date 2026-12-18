@@ -69,7 +69,11 @@ final class AdStudentPreview
         if (PHP_OS_FAMILY!=='Windows') throw new \RuntimeException('AD-controle vereist Windows met de ActiveDirectory PowerShell-module.');
         $students=self::students();
         if (!$students->count()) throw new \RuntimeException('Geen actieve leerlingen gevonden. Controle afgebroken.');
-        $ad=self::readDirectory($config,false);
+        return self::compareInventory($config,$years,$students,self::readDirectory($config,false));
+    }
+
+    private static function compareInventory(array $config,array $years,\Illuminate\Support\Collection $students,array $ad): array
+    {
         if (!isset($ad['users'],$ad['ous'],$ad['groups']) || !is_array($ad['users']) || !is_array($ad['ous']) || !is_array($ad['groups'])) throw new \RuntimeException('AD gaf geen volledige inventaris terug.');
         $allUsers=collect($ad['users']);
         if (SchoolContext::id()!==1) $allUsers=$allUsers->filter(fn($u)=>in_array(self::campusYear($u['dn'],$config['student_ou']),$years,true));

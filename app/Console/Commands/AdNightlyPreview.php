@@ -127,7 +127,7 @@ final class AdNightlyPreview extends Command {
                 $days=max(0,min(90,(int)$settings['ad_departure_days']));
                 $cutoff=now('Europe/Brussels')->subDays($days)->format('Y-m-d');
                 foreach ($departures as $departure) {
-                    if ($departure->first_seen>$cutoff || $departure->observations<($days+1) || $disabled>=5 || $created+$moved+$transferred+$passwords+$structures+$disabled+$reactivated >= $limit || microtime(true)>=$deadline) continue;
+                    if (!AdDeparture::waitingPeriodPassed($departure,$cutoff,$days) || $disabled>=5 || $created+$moved+$transferred+$passwords+$structures+$disabled+$reactivated >= $limit || microtime(true)>=$deadline) continue;
                     $fresh=NightlyReport::settings($school);
                     if (!$fresh['ad_enabled'] || !$fresh['ad_apply'] || !$fresh['ad_departure_disable'] || (int)$fresh['ad_departure_days']!==$days || (int)$fresh['ad_limit']!==$limit) throw new \RuntimeException('departure settings changed');
                     $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>$school,'actor_id'=>0,'student_id'=>$departure->student_id,'operation'=>'archive','status'=>'started','created_at'=>now(),'updated_at'=>now()]);

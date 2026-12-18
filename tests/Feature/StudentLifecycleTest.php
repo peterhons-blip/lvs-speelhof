@@ -1,0 +1,220 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Console\Commands\SmartschoolSyncLeerlingen;
+use App\Services\{AdDeparture,AdNightlyCandidates,AdStudentPreview,ExternalPortalAccess,SchoolContext,SmartschoolSoap};
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\{Crypt,DB,Http,Mail,Queue,Schema};
+use Symfony\Component\Console\Tester\CommandTester;
+use Tests\TestCase;
+
+final class StudentLifecycleTest extends TestCase
+{
+    private const DOMAIN='ad.example.invalid';
+    private const ROOT='OU=Pupils,DC=ad,DC=example,DC=invalid';
+    private const GUID='11111111-2222-3333-4444-555555555555';
+    private int $campus;
+    private int $year;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['database.default'=>'sqlite','database.connections.sqlite.database'=>':memory:',
+            'database.connections.sqlite.url'=>null,'cache.default'=>'array','mail.default'=>'array',
+            'portal_tenancy.enabled'=>true,'portal_tenancy.central'=>true,'portal_tenancy.local_demo'=>false]);
+        DB::purge('sqlite');
+        self::assertSame(':memory:',DB::connection()->getDatabaseName());
+        self::assertTrue(app()->environment('testing'));
+        Http::preventStrayRequests();
+        Mail::fake();
+        Queue::fake();
+        Schema::create('scholen',fn(Blueprint $t)=>$t->id());
+        Schema::create('school_releases',function(Blueprint $t){
+            $t->integer('school_id');$t->string('smartschool_host');$t->string('mode');
+            $t->boolean('sync_enabled');$t->boolean('jobs_enabled');$t->boolean('messages_enabled');
+        });
+        Schema::create('school_portal_settings',function(Blueprint $t){
+            $t->integer('school_id');$t->string('smartschool_host');
+        });
+        Schema::create('school_connections',function(Blueprint $t){
+            $t->integer('school_id');$t->string('kind');$t->text('payload');
+        });
+        Schema::create('school_sync_settings',function(Blueprint $t){
+            $t->integer('school_id');$t->string('teacher_group');$t->string('administration_group');
+            $t->string('student_class_codes');$t->string('student_email_domain')->nullable();
+            $t->string('service_accounts')->nullable();
+            foreach (['min_teachers','min_administration','min_total'] as $field) $t->integer($field)->default(1);
+        });
+        Schema::create('klassen',function(Blueprint $t){
+            $t->id();$t->integer('schoolid');$t->string('smartschool_class_id');
+            $t->string('smartschool_code');$t->string('klasnaam');$t->timestamps();
+        });
+        Schema::create('leerlingen',function(Blueprint $t){
+            $t->id();$t->integer('schoolid');$t->integer('klasid');$t->boolean('active')->default(true);
+            $t->string('gebruikersnaam');$t->string('voornaam');$t->string('naam');
+            $t->date('geboortedatum')->nullable();$t->string('scannable_code')->nullable();
+            $t->integer('sync_missing_count')->default(0);$t->timestamps();
+        });
+        foreach (['ad_student_links','ad_identity_exclusions'] as $table) {
+            Schema::create($table,function(Blueprint $t){
+                $t->integer('school_id');$t->integer('student_id');$t->string('object_guid');$t->string('domain');
+            });
+        }
+        Schema::create('ad_departure_tracking',function(Blueprint $t){
+            $t->id();$t->integer('school_id');$t->integer('student_id');$t->string('object_guid');
+            $t->string('domain');$t->string('username');$t->string('status');$t->date('first_seen');
+            $t->date('last_seen');$t->integer('observations');$t->timestamps();$t->unique(['school_id','student_id']);
+        });
+    }
+
+    private function campus(int $school): void
+    {
+        $this->campus=$school;
+        $this->year=$school===2?1:3;
+        app(SchoolContext::class)->bind($school);
+        DB::table('scholen')->insert(['id'=>$school]);
+        $platform=['school_id'=>$school,'smartschool_host'=>'fixture.smartschool.be'];
+        DB::table('school_portal_settings')->insert($platform);
+        DB::table('school_releases')->insert($platform+['mode'=>'active','sync_enabled'=>1,'jobs_enabled'=>0,'messages_enabled'=>0]);
+        DB::table('school_connections')->insert(['school_id'=>$school,'kind'=>'smartschool',
+            'payload'=>Crypt::encryptString(json_encode(['school'=>$school,'kind'=>'smartschool','values'=>[
+                'wsdl'=>'https://fixture.invalid/test','accesscode'=>'fixture','identifier'=>'username',
+            ]],JSON_THROW_ON_ERROR))]);
+        DB::table('school_sync_settings')->insert(['school_id'=>$school,'teacher_group'=>'staff',
+            'administration_group'=>'admin','student_class_codes'=>'A,B']);
+        foreach ([10=>'A',20=>'B'] as $id=>$letter) {
+            DB::table('klassen')->insert(['id'=>$id,'schoolid'=>$school,'smartschool_class_id'=>(string)$id,
+                'smartschool_code'=>$letter,'klasnaam'=>$this->year.$letter]);
+        }
+        foreach ([1=>'pupil.test',2=>'stay.a',3=>'stay.b'] as $id=>$login) {
+            DB::table('leerlingen')->insert(['id'=>$id,'schoolid'=>$school,'klasid'=>$id===3?20:10,
+                'gebruikersnaam'=>$login,'voornaam'=>'Test','naam'=>'Pupil','scannable_code'=>'qr-'.$id]);
+        }
+        DB::table('ad_student_links')->insert(['student_id'=>1,'school_id'=>$school,'domain'=>self::DOMAIN,'object_guid'=>self::GUID]);
+    }
+
+    private function sync(array $classes,array $options=[],int $exit=0): string
+    {
+        $soap=\Mockery::mock(SmartschoolSoap::class);
+        $list=[];
+        foreach ($classes as $code=>$pupils) {
+            $list[]=['id'=>$code==='A'?10:20,'code'=>$code,'name'=>$this->year.$code,'isKlas'=>true,'isOfficial'=>true];
+            $call=$soap->shouldReceive('getAllAccountsExtended')->with($code,false)->atMost()->once();
+            if ($pupils===null) $call->andThrow(new \RuntimeException('Simulated outage'));
+            else $call->andReturn(array_map(fn($name)=>['gebruikersnaam'=>$name,'basisrol'=>'leerling'],$pupils));
+        }
+        $soap->shouldReceive('getClassListJson')->once()->andReturn($list);
+        $this->app->bind(SmartschoolSoap::class,fn()=>$soap);
+        $command=new SmartschoolSyncLeerlingen();
+        $command->setLaravel($this->app);
+        $tester=new CommandTester($command);
+        $actual=$tester->execute(['--schoolid'=>$this->campus,'--skip-scancodes'=>true]+$options);
+        self::assertSame($exit,$actual,$tester->getDisplay());
+        Mail::assertNothingSent();Queue::assertNothingPushed();Http::assertNothingSent();
+        return $tester->getDisplay();
+    }
+
+    private function profile(): array
+    {
+        return ['domain'=>self::DOMAIN,'student_ou'=>self::ROOT,'upn_suffix'=>'example.invalid','years'=>[$this->year]];
+    }
+
+    private function directory(string $letter='A'): array
+    {
+        $groups=[];$ous=[];
+        foreach (['A','B'] as $code) {
+            $class=$this->year.$code;
+            $groups[]=['name'=>$class,'category'=>'Security','dn'=>"CN=$class,OU=Groups,DC=example,DC=invalid"];
+            $ous[]="OU=$class,OU={$this->year}de,".self::ROOT;
+        }
+        $index=$letter==='A'?0:1;
+        return ['groups'=>$groups,'ous'=>$ous,'users'=>[[
+            'sam'=>'pupil.test','guid'=>self::GUID,'enabled'=>true,'upn'=>'pupil.test@example.invalid',
+            'dn'=>'CN=Test,'.$ous[$index],'groups'=>[$groups[$index]['dn'],'CN=Other,OU=Groups,DC=example,DC=invalid'],
+        ]]];
+    }
+
+    private function actions(string $letter): array
+    {
+        // Run the same comparison on a synthetic inventory, without starting PowerShell.
+        $compare=new \ReflectionMethod(AdStudentPreview::class,'compareInventory');
+        $report=$compare->invoke(null,$this->profile(),[$this->year],AdStudentPreview::students(),$this->directory($letter));
+        return collect($report['rows'])->firstWhere('id',1)['actions'];
+    }
+
+    public function test_tichelrij_class_move_preserves_identity_and_only_proposes_a_move(): void
+    {
+        $this->campus(2);
+        $classes=['A'=>['stay.a'],'B'=>['stay.b','pupil.test']];
+        self::assertStringContainsString('created=0, updated=1',$this->sync($classes));
+        $this->assertDatabaseHas('leerlingen',['id'=>1,'klasid'=>20,'active'=>1,'scannable_code'=>'qr-1']);
+        self::assertSame(3,DB::table('leerlingen')->count());
+        $actions=$this->actions('A');
+        self::assertEqualsCanonicalizing(['OU controleren / verplaatsen','Klaslidmaatschap controleren / toevoegen',
+            'Oude klasgroep controleren: 1A'],$actions);
+        self::assertSame('move',AdNightlyCandidates::operation($actions,['ad_move'=>true,'ad_create'=>true]));
+        self::assertNull(AdNightlyCandidates::operation($actions,['ad_move'=>false,'ad_create'=>true]));
+        self::assertSame([],$this->actions('B'));
+        self::assertSame([],AdDeparture::observe($this->profile(),$this->directory(),'2026-12-18'));
+        self::assertStringContainsString('created=0, updated=0',$this->sync($classes));
+    }
+
+    public function test_speelhof_transfer_of_last_pupil_is_checked_after_the_new_class(): void
+    {
+        $this->campus(1);
+        $output=$this->sync(['A'=>[],'B'=>['stay.a','stay.b','pupil.test']]);
+        self::assertStringContainsString('EMPTY_VERIFIED=1',$output);
+        self::assertSame(3,DB::table('leerlingen')->where('klasid',20)->where('active',1)->count());
+    }
+
+    public function test_partial_or_ambiguous_import_never_withdraws_a_pupil(): void
+    {
+        $this->campus(2);
+        $partial=['A'=>['stay.a'],'B'=>['stay.b']];
+        $this->sync($partial,['--only-class'=>'A']);
+        $this->sync($partial,['--limit'=>1]);
+        $this->sync($partial,['--dry-run'=>true]);
+        $this->sync(['A'=>['stay.a']],[],1);
+        $this->sync(['A'=>['stay.a'],'B'=>null],[],1);
+        $this->sync(['A'=>[],'B'=>['stay.b']],[],1);
+        $this->assertDatabaseHas('leerlingen',['id'=>1,'klasid'=>10,'active'=>1]);
+        self::assertSame([],AdDeparture::observe($this->profile(),$this->directory(),'2026-12-18'));
+    }
+
+    public function test_withdrawal_and_return_preserve_history_and_cancel_pending_archive(): void
+    {
+        $this->campus(2);
+        $absent=['A'=>['stay.a'],'B'=>['stay.b']];
+        self::assertStringContainsString('deactivated=1',$this->sync($absent));
+        $this->assertDatabaseHas('leerlingen',['id'=>1,'active'=>0,'scannable_code'=>'qr-1']);
+        self::assertNull(app(ExternalPortalAccess::class)->student('pupil.test','leerling',1));
+        self::assertSame([2,3],AdStudentPreview::students()->pluck('id')->all());
+        $observe=fn($date)=>AdDeparture::observe($this->profile(),$this->directory(),$date);
+        $observe('2026-12-18');
+        self::assertSame(1,$observe('2026-12-18')[0]->observations);
+        self::assertSame(2,$observe('2026-12-19')[0]->observations);
+        self::assertSame(1,$observe('2026-12-21')[0]->observations);
+        for ($i=22;$i<=28;$i++) {
+            $row=$observe("2026-12-$i")[0];
+            self::assertSame($i===28,AdDeparture::waitingPeriodPassed($row,'2026-12-'.($i-7),7));
+        }
+        self::assertStringContainsString('reactivated=1',$this->sync(['A'=>['stay.a'],'B'=>['stay.b','pupil.test']]));
+        self::assertSame([],$observe('2026-12-29'));
+        $this->assertDatabaseHas('ad_departure_tracking',['student_id'=>1,'status'=>'cancelled']);
+        $this->assertDatabaseHas('leerlingen',['id'=>1,'active'=>1,'klasid'=>20]);
+        $this->assertDatabaseHas('ad_student_links',['student_id'=>1,'object_guid'=>self::GUID]);
+    }
+
+    public function test_ambiguous_identity_across_campuses_stops_automatic_ad_archive(): void
+    {
+        $this->campus(1);
+        DB::table('leerlingen')->insert(['id'=>4,'schoolid'=>2,'klasid'=>30,'gebruikersnaam'=>'pupil.test',
+            'voornaam'=>'Other','naam'=>'Campus']);
+        $this->sync(['A'=>['stay.a'],'B'=>['stay.b']]);
+        $this->assertDatabaseHas('leerlingen',['id'=>4,'schoolid'=>2,'active'=>1]);
+        $this->assertDatabaseHas('leerlingen',['id'=>1,'schoolid'=>1,'active'=>0]);
+        self::assertSame([],AdDeparture::observe($this->profile(),$this->directory(),'2026-12-18'));
+        self::assertSame(0,DB::table('ad_departure_tracking')->count());
+    }
+}
