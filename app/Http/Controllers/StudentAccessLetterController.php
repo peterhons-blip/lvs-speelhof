@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\{LibraryAccess, SchoolConnections, SchoolContext, StudentAccessLetters};
+use App\Services\{LibraryAccess, SchoolConnections, SchoolContext, StudentAccessLetterPdf, StudentAccessLetters};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{DB, Schema};
 
@@ -64,7 +64,8 @@ final class StudentAccessLetterController extends Controller
     public function issue(Request $request, LibraryAccess $access, int $student)
     {
         $actor=$this->authorizeLetters($request,$access);
-        abort_unless(StudentAccessLetters::student($student),404);
+        $pupil=StudentAccessLetters::student($student);
+        abort_unless($pupil,404);
         $data=$request->validate(['scope'=>'required|in:student,parents,all','deliver'=>'required|in:pdf,mail','confirm'=>'accepted']);
         if ($data['scope']!=='student') {
             $access->requirePermission($request,'beheer.coaccounts.password.reset');
@@ -85,14 +86,15 @@ final class StudentAccessLetterController extends Controller
             return back()->withErrors(['letters'=>in_array($e->getMessage(),$safe,true)?$e->getMessage():'Aanmeldbrieven niet bevestigd. Controleer de instellingen en de historiek.']);
         }
         if ($pdf===null) return back()->with('success','Wachtwoorden ingesteld en PDF-brieven aangeboden aan de afdrukmailbox.');
-        return response($pdf,200,['Content-Type'=>'application/pdf','Content-Disposition'=>'attachment; filename="smartschool-aanmeldbrieven.pdf"',
+        return response($pdf,200,['Content-Type'=>'application/pdf','Content-Disposition'=>'attachment; filename="'.StudentAccessLetterPdf::filename($pupil,$data['scope']).'"',
             'Cache-Control'=>'private, no-store, max-age=0','Pragma'=>'no-cache','X-Content-Type-Options'=>'nosniff']);
     }
 
     public function reprint(Request $request, LibraryAccess $access, int $student)
     {
         $this->authorizeLetters($request,$access);
-        abort_unless(StudentAccessLetters::student($student),404);
+        $pupil=StudentAccessLetters::student($student);
+        abort_unless($pupil,404);
         $status=StudentAccessLetters::status($student);
         if (in_array($status->scope??null,['all','parents'],true)) {
             $access->requirePermission($request,'beheer.coaccounts.password.reset');
@@ -104,7 +106,7 @@ final class StudentAccessLetterController extends Controller
             $pdf=null;
         }
         if ($pdf===null) return back()->withErrors(['letters'=>'De bewaarde aanmeldcodes zijn verlopen, ontbreken of zijn niet volledig bevestigd. Er is niets gewijzigd in Smartschool.']);
-        return response($pdf,200,['Content-Type'=>'application/pdf','Content-Disposition'=>'attachment; filename="smartschool-aanmeldbrieven.pdf"',
+        return response($pdf,200,['Content-Type'=>'application/pdf','Content-Disposition'=>'attachment; filename="'.StudentAccessLetterPdf::filename($pupil,$status->scope).'"',
             'Cache-Control'=>'private, no-store, max-age=0','Pragma'=>'no-cache','X-Content-Type-Options'=>'nosniff']);
     }
 
