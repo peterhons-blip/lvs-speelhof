@@ -33,7 +33,7 @@ final class AdManualStudent
             ->pluck('gebruikersnaam')->contains(fn($candidate)=>AdUsername::forStudent((string)$candidate)===$sam);
     }
 
-    public static function run(array $config,int $id,string $operation,bool $apply=false,?string $expected=null,?array $external=null,#[\SensitiveParameter] ?string $customPassword=null): array
+    public static function run(array $config,int $id,string $operation,bool $apply=false,?string $expected=null,?array $external=null,#[\SensitiveParameter] ?string $customPassword=null,int $actor=0): array
     {
         if (!SchoolContext::canRunSchool(SchoolContext::id()) || LocalSchoolDemo::enabled() || PHP_OS_FAMILY!=='Windows') throw new \RuntimeException('Niet vrijgegeven.');
         AdSchoolScope::validate($config,SchoolContext::id());
@@ -100,9 +100,25 @@ final class AdManualStudent
             if (!$archive) throw new \RuntimeException('Geen bevestigde LVS-archivering.');
             $data['check_password_options']=false;
         }
+        $transfer=null;
+        if ($operation==='create' && $external===null && SchoolContext::id()===1
+            && DB::table('leerlingen as l')->join('ad_student_links as a','a.student_id','=','l.id')
+                ->where('l.schoolid',2)->where('a.school_id',2)->whereRaw('LOWER(TRIM(l.gebruikersnaam)) = ?',[$sourceUsername])->exists()) {
+            throw new \RuntimeException(AdCampusTransfer::BLOCKED);
+        }
+        if ($operation==='transfer') {
+            $transfer=AdCampusTransfer::plan($id,$sourceUsername,$config['domain']);
+            if ($transfer) {
+                if ($year<3) throw new \RuntimeException(AdCampusTransfer::BLOCKED);
+                $data['transfer_guid']=$transfer['guid'];
+                $data['source_upn']=$sourceUsername.'@'.$config['upn_suffix'];
+                $data['check_password_options']=false;
+                $data['transfer_proof']=$transfer['proof'];
+            }
+        }
         $data['linked_guid']=$link?->object_guid;
         $data['ignored_guids']=$external===null?DB::table('ad_identity_exclusions')->where('school_id',SchoolContext::id())->where('student_id',$id)->where('domain',strtolower($config['domain']))->orderBy('object_guid')->pluck('object_guid')->all():[];
-        $data['reserved_guids']=DB::table('ad_student_links')->where('domain',strtolower($config['domain']))->where(function($q) use ($id){$q->where('school_id','<>',SchoolContext::id())->orWhere('student_id','<>',$id);})->orderBy('object_guid')->pluck('object_guid')->all();
+        $data['reserved_guids']=DB::table('ad_student_links')->where('domain',strtolower($config['domain']))->when($transfer,fn($q)=>$q->where('id','<>',$transfer['link_id']))->where(function($q) use ($id){$q->where('school_id','<>',SchoolContext::id())->orWhere('student_id','<>',$id);})->orderBy('object_guid')->pluck('object_guid')->all();
         $encrypted=in_array($operation,['create','reset_password'],true)?DB::table('ad_sync_settings')->where('school_id',SchoolContext::id())->value('initial_password'):null;
         $data['config_hash']=hash('sha256',json_encode([array_diff_key($data,array_flip(['apply','expected'])),hash('sha256',(string)$encrypted),$config['auth_mode']??'windows',$config['service_username']??''],JSON_THROW_ON_ERROR));
         if (in_array($operation,['create','reset_password'],true)) {
@@ -124,6 +140,15 @@ final class AdManualStudent
         }
         if ($apply && ($config['auth_mode']??'windows')!=='service') throw new \RuntimeException('Stel eerst een afzonderlijk AD-serviceaccount in voor schrijfoperaties.');
         $data+=AdStudentPreview::credentials($config);
+        if ($apply && $transfer) {
+            return AdCampusTransfer::apply($transfer,$sourceUsername,$config['domain'],$actor,
+                fn()=>self::execute($data,$operation));
+        }
+        return self::execute($data,$operation);
+    }
+
+    private static function execute(#[\SensitiveParameter] array $data,string $operation): array
+    {
         $process=new Process(['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe','-NoProfile','-NonInteractive','-File',base_path('scripts/ad/student-manual.ps1')]);
         $process->setInput(json_encode($data,JSON_THROW_ON_ERROR));
         $process->setTimeout($operation==='password_status'?20:60);$process->run();

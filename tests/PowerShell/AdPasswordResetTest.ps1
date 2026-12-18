@@ -145,7 +145,7 @@ try {
     $oldGroup='CN=2A,OU=Groups,DC=test,DC=invalid'
     $extraGroup='CN=Library,OU=Groups,DC=test,DC=invalid'
     $pupil=@{ObjectGUID='11111111-2222-3333-4444-555555555555';SamAccountName='pupil.test';
-        UserPrincipalName='pupil.test@test.invalid';Name='Test Student';Enabled=$true;pwdLastSet='123456';
+        UserPrincipalName='pupil.test@test.invalid';GivenName='Test';Surname='Student';Name='Test Student';Enabled=$true;pwdLastSet='123456';
         DistinguishedName='CN=Test Student,OU=2A,OU=2de,OU=Students,DC=test,DC=invalid';
         memberOf=@($oldGroup,$extraGroup);Department='Tichelrij';PasswordNeverExpires=$true}
     $pupil | ConvertTo-Json | Set-Content $env:LVS_TRANSFER_STATE
@@ -158,6 +158,17 @@ try {
     $blocked=Invoke-StudentScript $transfer @($pupil)
     Assert-True ($blocked.status -eq 'failed' -and $blocked.stage -eq 'preflight') 'Reserved GUID accepted'
     $transfer.reserved_guids=@()
+    $unlinked=Invoke-StudentScript $transfer @($pupil)
+    Assert-True ($unlinked.status -eq 'preview') 'Existing unlinked preview failed'
+    $transfer.first='Test'
+    $transfer.last='Student'
+    $transfer.source_upn=$pupil.UserPrincipalName
+    $transfer.transfer_guid='22222222-2222-3333-4444-555555555555'
+    Assert-True ((Invoke-StudentScript $transfer @($pupil)).status -eq 'failed') 'Different GUID accepted'
+    $transfer.transfer_guid=$pupil.ObjectGUID
+    $transfer.last='Other'
+    Assert-True ((Invoke-StudentScript $transfer @($pupil)).status -eq 'failed') 'Different surname accepted'
+    $transfer.last='Student'
     $plan=Invoke-StudentScript $transfer @($pupil)
     Assert-True ($plan.status -eq 'preview' -and $plan.remove.Count -eq 1 -and $plan.remove[0] -eq $oldGroup) 'Transfer plan incorrect'
     Assert-True ((Get-Content -Raw $env:LVS_TRANSFER_STATE) -ceq $initial) 'Preview changed AD'
@@ -165,6 +176,7 @@ try {
     $transfer.expected=$plan.hash
     $result=Invoke-StudentScript $transfer @($pupil)
     Assert-True ($result.status -eq 'success') ('Transfer failed at '+$result.stage+' '+$result.error_id)
+    Assert-True ($result.transfer_guid -eq $pupil.ObjectGUID) 'Transferred GUID not confirmed'
     $after=Get-Content -Raw $env:LVS_TRANSFER_STATE | ConvertFrom-Json
     Assert-True ($after.ObjectGUID -eq $pupil.ObjectGUID -and $after.Enabled -and $after.pwdLastSet -eq $pupil.pwdLastSet) 'Account identity changed'
     Assert-True ($after.SamAccountName -eq $pupil.SamAccountName -and $after.UserPrincipalName -eq $pupil.UserPrincipalName) 'Login changed'

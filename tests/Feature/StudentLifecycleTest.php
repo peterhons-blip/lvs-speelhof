@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Console\Commands\SmartschoolSyncLeerlingen;
-use App\Services\{AdDeparture,AdNightlyCandidates,AdStudentPreview,ExternalPortalAccess,SchoolContext,SmartschoolSoap};
+use App\Services\{AdCampusTransfer,AdDeparture,AdNightlyCandidates,AdStudentPreview,ExternalPortalAccess,SchoolContext,SmartschoolSoap};
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\{Crypt,DB,Http,Mail,Queue,Schema};
 use Symfony\Component\Console\Tester\CommandTester;
@@ -53,11 +53,12 @@ final class StudentLifecycleTest extends TestCase
         Schema::create('leerlingen',function(Blueprint $t){
             $t->id();$t->integer('schoolid');$t->integer('klasid');$t->boolean('active')->default(true);
             $t->string('gebruikersnaam');$t->string('voornaam');$t->string('naam');
-            $t->date('geboortedatum')->nullable();$t->string('scannable_code')->nullable();
+            $t->date('geboortedatum')->nullable();$t->string('InformatInternNr')->nullable();$t->string('scannable_code')->nullable();
             $t->integer('sync_missing_count')->default(0);$t->timestamps();
         });
         foreach (['ad_student_links','ad_identity_exclusions'] as $table) {
             Schema::create($table,function(Blueprint $t){
+                $t->id();$t->integer('actor_id')->default(0);$t->timestamps();$t->unique(['school_id','student_id']);$t->unique(['domain','object_guid']);
                 $t->integer('school_id');$t->integer('student_id');$t->string('object_guid');$t->string('domain');
             });
         }
@@ -173,6 +174,78 @@ final class StudentLifecycleTest extends TestCase
         self::assertNull(AdNightlyCandidates::operation($plan,['ad_transfer'=>false,'ad_create'=>true,'ad_move'=>true]));
         self::assertSame([], $actions($target));
         $this->assertDatabaseHas('ad_student_links',['school_id'=>2,'student_id'=>1,'object_guid'=>self::GUID]);
+    }
+
+    private function handoffFixture(): void
+    {
+        $this->campus(2,2);
+        DB::table('leerlingen')->where('id',1)->update(['active'=>0,'geboortedatum'=>'2012-01-02','InformatInternNr'=>'12345']);
+        AdDeparture::observe($this->profile(),$this->directory(),'2026-07-01');
+        DB::table('klassen')->insert(['id'=>30,'schoolid'=>1,'klasnaam'=>'3A','smartschool_code'=>'A','smartschool_class_id'=>'30']);
+        DB::table('leerlingen')->insert(['id'=>4,'schoolid'=>1,'klasid'=>30,'gebruikersnaam'=>'pupil.test',
+            'voornaam'=>'Test','naam'=>'Pupil','geboortedatum'=>'2012-01-02','InformatInternNr'=>'12345','active'=>1]);
+        $this->app->forgetScopedInstances();
+        app(SchoolContext::class)->bind(1);
+    }
+
+    public function test_confirmed_transfer_moves_the_original_link_and_cancels_departure(): void
+    {
+        $this->handoffFixture();
+        $plan=AdCampusTransfer::plan(4,'pupil.test',self::DOMAIN);
+        self::assertSame(self::GUID,$plan['guid']);
+        $result=AdCampusTransfer::apply($plan,'pupil.test',self::DOMAIN,0,function(){
+            $this->assertDatabaseHas('ad_student_links',['school_id'=>2,'student_id'=>1]);
+            return ['status'=>'success','transfer_guid'=>self::GUID];
+        });
+        self::assertSame('success',$result['status']);
+        self::assertSame(1,DB::table('ad_student_links')->count());
+        $this->assertDatabaseHas('ad_student_links',['id'=>$plan['link_id'],'school_id'=>1,'student_id'=>4,'object_guid'=>self::GUID]);
+        $this->assertDatabaseHas('ad_departure_tracking',['school_id'=>2,'student_id'=>1,'status'=>'cancelled']);
+        $this->assertDatabaseHas('leerlingen',['schoolid'=>2,'id'=>1,'active'=>0]);
+        $this->assertDatabaseHas('leerlingen',['schoolid'=>1,'id'=>4,'active'=>1]);
+        self::assertNull(AdCampusTransfer::plan(4,'pupil.test',self::DOMAIN));
+    }
+
+    public function test_transfer_refuses_conflicting_or_missing_identity_and_duplicate_logins(): void
+    {
+        $this->handoffFixture();
+        foreach (['active'=>0,'geboortedatum'=>'2012-01-03','voornaam'=>'Other','naam'=>'Other','InformatInternNr'=>'12346'] as $field=>$value) {
+            $q=DB::table('leerlingen')->where('id',4);
+            $original=$q->value($field);
+            $q->update([$field=>$value]);
+            try {
+                AdCampusTransfer::plan(4,'pupil.test',self::DOMAIN);
+                self::fail('Conflict accepted: '.$field);
+            } catch (\RuntimeException $error) {
+                self::assertSame(AdCampusTransfer::BLOCKED,$error->getMessage());
+            } finally { $q->update([$field=>$original]); }
+        }
+        DB::table('leerlingen')->insert(['schoolid'=>2,'klasid'=>10,'active'=>0,'gebruikersnaam'=>'pupil.test','voornaam'=>'Test','naam'=>'Pupil']);
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage(AdCampusTransfer::BLOCKED);
+        AdCampusTransfer::plan(4,'pupil.test',self::DOMAIN);
+    }
+
+    public function test_unconfirmed_transfer_cannot_change_link_or_cancel_departure(): void
+    {
+        $this->handoffFixture();
+        $plan=AdCampusTransfer::plan(4,'pupil.test',self::DOMAIN);
+        foreach ([['status'=>'failed'],['status'=>'success'],['status'=>'success','transfer_guid'=>'wrong']] as $reply) {
+            $result=AdCampusTransfer::apply($plan,'pupil.test',self::DOMAIN,11,fn()=>$reply);
+            self::assertNotSame('success',$result['status']);
+            $this->assertDatabaseHas('ad_student_links',['school_id'=>2,'student_id'=>1,'object_guid'=>self::GUID]);
+            $this->assertDatabaseHas('ad_departure_tracking',['school_id'=>2,'student_id'=>1,'status'=>'pending']);
+        }
+    }
+
+    public function test_reactivation_before_transfer_prevents_any_ad_call(): void
+    {
+        $this->handoffFixture();
+        $plan=AdCampusTransfer::plan(4,'pupil.test',self::DOMAIN);
+        DB::table('leerlingen')->where('id',1)->update(['active'=>1]);
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage(AdCampusTransfer::BLOCKED);
+        AdCampusTransfer::apply($plan,'pupil.test',self::DOMAIN,0,fn()=>self::fail('Unexpected AD write'));
     }
 
     public function test_tichelrij_class_move_preserves_identity_and_only_proposes_a_move(): void

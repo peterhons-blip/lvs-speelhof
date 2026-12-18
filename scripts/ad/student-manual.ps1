@@ -33,7 +33,18 @@ try {
     }
     $sam=[string]$c.username; $upn=[string]$c.upn
     $properties=@('memberOf','UserPrincipalName','pwdLastSet','PasswordNeverExpires','CannotChangePassword','title','department','company','description','GivenName','Surname','DisplayName')
-    if ($c.operation -in @('reset_password','password_status')) {
+    if ($c.transfer_guid) {
+        if ($c.operation -ne 'transfer' -or $c.school_id -ne 1 -or $c.linked_guid -or $c.check_password_options) { throw 'invalid link handoff' }
+        $sourceUpn=[string]$c.source_upn
+        $matches=@(Get-ADUser -Filter {SamAccountName -eq $sam -or UserPrincipalName -eq $upn -or UserPrincipalName -eq $sourceUpn} -SearchBase $c.domain_dn -Server $server @auth -Properties $properties)
+        if ($matches.Count -ne 1) { throw 'ambiguous transfer' }
+        $candidate=$matches[0]
+        if ([string]$candidate.ObjectGUID -ne $c.transfer_guid -or $candidate.SamAccountName -ne $sam -or
+            $candidate.UserPrincipalName -notin @($upn,$sourceUpn) -or $c.ignored_guids -contains $c.transfer_guid) { throw 'transfer identity' }
+        foreach ($pair in @(@{actual=$candidate.GivenName;expected=$c.first},@{actual=$candidate.Surname;expected=$c.last})) {
+            if ([string]::IsNullOrWhiteSpace([string]$pair.expected) -or (([string]$pair.actual).Trim() -replace '\s+',' ') -ne (([string]$pair.expected).Trim() -replace '\s+',' ')) { throw 'transfer name' }
+        }
+    } elseif ($c.operation -in @('reset_password','password_status')) {
         if ($c.operation -eq 'reset_password') { $properties+= 'msDS-ResultantPSO' }
         else { $properties+= 'msDS-UserPasswordExpiryTimeComputed' }
         $sourceUpn=[string]$c.source_upn
@@ -246,7 +257,14 @@ try {
         if (!(Get-ADUser -Identity $u.ObjectGUID -Server $server @auth).Enabled) { throw 'verify enabled' }
     }
     if ($c.operation -eq 'create' -and $final.Enabled -ne [bool]$c.enabled) { throw 'verify enabled' }
-    @{status='success';stage=$stage} | ConvertTo-Json -Compress
+    if ($c.transfer_guid) {
+        if (!$final.Enabled -or [string]$final.ObjectGUID -ne $c.transfer_guid -or
+            $final.SamAccountName -ne $candidate.SamAccountName -or $final.UserPrincipalName -ne $candidate.UserPrincipalName -or
+            [string]$final.pwdLastSet -ne [string]$candidate.pwdLastSet) { throw 'transfer verification' }
+        @{status='success';stage=$stage;transfer_guid=[string]$final.ObjectGUID} | ConvertTo-Json -Compress
+    } else {
+        @{status='success';stage=$stage} | ConvertTo-Json -Compress
+    }
 } catch {
     # Return diagnostic identifiers, not exception messages or command arguments.
     $kind=$_.Exception.GetType().Name

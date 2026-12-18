@@ -106,6 +106,10 @@ final class AdNightlyPreview extends Command {
                 try {
                     $plan=AdManualStudent::run($cfg,(int)$candidate['id'],$operation);
                 } catch (\Throwable $e) {
+                    if ($operation==='transfer' && in_array($e->getMessage(),[\App\Services\AdCampusTransfer::BLOCKED,'Leerling nog actief in andere school.'],true)) {
+                        $skipped++;
+                        continue;
+                    }
                     if ($operation==='create') \App\Services\PortalActivityLog::newAccount((int)$candidate['id'],'AD-aanmaak gestopt tijdens voorafgaande controle','Active Directory',409);
                     throw $e;
                 }
