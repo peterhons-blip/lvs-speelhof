@@ -30,7 +30,7 @@ final class PlatformSchoolsController extends Controller
 
     public function testConnection(Request $request,LibraryAccess $access,int $school,string $kind)
     {
-        $this->authorizePlatform($request,$access);
+        abort_unless(SchoolContext::mayManageConnections($request,$access,$school),403);
         abort_if(\App\Services\LocalSchoolDemo::enabled(),403);
         $target=redirect()->route('platform.connections',[$school,$kind]);
         $cfg=SchoolConnections::saved($school,$kind);
@@ -78,7 +78,8 @@ final class PlatformSchoolsController extends Controller
 
     public function connections(Request $request,LibraryAccess $access,int $school,string $kind)
     {
-        $actor=$this->authorizePlatform($request,$access);
+        abort_unless(SchoolContext::mayManageConnections($request,$access,$school),403);
+        $actor=(int)$access->staffId($request);
         abort_unless(Schema::hasTable('school_connections') && Schema::hasTable('school_portal_audit'),409,'Voer eerst de migratie voor schoolkoppelingen uit.');
         $record=DB::table('scholen')->where('id',$school)->first();
         abort_unless($record,404);
