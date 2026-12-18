@@ -15,6 +15,11 @@ function Get-ADRootDSE { param($Server) @{defaultNamingContext='DC=test,DC=inval
 function Get-ADOrganizationalUnit { param($Identity,$Server) @{DistinguishedName=$Identity} }
 function Get-ADUser {
     param($Filter,$SearchBase,$Server,$Properties,$Identity)
+    if ($env:LVS_TRANSFER_STATE) {
+        $current=Get-Content -Raw $env:LVS_TRANSFER_STATE | ConvertFrom-Json
+        if ($Identity -and [string]$Identity -ne $current.ObjectGUID) { throw 'Wrong account read' }
+        return $current
+    }
     $users=@($env:LVS_AD_TEST_USERS | ConvertFrom-Json)
     if ($Identity) {
         $users=@($users | Where-Object { $_.ObjectGUID -eq [string]$Identity })
@@ -27,9 +32,40 @@ function Set-ADAccountPassword {
     if (!$Reset -or !$NewPassword) { throw 'reset arguments' }
     [string]$Identity | Set-Content -Path $env:LVS_AD_TEST_MARKER
 }
+function Get-ADGroup {
+    param($Filter,$SearchBase,$Identity,$Server)
+    $name=if ($Identity) { ($Identity -split ',')[0].Substring(3) } else { '3A' }
+    [pscustomobject]@{Name=$name;DistinguishedName="CN=$name,OU=Groups,DC=test,DC=invalid";
+        GroupCategory='Security';ObjectGUID='30000000-0000-0000-0000-000000000003'}
+}
+function Get-ADObject { param($Filter,$SearchBase,$SearchScope,$Server) }
+function Update-Fixture($id,$change) {
+    $record=Get-Content -Raw $env:LVS_TRANSFER_STATE | ConvertFrom-Json
+    if ([string]$id -ne $record.ObjectGUID) { throw 'Wrong account changed' }
+    & $change $record
+    $record | ConvertTo-Json -Depth 6 | Set-Content $env:LVS_TRANSFER_STATE
+}
+function Move-ADObject {
+    param($Identity,$TargetPath,$Server)
+    Update-Fixture $Identity { param($u) $u.DistinguishedName="CN=Test Student,$TargetPath" }
+}
+function Add-ADGroupMember {
+    param($Identity,$Members,$Server)
+    if ($Identity -ne '30000000-0000-0000-0000-000000000003') { throw 'Wrong group' }
+    Update-Fixture $Members { param($u) $u.memberOf+=@('CN=3A,OU=Groups,DC=test,DC=invalid') }
+}
+function Remove-ADGroupMember {
+    param($Identity,$Members,$Server,$Confirm)
+    Update-Fixture $Members { param($u) $u.memberOf=@($u.memberOf | Where-Object { $_ -ne $Identity }) }
+}
+function Set-ADUser {
+    param($Identity,$Department,$Server)
+    Update-Fixture $Identity { param($u) $u.Department=$Department }
+}
+function New-ADUser { throw 'Creation forbidden in transfer test' }
 Export-ModuleMember -Function *
 '@ | Set-Content -Path (Join-Path $moduleDir 'ActiveDirectory.psm1')
-function Invoke-Reset($config,$users) {
+function Invoke-StudentScript($config,$users) {
     $env:LVS_AD_TEST_USERS=ConvertTo-Json -InputObject @($users) -Depth 6 -Compress
     $json=ConvertTo-Json -InputObject $config -Depth 6 -Compress
     $result=$json | & $exe -NoProfile -NonInteractive -File $script
@@ -47,64 +83,97 @@ try {
     $user=@{ObjectGUID='10000000-0000-0000-0000-000000000001';SamAccountName=$config.username;UserPrincipalName=$config.source_upn;
         DistinguishedName='CN=Test Student,OU=1A,OU=1de,OU=Students,DC=test,DC=invalid';Name='Test Student';DisplayName='Test Student';
         GivenName='Test';Surname='Student';Enabled=$true;pwdLastSet='1';PasswordNeverExpires=$false;CannotChangePassword=$false}
-    $preview=Invoke-Reset $config @($user)
+    $preview=Invoke-StudentScript $config @($user)
     Assert-True ($preview.status -eq 'preview' -and $preview.upn -eq $user.UserPrincipalName -and !$preview.identity_linked) 'Unlinked full-UPN preview failed'
     Assert-True ($preview.password_policy.minimum_length -eq 4 -and !$preview.password_policy.complexity -and $preview.password_policy.source -eq 'domain') 'Default password policy not returned'
     $individual=$user.Clone();$individual['msDS-ResultantPSO']='CN=TestPolicy,DC=test,DC=invalid'
-    $individualPreview=Invoke-Reset $config @($individual)
+    $individualPreview=Invoke-StudentScript $config @($individual)
     Assert-True ($individualPreview.password_policy.minimum_length -eq 8 -and $individualPreview.password_policy.complexity -and $individualPreview.password_policy.source -eq 'account') 'Individual password policy not returned'
     Assert-True (!(Test-Path $env:LVS_AD_TEST_MARKER)) 'Preview wrote a password'
     $other=$user.Clone();$other.ObjectGUID='10000000-0000-0000-0000-000000000002'
-    Assert-True ((Invoke-Reset $config @($user,$other)).status -eq 'failed') 'Duplicate match accepted'
+    Assert-True ((Invoke-StudentScript $config @($user,$other)).status -eq 'failed') 'Duplicate match accepted'
     $wrong=$user.Clone();$wrong.Surname='Different'
-    Assert-True ((Invoke-Reset $config @($wrong)).status -eq 'failed') 'Wrong name accepted'
+    Assert-True ((Invoke-StudentScript $config @($wrong)).status -eq 'failed') 'Wrong name accepted'
     $wrong=$user.Clone();$wrong.DistinguishedName=$user.DistinguishedName.Replace('OU=1de','OU=3de')
-    Assert-True ((Invoke-Reset $config @($wrong)).status -eq 'failed') 'Other campus accepted'
+    Assert-True ((Invoke-StudentScript $config @($wrong)).status -eq 'failed') 'Other campus accepted'
     $config.reserved_guids=@($user.ObjectGUID)
-    Assert-True ((Invoke-Reset $config @($user)).status -eq 'failed') 'Reserved GUID accepted'
+    Assert-True ((Invoke-StudentScript $config @($user)).status -eq 'failed') 'Reserved GUID accepted'
     $config.reserved_guids=@();$config.ignored_guids=@($user.ObjectGUID)
-    Assert-True ((Invoke-Reset $config @($user)).status -eq 'failed') 'Excluded GUID accepted'
+    Assert-True ((Invoke-StudentScript $config @($user)).status -eq 'failed') 'Excluded GUID accepted'
     $config.ignored_guids=@()
     $config.linked_guid=$user.ObjectGUID
-    Assert-True ((Invoke-Reset $config @($user)).identity_linked) 'Existing link not respected'
+    Assert-True ((Invoke-StudentScript $config @($user)).identity_linked) 'Existing link not respected'
     $config.linked_guid=$null
     $read=$config.Clone();$read.operation='password_status'
     $statusUser=$user.Clone()
     $statusUser.pwdLastSet=[DateTime]::UtcNow.AddDays(-30).ToFileTimeUtc()
     $statusUser['msDS-UserPasswordExpiryTimeComputed']=[DateTime]::UtcNow.AddDays(10).ToFileTimeUtc()
-    $valid=Invoke-Reset $read @($statusUser)
+    $valid=Invoke-StudentScript $read @($statusUser)
     Assert-True ($valid.status -eq 'password_status' -and $valid.state -eq 'valid' -and $valid.expires_at -and $valid.last_set_at) 'Valid password status missing'
     $statusUser['msDS-UserPasswordExpiryTimeComputed']=[DateTime]::UtcNow.AddDays(-1).ToFileTimeUtc()
-    Assert-True ((Invoke-Reset $read @($statusUser)).state -eq 'expired') 'Expired password not detected'
+    Assert-True ((Invoke-StudentScript $read @($statusUser)).state -eq 'expired') 'Expired password not detected'
     $statusUser['msDS-UserPasswordExpiryTimeComputed']=[long]::MaxValue
-    $never=Invoke-Reset $read @($statusUser)
+    $never=Invoke-StudentScript $read @($statusUser)
     Assert-True ($never.state -eq 'never' -and !$never.expires_at) 'Never-expiring password not detected'
     $statusUser.pwdLastSet=0;$statusUser['msDS-UserPasswordExpiryTimeComputed']=0
-    Assert-True ((Invoke-Reset $read @($statusUser)).state -eq 'must_change') 'Required password change not detected'
+    Assert-True ((Invoke-StudentScript $read @($statusUser)).state -eq 'must_change') 'Required password change not detected'
     $statusUser.Remove('msDS-UserPasswordExpiryTimeComputed')
-    Assert-True ((Invoke-Reset $read @($statusUser)).state -eq 'unknown') 'Missing expiry treated as known'
+    Assert-True ((Invoke-StudentScript $read @($statusUser)).state -eq 'unknown') 'Missing expiry treated as known'
     $statusUser.Enabled=$false
-    Assert-True ((Invoke-Reset $read @($statusUser)).enabled -eq $false) 'Disabled account flag missing'
+    Assert-True ((Invoke-StudentScript $read @($statusUser)).enabled -eq $false) 'Disabled account flag missing'
     $wrongCampus=$statusUser.Clone();$wrongCampus.DistinguishedName=$statusUser.DistinguishedName.Replace('OU=1de','OU=3de')
-    Assert-True ((Invoke-Reset $read @($wrongCampus)).status -eq 'failed') 'Password status outside campus accepted'
-    Assert-True ((Invoke-Reset $read @($statusUser,$other)).status -eq 'failed') 'Ambiguous password status accepted'
+    Assert-True ((Invoke-StudentScript $read @($wrongCampus)).status -eq 'failed') 'Password status outside campus accepted'
+    Assert-True ((Invoke-StudentScript $read @($statusUser,$other)).status -eq 'failed') 'Ambiguous password status accepted'
     $read.apply=$true
-    Assert-True ((Invoke-Reset $read @($statusUser)).status -eq 'failed') 'Read operation accepted write mode'
+    Assert-True ((Invoke-StudentScript $read @($statusUser)).status -eq 'failed') 'Read operation accepted write mode'
     Assert-True (!(Test-Path $env:LVS_AD_TEST_MARKER)) 'Status check wrote a password'
     $config.apply=$true;$config.expected=$individualPreview.hash;$config.password='Test'
-    $blocked=Invoke-Reset $config @($individual)
+    $blocked=Invoke-StudentScript $config @($individual)
     Assert-True ($blocked.status -eq 'failed' -and $blocked.reason -eq 'password_length' -and $blocked.password_policy.minimum_length -eq 8) 'Individual password length not enforced'
     $config.expected=$preview.hash;$config.password='abc'
-    $blocked=Invoke-Reset $config @($user)
+    $blocked=Invoke-StudentScript $config @($user)
     Assert-True ($blocked.status -eq 'failed' -and $blocked.reason -eq 'password_length') 'Short password accepted'
     $config.password='Test'
-    Assert-True ((Invoke-Reset $config @($other)).status -eq 'failed') 'Stale GUID accepted'
+    Assert-True ((Invoke-StudentScript $config @($other)).status -eq 'failed') 'Stale GUID accepted'
     Assert-True (!(Test-Path $env:LVS_AD_TEST_MARKER)) 'Rejected operation wrote a password'
-    Assert-True ((Invoke-Reset $config @($user)).status -eq 'success') 'Approved reset failed'
+    Assert-True ((Invoke-StudentScript $config @($user)).status -eq 'success') 'Approved reset failed'
     Assert-True ((Get-Content $env:LVS_AD_TEST_MARKER) -eq $user.ObjectGUID) 'Wrong GUID reset'
     Write-Output 'AD password reset mock tests passed.'
+
+    Remove-Item $env:LVS_AD_TEST_MARKER
+    $env:LVS_TRANSFER_STATE=Join-Path $root 'transfer.json'
+    $oldGroup='CN=2A,OU=Groups,DC=test,DC=invalid'
+    $extraGroup='CN=Library,OU=Groups,DC=test,DC=invalid'
+    $pupil=@{ObjectGUID='11111111-2222-3333-4444-555555555555';SamAccountName='pupil.test';
+        UserPrincipalName='pupil.test@test.invalid';Name='Test Student';Enabled=$true;pwdLastSet='123456';
+        DistinguishedName='CN=Test Student,OU=2A,OU=2de,OU=Students,DC=test,DC=invalid';
+        memberOf=@($oldGroup,$extraGroup);Department='Tichelrij';PasswordNeverExpires=$true}
+    $pupil | ConvertTo-Json | Set-Content $env:LVS_TRANSFER_STATE
+    $initial=Get-Content -Raw $env:LVS_TRANSFER_STATE
+    $transfer=@{operation='transfer';school_id=1;server='test.invalid';domain_dn='DC=test,DC=invalid';
+        student_ou=$config.student_ou;group_ou=$config.group_ou;years=@(3,4,5,6,7);
+        target='OU=3A,OU=3de,OU=Students,DC=test,DC=invalid';group='3A';known_groups=@('3A');
+        username=$pupil.SamAccountName;upn=$pupil.UserPrincipalName;department='Speelhof';
+        config_hash='transfer-fixture';apply=$false;reserved_guids=@($pupil.ObjectGUID)}
+    $blocked=Invoke-StudentScript $transfer @($pupil)
+    Assert-True ($blocked.status -eq 'failed' -and $blocked.stage -eq 'preflight') 'Reserved GUID accepted'
+    $transfer.reserved_guids=@()
+    $plan=Invoke-StudentScript $transfer @($pupil)
+    Assert-True ($plan.status -eq 'preview' -and $plan.remove.Count -eq 1 -and $plan.remove[0] -eq $oldGroup) 'Transfer plan incorrect'
+    Assert-True ((Get-Content -Raw $env:LVS_TRANSFER_STATE) -ceq $initial) 'Preview changed AD'
+    $transfer.apply=$true
+    $transfer.expected=$plan.hash
+    $result=Invoke-StudentScript $transfer @($pupil)
+    Assert-True ($result.status -eq 'success') ('Transfer failed at '+$result.stage+' '+$result.error_id)
+    $after=Get-Content -Raw $env:LVS_TRANSFER_STATE | ConvertFrom-Json
+    Assert-True ($after.ObjectGUID -eq $pupil.ObjectGUID -and $after.Enabled -and $after.pwdLastSet -eq $pupil.pwdLastSet) 'Account identity changed'
+    Assert-True ($after.SamAccountName -eq $pupil.SamAccountName -and $after.UserPrincipalName -eq $pupil.UserPrincipalName) 'Login changed'
+    Assert-True ($after.Department -eq 'Speelhof' -and $after.DistinguishedName -eq ('CN=Test Student,'+$transfer.target)) 'Wrong destination'
+    Assert-True ($after.memberOf -contains $extraGroup -and $after.memberOf -notcontains $oldGroup -and $after.memberOf -contains 'CN=3A,OU=Groups,DC=test,DC=invalid') 'Group memberships incorrect'
+    Assert-True (!(Test-Path $env:LVS_AD_TEST_MARKER)) 'Transfer reset password'
+    Write-Output 'AD campus transfer mock tests passed.'
 } finally {
     $env:PSModulePath=$oldModulePath
-    Remove-Item Env:LVS_AD_TEST_USERS,Env:LVS_AD_TEST_MARKER -ErrorAction SilentlyContinue
+    Remove-Item Env:LVS_TRANSFER_STATE,Env:LVS_AD_TEST_USERS,Env:LVS_AD_TEST_MARKER -ErrorAction SilentlyContinue
     Remove-Item -Path $root -Recurse -Force
 }

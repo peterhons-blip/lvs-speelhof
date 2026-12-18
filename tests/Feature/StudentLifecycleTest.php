@@ -68,10 +68,10 @@ final class StudentLifecycleTest extends TestCase
         });
     }
 
-    private function campus(int $school): void
+    private function campus(int $school,?int $year=null): void
     {
         $this->campus=$school;
-        $this->year=$school===2?1:3;
+        $this->year=$year??($school===2?1:3);
         app(SchoolContext::class)->bind($school);
         DB::table('scholen')->insert(['id'=>$school]);
         $platform=['school_id'=>$school,'smartschool_host'=>'fixture.smartschool.be'];
@@ -141,6 +141,38 @@ final class StudentLifecycleTest extends TestCase
         $compare=new \ReflectionMethod(AdStudentPreview::class,'compareInventory');
         $report=$compare->invoke(null,$this->profile(),[$this->year],AdStudentPreview::students(),$this->directory($letter));
         return collect($report['rows'])->firstWhere('id',1)['actions'];
+    }
+
+    public function test_tichelrij_departure_stops_and_speelhof_plans_transfer_instead_of_creation(): void
+    {
+        $this->campus(2,2);
+        $this->sync(['A'=>['stay.a'],'B'=>['stay.b']]);
+        $this->assertDatabaseHas('leerlingen',['id'=>1,'schoolid'=>2,'active'=>0]);
+        $source=$this->directory('A');
+        $observe=fn()=>AdDeparture::observe($this->profile(),$source,'2026-07-01');
+        self::assertCount(1,$observe());
+        DB::table('klassen')->insert(['id'=>30,'schoolid'=>1,'klasnaam'=>'3A',
+            'smartschool_code'=>'A','smartschool_class_id'=>'30']);
+        DB::table('leerlingen')->insert(['id'=>4,'schoolid'=>1,'klasid'=>30,'gebruikersnaam'=>'pupil.test',
+            'voornaam'=>'Test','naam'=>'Pupil','active'=>1]);
+        // Even an already pending departure must stop when the same login is active elsewhere.
+        self::assertSame([],$observe());
+        $this->assertDatabaseHas('ad_departure_tracking',['school_id'=>2,'student_id'=>1,'status'=>'review']);
+
+        // Separate request scope for the receiving campus. The AD inventory still has the old OU.
+        $this->app->forgetScopedInstances();
+        app(SchoolContext::class)->bind(1);
+        $this->year=3;
+        $target=$this->directory('A');
+        $inventory=$target;
+        $inventory['users']=$source['users'];
+        $compare=new \ReflectionMethod(AdStudentPreview::class,'compareInventory');
+        $actions=fn($snapshot)=>$compare->invoke(null,$this->profile(),[3],AdStudentPreview::students(),$snapshot)['rows'][0]['actions'];
+        $plan=$actions($inventory);
+        self::assertSame('transfer',AdNightlyCandidates::operation($plan,['ad_transfer'=>true,'ad_create'=>true]));
+        self::assertNull(AdNightlyCandidates::operation($plan,['ad_transfer'=>false,'ad_create'=>true,'ad_move'=>true]));
+        self::assertSame([], $actions($target));
+        $this->assertDatabaseHas('ad_student_links',['school_id'=>2,'student_id'=>1,'object_guid'=>self::GUID]);
     }
 
     public function test_tichelrij_class_move_preserves_identity_and_only_proposes_a_move(): void
