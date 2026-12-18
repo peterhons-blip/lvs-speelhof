@@ -97,10 +97,19 @@ final class SchoolContext
         if (self::mayManagePlatform($staffId)) return true;
 
         // A linked administrator may only manage connections for the active campus.
-        return $school>1 && $school===self::id() && $staffId>0 && !LocalSchoolDemo::enabled()
+        $local = $school>1 && $school===self::id() && $staffId>0 && !LocalSchoolDemo::enabled()
             && $request->session()->get('ss_user.school_id')===$school
             && $request->session()->get('ss_user.local_staff_id')===$staffId
-            && StaffSchoolLinks::ready() && CentralSchoolSession::canReturnToPlatform($request);
+            && StaffSchoolLinks::ready() && CentralSchoolSession::enabled();
+        if (!$local) return false;
+        if ($request->session()->has('ss_user.link_uuid')) {
+            return CentralSchoolSession::canReturnToPlatform($request);
+        }
+
+        // Direct campus login: verify the current link and primary ICT role without switching sessions.
+        $primary=CentralSchoolSession::account($request,1);
+        return isset($primary['link_uuid']) && self::isPlatformAdminId($primary['local_staff_id'])
+            && mb_strtolower($primary['groupname'])===mb_strtolower(LibraryAccess::ROLES['ict_coordinator']);
     }
 
     public static function mayManagePlatform(int $staffId): bool
