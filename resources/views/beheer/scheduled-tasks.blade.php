@@ -246,7 +246,7 @@
                 </div>
                 <div class="night-subtitle">Toegestane wijzigingen</div>
                 <div class="night-options">
-                    @foreach(['ad_create'=>['Nieuwe accounts','Ontbrekende leerlingenaccounts aanmaken.'],'ad_move'=>['Klascorrecties','Klas-OU en klasgroepen corrigeren.'],'ad_transfer'=>['Campusovergangen','Bestaande accounts van Tichelrij (1ste en 2de jaar) naar Speelhof (3de–7de jaar) verplaatsen. Geen wachtwoordreset.'],'ad_password_options'=>['Wachtwoordopties','Volgens de ingestelde accountopties, zonder wachtwoordreset.'],'ad_structure'=>['Klasstructuur','Ontbrekende standaard OU’s en groepen aanmaken; maximaal 10 onderdelen.']] as $key=>$option)
+                    @foreach(['ad_create'=>['Nieuwe accounts','Ontbrekende leerlingenaccounts aanmaken.'],'ad_move'=>['Klascorrecties','Klas-OU en klasgroepen corrigeren.'],'ad_transfer'=>['Campusovergangen','Bestaande accounts van Tichelrij (1ste en 2de jaar) naar Speelhof (3de–7de jaar) verplaatsen. Voor archiefaccounts moet ook ‘Terugkerende leerlingen opnieuw activeren’ aanstaan. Geen wachtwoordreset.'],'ad_password_options'=>['Wachtwoordopties','Volgens de ingestelde accountopties, zonder wachtwoordreset.'],'ad_structure'=>['Klasstructuur','Ontbrekende standaard OU’s en groepen aanmaken; maximaal 10 onderdelen.']] as $key=>$option)
                     <label class="night-option"><input type="checkbox" name="{{ $key }}" value="1" @disabled($key==='ad_transfer' && \App\Services\SchoolContext::id()!==1) @checked($nightly[$key])><span><strong>{{ $option[0] }}</strong><small>{{ $option[1] }}</small></span></label>
                     @endforeach
                 </div>

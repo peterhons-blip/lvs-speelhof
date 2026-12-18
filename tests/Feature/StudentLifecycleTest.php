@@ -188,6 +188,54 @@ final class StudentLifecycleTest extends TestCase
         app(SchoolContext::class)->bind(1);
     }
 
+    public function test_summer_transfer_requires_proven_lvs_disable_and_both_permissions(): void
+    {
+        $this->travelTo(now()->setDate(2026,6,30));
+        $this->handoffFixture();
+        Schema::create('ad_sync_settings',function(Blueprint $t){
+            $t->integer('school_id');$t->text('configuration');
+        });
+        Schema::create('ad_batch_history',function(Blueprint $t){
+            $t->id();$t->integer('school_id');$t->integer('student_id');$t->string('operation');
+            $t->string('status');$t->string('stage');$t->timestamps();
+        });
+        $archive='OU=Archive,'.self::ROOT;
+        DB::table('ad_sync_settings')->insert(['school_id'=>2,'configuration'=>json_encode($this->profile()+['archive_ou'=>$archive])]);
+        $this->travelTo(now()->setDate(2026,7,15));
+        DB::table('ad_departure_tracking')->update(['status'=>'archived']);
+        $history=['school_id'=>2,'student_id'=>1,'operation'=>'archive','status'=>'success','created_at'=>now()];
+        $this->travelTo(now()->setDate(2026,9,1));
+        $this->year=3;
+        $inventory=$this->directory('A');
+        $inventory['users'][0]['enabled']=false;
+        $inventory['users'][0]['dn']='CN=Test,'.$archive;
+        $compare=new \ReflectionMethod(AdStudentPreview::class,'compareInventory');
+        $actions=fn($snapshot)=>$compare->invoke(null,$this->profile(),[3],AdStudentPreview::students(),$snapshot)['rows'][0]['actions'];
+        $flags=['ad_transfer'=>true,'ad_reactivate'=>true,'ad_create'=>true];
+        self::assertNull(AdNightlyCandidates::operation($actions($inventory),$flags));
+        foreach (['verify','disable_unverified',AdDeparture::archiveStage(self::DOMAIN,'wrong',$archive)] as $stage) {
+            DB::table('ad_batch_history')->insert($history+['stage'=>$stage]);
+            self::assertNull(AdNightlyCandidates::operation($actions($inventory),$flags));
+        }
+        DB::table('ad_batch_history')->insert($history+['stage'=>AdDeparture::archiveStage(self::DOMAIN,self::GUID,$archive)]);
+        $wrong=$inventory;
+        $wrong['users'][0]['dn']='CN=Test,OU=Other,'.self::ROOT;
+        self::assertNull(AdNightlyCandidates::operation($actions($wrong),$flags));
+        $actions=$actions($inventory);
+        self::assertSame('transfer',AdNightlyCandidates::operation($actions,$flags));
+        foreach (['ad_transfer','ad_reactivate'] as $flag) {
+            self::assertNull(AdNightlyCandidates::operation($actions,[$flag=>false]+$flags));
+        }
+        $plan=AdCampusTransfer::plan(4,'pupil.test',self::DOMAIN);
+        self::assertSame($archive,$plan['archive_ou']);
+        $reply=['status'=>'success','transfer_guid'=>self::GUID];
+        self::assertSame('unconfirmed',AdCampusTransfer::apply($plan,'pupil.test',self::DOMAIN,0,fn()=>$reply)['status']);
+        $this->assertDatabaseHas('ad_student_links',['school_id'=>2,'student_id'=>1]);
+        AdCampusTransfer::apply($plan,'pupil.test',self::DOMAIN,0,fn()=>$reply+['reactivated'=>true]);
+        $this->assertDatabaseHas('ad_student_links',['id'=>$plan['link_id'],'school_id'=>1,'student_id'=>4,'object_guid'=>self::GUID]);
+        $this->assertDatabaseHas('ad_departure_tracking',['school_id'=>2,'student_id'=>1,'status'=>'cancelled']);
+    }
+
     public function test_confirmed_transfer_moves_the_original_link_and_cancels_departure(): void
     {
         $this->handoffFixture();

@@ -113,7 +113,8 @@ final class AdNightlyPreview extends Command {
                     if ($operation==='create') \App\Services\PortalActivityLog::newAccount((int)$candidate['id'],'AD-aanmaak gestopt tijdens voorafgaande controle','Active Directory',409);
                     throw $e;
                 }
-                if ($plan['status']!=='preview') {
+                if ($plan['status']!=='preview' || ($operation==='transfer'
+                    && !empty($plan['restore_transfer'])!==($candidate['actions']===[AdNightlyCandidates::ARCHIVE_TRANSFER]))) {
                     if ($operation==='create') \App\Services\PortalActivityLog::newAccount((int)$candidate['id'],'AD-aanmaak niet goedgekeurd bij voorafgaande controle','Active Directory',409);
                     $skipped++;continue;
                 }

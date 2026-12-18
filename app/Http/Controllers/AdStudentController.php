@@ -295,7 +295,7 @@ final class AdStudentController extends Controller
                     $eligible=true;
                     foreach ($row['actions'] as $action) if (!in_array($action,$allowed,true) && !(!$create && str_starts_with($action,'Oude klasgroep controleren: '))) $eligible=false;
                     if ($batchType==='transfer') {
-                        $operation=\App\Services\AdNightlyCandidates::operation($row['actions'],['ad_transfer'=>true]);
+                        $operation=\App\Services\AdNightlyCandidates::operation($row['actions'],['ad_transfer'=>true,'ad_reactivate'=>true]);
                         $eligible=$operation==='transfer' && (int)$student->id===(int)$row['id'];
                     }
                     if (!$eligible) continue;
@@ -323,6 +323,7 @@ final class AdStudentController extends Controller
                             };
                             if ($label!==null && !in_array($label,$actionLabels,true)) $actionLabels[]=$label;
                         }
+                        if (!empty($plan['restore_transfer'])) $actionLabels[]='Campusovergang en heractivering';
                         if (!$actionLabels) $actionLabels[]=['create'=>'Account aanmaken','password_options'=>'Wachtwoordopties corrigeren','transfer'=>'Campusovergang','move'=>'AD-account corrigeren'][$operation]??$operation;
                         $batch[]=['id'=>(int)$student->id,'operation'=>$operation,'action_label'=>implode(' · ',$actionLabels),'plan'=>$plan];
                     } catch (\Throwable $e) {

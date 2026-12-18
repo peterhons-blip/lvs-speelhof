@@ -6,6 +6,7 @@ $stage='preflight'
 try {
     Import-Module ActiveDirectory
     $c=[Console]::In.ReadToEnd() | ConvertFrom-Json
+    $restoreTransfer=($c.operation -eq 'transfer' -and [bool]$c.transfer_guid -and ![string]::IsNullOrWhiteSpace([string]$c.transfer_archive_ou))
     $auth=@{}
     if ($c.credential_user) {
         $auth.Credential=[System.Management.Automation.PSCredential]::new([string]$c.credential_user,(ConvertTo-SecureString $c.credential_password -AsPlainText -Force))
@@ -71,11 +72,18 @@ try {
             if (!$c.linked_guid -or $matches[0].Enabled -or !$sourceDn.EndsWith(','+$c.archive_ou,[StringComparison]::OrdinalIgnoreCase) -or $matches[0].SamAccountName -ne $sam -or $matches[0].UserPrincipalName -ne $upn) { throw 'reactivation identity or scope' }
         } elseif ($c.operation -eq 'transfer') {
             if ($c.school_id -ne 1) { throw 'transfer scope' }
-            if (!$sourceDn.EndsWith(',OU=1de,'+$root,[StringComparison]::OrdinalIgnoreCase) -and !$sourceDn.EndsWith(',OU=2de,'+$root,[StringComparison]::OrdinalIgnoreCase)) { throw 'transfer source' }
-            if (!$matches[0].Enabled) { throw 'disabled transfer account' }
+            if ($restoreTransfer) {
+                if ($c.enabled -ne $true -or $candidate.Enabled -ne $false) { throw 'invalid archive state' }
+                $archive=Get-ADOrganizationalUnit -Identity $c.transfer_archive_ou -Server $server @auth
+                $parent=$sourceDn -replace '^CN=(?:\\.|[^,\\])+,',''
+                if ($parent -ne $archive.DistinguishedName -or $parent -ne $c.transfer_archive_ou) { throw 'wrong archive' }
+            } else {
+                if (!$sourceDn.EndsWith(',OU=1de,'+$root,[StringComparison]::OrdinalIgnoreCase) -and !$sourceDn.EndsWith(',OU=2de,'+$root,[StringComparison]::OrdinalIgnoreCase)) { throw 'transfer source' }
+                if (!$matches[0].Enabled) { throw 'disabled transfer account' }
+            }
         } elseif (!(InScope $sourceDn)) { throw 'source' }
         if ($c.reserved_guids -contains ([string]$matches[0].ObjectGUID)) { throw 'identity already linked to another student' }
-        if (!$matches[0].Enabled -and $c.operation -notin @('reactivate','password_status')) { throw 'disabled account' }
+        if (!$matches[0].Enabled -and !$restoreTransfer -and $c.operation -notin @('reactivate','password_status')) { throw 'disabled account' }
         $u=$matches[0];$source=$u.DistinguishedName;$guid=[string]$u.ObjectGUID
         if ($c.operation -in @('reset_password','password_status')) {
             if ($c.linked_guid) {
@@ -153,12 +161,13 @@ try {
         if (!$policy -or $null -eq $policy.MinPasswordLength -or $null -eq $policy.ComplexityEnabled) { throw 'password policy unavailable' }
         $passwordPolicy=@{minimum_length=[int]$policy.MinPasswordLength;complexity=[bool]$policy.ComplexityEnabled;source=$policySource}
     }
+    if ($restoreTransfer) { $signature+="|restore|$($c.transfer_archive_ou)|$($candidate.pwdLastSet)" }
     $hash=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($signature))).Replace('-','')
     if (!$c.apply) {
         $previewSam=if ($c.operation -eq 'reset_password') { [string]$u.SamAccountName } else { $sam }
         $previewUpn=if ($c.operation -eq 'reset_password') { [string]$u.UserPrincipalName } else { $upn }
         $adName=if ($c.operation -eq 'reset_password') { [string]$u.Name } else { '' }
-        @{status='preview';hash=$hash;name=$c.name;username=$previewSam;upn=$previewUpn;ad_name=$adName;password_policy=$passwordPolicy;identity_linked=[bool]$c.linked_guid;source=$source;target=$target;group=$g.Name;remove=$old;operation=$c.operation;password_options=($c.operation -eq 'password_options' -or ($c.operation -in @('move','transfer','reactivate') -and $c.check_password_options));organization=$organization;change_password=[bool]$c.change_password;never_expires=[bool]$c.never_expires} | ConvertTo-Json -Depth 5 -Compress
+        @{status='preview';restore_transfer=$restoreTransfer;hash=$hash;name=$c.name;username=$previewSam;upn=$previewUpn;ad_name=$adName;password_policy=$passwordPolicy;identity_linked=[bool]$c.linked_guid;source=$source;target=$target;group=$g.Name;remove=$old;operation=$c.operation;password_options=($c.operation -eq 'password_options' -or ($c.operation -in @('move','transfer','reactivate') -and $c.check_password_options));organization=$organization;change_password=[bool]$c.change_password;never_expires=[bool]$c.never_expires} | ConvertTo-Json -Depth 5 -Compress
         exit 0
     }
     if ($c.expected -ne $hash) { throw 'stale preview' }
@@ -258,10 +267,20 @@ try {
     }
     if ($c.operation -eq 'create' -and $final.Enabled -ne [bool]$c.enabled) { throw 'verify enabled' }
     if ($c.transfer_guid) {
+        if ($restoreTransfer) {
+            if ($final.Enabled -ne $false -or [string]$final.ObjectGUID -ne $c.transfer_guid -or
+                $final.SamAccountName -ne $candidate.SamAccountName -or $final.UserPrincipalName -ne $candidate.UserPrincipalName -or
+                [string]$final.pwdLastSet -ne [string]$candidate.pwdLastSet) { throw 'archive verification' }
+            $stage='enable'
+            Enable-ADAccount -Identity $u.ObjectGUID -Server $server @auth
+            $stage='verify'
+            $final=Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties memberOf,pwdLastSet,UserPrincipalName
+            if (!$final.DistinguishedName.EndsWith(",$target",[StringComparison]::OrdinalIgnoreCase) -or $final.memberOf -notcontains $g.DistinguishedName) { throw 'restore verification' }
+        }
         if (!$final.Enabled -or [string]$final.ObjectGUID -ne $c.transfer_guid -or
             $final.SamAccountName -ne $candidate.SamAccountName -or $final.UserPrincipalName -ne $candidate.UserPrincipalName -or
             [string]$final.pwdLastSet -ne [string]$candidate.pwdLastSet) { throw 'transfer verification' }
-        @{status='success';stage=$stage;transfer_guid=[string]$final.ObjectGUID} | ConvertTo-Json -Compress
+        @{status='success';stage=$stage;reactivated=$restoreTransfer;transfer_guid=[string]$final.ObjectGUID} | ConvertTo-Json -Compress
     } else {
         @{status='success';stage=$stage} | ConvertTo-Json -Compress
     }

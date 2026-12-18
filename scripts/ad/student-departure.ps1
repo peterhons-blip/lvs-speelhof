@@ -48,7 +48,7 @@ try {
     if ($final.Enabled -or !$final.DistinguishedName.EndsWith(","+$archive.DistinguishedName,[StringComparison]::OrdinalIgnoreCase)) { throw 'verify' }
     $remaining=@((Get-ADUser -Identity $u.ObjectGUID -Server $server @auth -Properties MemberOf).MemberOf)
     foreach($g in $classGroups) { if ($remaining -contains $g.DistinguishedName) { throw 'group verify' } }
-    @{status='success';stage=$stage}|ConvertTo-Json -Compress
+    @{status='success';stage=$stage;was_enabled=($u.Enabled -eq $true);object_guid=[string]$final.ObjectGUID}|ConvertTo-Json -Compress
 } catch {
     @{status='failed';stage=$stage;error_type=$_.Exception.GetType().Name}|ConvertTo-Json -Compress
     exit 1

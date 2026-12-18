@@ -364,6 +364,7 @@
     </div><div class="ad-actions"><button class="library-button library-button-primary">Handmatig account testen</button></div></form></details>
     @if(isset($manual))
         @if($manual['status']==='preview')
+        @if(!empty($manual['restore_transfer']))<p><strong>Bij bevestiging wordt het gearchiveerde AD-account van Tichelrij opnieuw geactiveerd in Speelhof.</strong></p>@endif
         <div class="ad-breakdown" id="ad-manual-result"><h3>{{ $data['operation']==='reset_password'?'Wachtwoordreset (nog niets uitgevoerd)':'Voorgestelde wijziging (nog niets uitgevoerd)' }}</h3><dl>
         @foreach(($data['operation']==='reset_password'?['name'=>'Leerling','username'=>'AD-gebruikersnaam','upn'=>'AD-UPN','source'=>'Huidige locatie']:['name'=>'Leerling','username'=>'Gebruikersnaam','upn'=>'UPN','source'=>'Huidige locatie','target'=>'Doel-OU','group'=>'Klasgroep']) as $key=>$label)<div><dt>{{ $label }}</dt><dd style="overflow-wrap:anywhere">{{ $manual[$key]?:'—' }}</dd></div>@endforeach
         @if($data['operation']!=='reset_password')<div><dt>Oude rechtstreekse klasgroepen verwijderen</dt><dd>{{ implode('; ',$manual['remove'])?:'Geen' }}</dd></div>@endif</dl>

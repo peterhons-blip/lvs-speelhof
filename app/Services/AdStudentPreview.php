@@ -143,9 +143,23 @@ final class AdStudentPreview
                     $user=$matches->first();$current=$user['dn'];
                     if (!in_array(self::campusYear($current,$config['student_ou']),$years,true)) {
                         $sourceYear=self::campusYear($current,$config['student_ou']);
-                        $actions[]=SchoolContext::id()===1 && in_array($sourceYear,[1,2],true) && in_array($year,[3,4,5,6,7],true)
-                            ?'Campusovergang Tichelrij naar Speelhof: bestaande account verplaatsen (afzonderlijk goedkeuren)'
-                            :'AD-account buiten schoolbereik: handmatige controle, geen actie';
+                        $action='AD-account buiten schoolbereik: handmatige controle, geen actie';
+                        if (SchoolContext::id()===1 && in_array($year,[3,4,5,6,7],true)) {
+                            if (!empty($user['enabled']) && in_array($sourceYear,[1,2],true)) {
+                                $action='Campusovergang Tichelrij naar Speelhof: bestaande account verplaatsen (afzonderlijk goedkeuren)';
+                            } elseif (!$actions && ($user['enabled']??null)===false) {
+                                try {
+                                    $plan=AdCampusTransfer::plan((int)$student->id,$username,$config['domain']);
+                                    if (!empty($plan['archive_ou']) && $plan['guid']===strtolower($user['guid'])
+                                        && str_ends_with(mb_strtolower($current),','.mb_strtolower($plan['archive_ou']))) {
+                                        $action=AdNightlyCandidates::ARCHIVE_TRANSFER;
+                                    }
+                                } catch (\RuntimeException $e) {
+                                    if ($e->getMessage()!==AdCampusTransfer::BLOCKED) throw $e;
+                                }
+                            }
+                        }
+                        $actions[]=$action;
                         $result[]=['id'=>$student->id,'candidates'=>[],'name'=>$name,'username'=>$username,'class'=>$class,'target'=>$target,'group'=>$groupName,'current'=>$current,'actions'=>$actions];
                         continue;
                     }

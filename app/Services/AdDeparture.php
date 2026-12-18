@@ -121,6 +121,11 @@ final class AdDeparture
         return (clone $table)->where('status','pending')->whereIn('student_id',$eligible)->orderBy('first_seen')->get()->all();
     }
 
+    public static function archiveStage(string $domain,string $guid,string $ou): string
+    {
+        return 'lvs-disabled:'.hash('sha256',strtolower($domain.'|'.$guid.'|'.$ou));
+    }
+
     public static function disable(array $cfg,object $row,string $operation='archive'): array
     {
         if (!in_array($operation,['archive','delete'],true)) throw new \RuntimeException('operation');
@@ -134,6 +139,10 @@ final class AdDeparture
         $p=new Process(['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe','-NoProfile','-NonInteractive','-File',base_path('scripts/ad/student-departure.ps1')]);
         $p->setInput(json_encode($data,JSON_THROW_ON_ERROR));$p->setTimeout(60);$p->run();
         $r=json_decode($p->getOutput(),true);
+        if ($operation==='archive' && ($r['status']??null)==='success') {
+            $r['stage']=($r['was_enabled']??null)===true && strcasecmp($r['object_guid']??'',$row->object_guid)===0
+                ? self::archiveStage($row->domain,$row->object_guid,$data['archive_ou']) : 'disable_unverified';
+        }
         return is_array($r)&&isset($r['status'])?$r:['status'=>'unconfirmed','stage'=>'process'];
     }
 }

@@ -3,10 +3,12 @@ namespace App\Services;
 
 final class AdNightlyCandidates
 {
-    /** Only explicitly enabled operations; no ambiguous identities or disabled accounts. */
+    public const ARCHIVE_TRANSFER='Campusovergang Tichelrij naar Speelhof: gearchiveerd account opnieuw activeren en verplaatsen';
+
     public static function operation(array $actions,array $settings): ?string
     {
         if (!$actions) return null;
+        if ($actions===[self::ARCHIVE_TRANSFER]) return !empty($settings['ad_transfer']) && !empty($settings['ad_reactivate'])?'transfer':null;
         if ($actions===['Campusovergang Tichelrij naar Speelhof: bestaande account verplaatsen (afzonderlijk goedkeuren)']) return !empty($settings['ad_transfer'])?'transfer':null;
         if (in_array('Account niet gevonden in AD-domein',$actions,true)) {
             $remaining=array_values(array_diff($actions,['Account niet gevonden in AD-domein']));

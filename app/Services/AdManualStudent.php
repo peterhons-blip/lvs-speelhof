@@ -114,6 +114,12 @@ final class AdManualStudent
                 $data['source_upn']=$sourceUsername.'@'.$config['upn_suffix'];
                 $data['check_password_options']=false;
                 $data['transfer_proof']=$transfer['proof'];
+                if ($transfer['archive_ou']!==null) {
+                    if (!app()->environment('production') || ($config['auth_mode']??'')!=='service' || empty($config['account_enabled'])) {
+                        throw new \RuntimeException(AdCampusTransfer::BLOCKED);
+                    }
+                    $data['transfer_archive_ou']=$transfer['archive_ou'];
+                }
             }
         }
         $data['linked_guid']=$link?->object_guid;

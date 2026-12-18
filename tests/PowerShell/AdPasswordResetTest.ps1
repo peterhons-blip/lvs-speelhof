@@ -62,6 +62,17 @@ function Set-ADUser {
     param($Identity,$Department,$Server)
     Update-Fixture $Identity { param($u) $u.Department=$Department }
 }
+function Disable-ADAccount {
+    param($Identity,$Server)
+    Update-Fixture $Identity { param($u) $u.Enabled=$false }
+}
+function Enable-ADAccount {
+    param($Identity,$Server)
+    Update-Fixture $Identity { param($u)
+        if ($u.memberOf -notcontains 'CN=3A,OU=Groups,DC=test,DC=invalid' -or $u.DistinguishedName -notlike '*,OU=3A,OU=3de,*') { throw 'Too early' }
+        $u.Enabled=$true
+    }
+}
 function New-ADUser { throw 'Creation forbidden in transfer test' }
 Export-ModuleMember -Function *
 '@ | Set-Content -Path (Join-Path $moduleDir 'ActiveDirectory.psm1')
@@ -184,6 +195,37 @@ try {
     Assert-True ($after.memberOf -contains $extraGroup -and $after.memberOf -notcontains $oldGroup -and $after.memberOf -contains 'CN=3A,OU=Groups,DC=test,DC=invalid') 'Group memberships incorrect'
     Assert-True (!(Test-Path $env:LVS_AD_TEST_MARKER)) 'Transfer reset password'
     Write-Output 'AD campus transfer mock tests passed.'
+
+    $archive='OU=Archive,'+$transfer.student_ou
+    $pupil.memberOf=@($extraGroup)
+    $manualScript=$script
+    $script=Join-Path $PSScriptRoot '../../scripts/ad/student-departure.ps1'
+    $departure=@{operation='archive';credential_user='fixture';credential_password='fictional';server=$transfer.server;
+        domain_dn=$transfer.domain_dn;student_ou=$transfer.student_ou;group_ou=$transfer.group_ou;archive_ou=$archive;
+        years=@(1,2);guid=$pupil.ObjectGUID;username=$pupil.SamAccountName;upn=$pupil.UserPrincipalName}
+    foreach ($enabled in @($false,$true)) {
+        $pupil.Enabled=$enabled
+        $pupil | ConvertTo-Json | Set-Content $env:LVS_TRANSFER_STATE
+        $record=Invoke-StudentScript $departure @($pupil)
+        Assert-True ($record.status -eq 'success' -and $record.was_enabled -eq $enabled -and $record.object_guid -eq $pupil.ObjectGUID) ('Archive failed at '+$record.stage)
+    }
+    $script=$manualScript
+    $transfer.apply=$false
+    $transfer.enabled=$true
+    Assert-True ((Invoke-StudentScript $transfer @($pupil)).status -eq 'failed') 'Disabled transfer without proof'
+    $transfer.transfer_archive_ou='OU=Other,'+$transfer.student_ou
+    Assert-True ((Invoke-StudentScript $transfer @($pupil)).status -eq 'failed') 'Wrong archive accepted'
+    $transfer.transfer_archive_ou=$archive
+    $plan=Invoke-StudentScript $transfer @($pupil)
+    Assert-True ($plan.status -eq 'preview' -and $plan.restore_transfer) 'Missing archive preview'
+    $transfer.expected=$plan.hash
+    $transfer.apply=$true
+    $result=Invoke-StudentScript $transfer @($pupil)
+    Assert-True ($result.status -eq 'success' -and $result.reactivated -and $result.transfer_guid -eq $pupil.ObjectGUID) ('Restore failed at '+$result.stage)
+    $after=Get-Content -Raw $env:LVS_TRANSFER_STATE | ConvertFrom-Json
+    Assert-True ($after.Enabled -and $after.pwdLastSet -eq $pupil.pwdLastSet -and $after.memberOf -contains $extraGroup) 'Account not preserved'
+    Assert-True (!(Test-Path $env:LVS_AD_TEST_MARKER)) 'Restore reset password'
+    Write-Output 'AD summer transfer mock tests passed.'
 } finally {
     $env:PSModulePath=$oldModulePath
     Remove-Item Env:LVS_TRANSFER_STATE,Env:LVS_AD_TEST_USERS,Env:LVS_AD_TEST_MARKER -ErrorAction SilentlyContinue
