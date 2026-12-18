@@ -4,7 +4,8 @@
 <link rel="stylesheet" href="{{ asset('css/platform.css') }}?v=3">
 @endpush
 @section('breadcrumbs')
-@include('partials.breadcrumbs',['items'=>[['label'=>'Platformbeheer','url'=>route('platform.schools.index')],['label'=>$name],['label'=>$smart?'Smartschool':'E-mail']]])
+@php($localCampus = \App\Services\SchoolContext::id() > 1)
+@include('partials.breadcrumbs',['items'=>[($localCampus ? ['label'=>'Beheer','url'=>route('beheer.dashboard')] : ['label'=>'Platformbeheer','url'=>route('platform.schools.index')]),['label'=>$name],['label'=>$smart?'Smartschool':'E-mail']]])
 @endsection
 @section('content')
 <main class="library-page platform-page">
@@ -65,7 +66,7 @@
 </div></section>
 @endif
 <div class="connection-nav"><button class="library-button library-button-primary" type="submit">Instellingen opslaan</button>
-<a class="library-button library-button-secondary" href="{{ route('platform.schools.index') }}">Terug naar scholen</a></div>
+<a class="library-button library-button-secondary" href="{{ $localCampus ? route('beheer.dashboard') : route('platform.schools.index') }}">{{ $localCampus ? 'Terug naar beheer' : 'Terug naar scholen' }}</a></div>
 </form>
 <section class="platform-section">
 <h2>{{ $smart?'Smartschool testen':'SMTP testen' }}</h2>
