@@ -241,7 +241,10 @@ final class SchoolLayoutRenderTest extends TestCase
         });
         foreach ([1,2] as $school) {
             foreach (['smtp','smartschool'] as $kind) {
-                $values=['password'=>'hidden-password','accesscode'=>'hidden-access','client_secret'=>'hidden-client'];
+                $url="https://test-$school.smartschool.be";
+                $values=$kind==='smtp' ? ['password'=>'hidden-password','host'=>'smtp.example.invalid','port'=>587]
+                    : ['url'=>$url,'wsdl'=>$url.'/Webservices/V3?wsdl','identifier'=>'username','sender'=>'test',
+                        'accesscode'=>'hidden-access','client_id'=>'test','client_secret'=>'hidden-client'];
                 DB::table('school_connections')->insert(['school_id'=>$school,'kind'=>$kind,
                     'payload'=>\Illuminate\Support\Facades\Crypt::encryptString(json_encode(compact('school','kind','values')))]);
             }
