@@ -90,6 +90,19 @@ final class SchoolContext
             && CentralSchoolSession::canReturnToPlatform($request);
     }
 
+    public static function mayManageConnections(Request $request, LibraryAccess $access, int $school): bool
+    {
+        if ($request->session()->has('portal_preview') || $access->role($request)!=='ict_coordinator') return false;
+        $staffId=$access->staffId($request)??0;
+        if (self::mayManagePlatform($staffId)) return true;
+
+        // A linked administrator may only manage connections for the active campus.
+        return $school>1 && $school===self::id() && $staffId>0 && !LocalSchoolDemo::enabled()
+            && $request->session()->get('ss_user.school_id')===$school
+            && $request->session()->get('ss_user.local_staff_id')===$staffId
+            && StaffSchoolLinks::ready() && CentralSchoolSession::canReturnToPlatform($request);
+    }
+
     public static function mayManagePlatform(int $staffId): bool
     {
         if (self::id()!==1 || $staffId<1 || (request()->hasSession() && request()->session()->has('ss_user.link_uuid'))) return false;
