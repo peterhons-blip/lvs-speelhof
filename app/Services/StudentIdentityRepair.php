@@ -1,0 +1,206 @@
+<?php
+
+namespace App\Services;
+
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+/** Explicit operator-led repair for a confirmed Smartschool username change. No external writes. */
+final class StudentIdentityRepair
+{
+    private static function normalized($v): string { return mb_strtolower(trim((string)$v)); }
+    private static function date($v): string
+    {
+        $v=trim((string)$v);
+        if (preg_match('/^(\d{2})[-\/](\d{2})[-\/](\d{4})$/D',$v,$m)) $v="$m[3]-$m[2]-$m[1]";
+        return preg_match('/^\d{4}-\d{2}-\d{2}$/D',$v)?$v:'';
+    }
+    private static function qr(array $r): string
+    {
+        $v=strtoupper(trim((string)($r['scannableCode']??$r['scannablecode']??$r['scannable_code']??'')));
+        return preg_match('/^[A-F0-9]{8}(?:-[A-F0-9]{4}){3}-[A-F0-9]{12}$/D',$v)?$v:'';
+    }
+    private static function login(array $r): string
+    {
+        return self::normalized($r['gebruikersnaam']??$r['username']??$r['userIdentifier']??'');
+    }
+    private static function bool($v): bool { return in_array(self::normalized($v),['1','true','yes','ja'],true); }
+    private static function school(int $school): void
+    {
+        if (SchoolContext::id()!==$school || $school<1) throw new StudentIdentityRepairBlocked('Ongeldige schoolcontext.');
+    }
+
+    /** Read all official classes, never a partial or limited sync. */
+    public static function readSource(SmartschoolSoap $soap,string $newLogin): array
+    {
+        $classes=$soap->getClassListJson();$rows=[];$seen=[];
+        foreach ($classes as $class) {
+            if (!is_array($class)) throw new StudentIdentityRepairBlocked('Onvolledige klassenlijst.');
+            if (!self::bool($class['isKlas']??$class['isClass']??null) || !self::bool($class['isOfficial']??$class['official']??null)) continue;
+            $code=trim((string)($class['code']??$class['classCode']??$class['groupCode']??$class['smartschool_code']??$class['id']??''));
+            $id=trim((string)($class['id']??''));
+            if ($code==='' || !preg_match('/^\d{1,40}$/D',$id) || isset($seen[$code])) throw new StudentIdentityRepairBlocked('Ongeldige of dubbele officiële klas.');
+            $seen[$code]=true;
+            $accounts=$soap->getAllAccountsExtended($code,false);
+            if (!array_is_list($accounts)) {
+                $list=null;
+                foreach (['accounts','users','data','items','result'] as $key) if (isset($accounts[$key]) && is_array($accounts[$key])) {$list=$accounts[$key];break;}
+                if ($list===null || !array_is_list($list)) throw new StudentIdentityRepairBlocked('Onvolledige accountrespons.');
+                $accounts=$list;
+            }
+            if (!$accounts) {
+                $school=SchoolContext::id();
+                $localClass=DB::table('klassen')->where('schoolid',$school)->where('smartschool_code',$code)->value('id');
+                if ($localClass && DB::table('leerlingen')->where('schoolid',$school)->where('klasid',$localClass)->where('active',1)->exists())
+                    throw new StudentIdentityRepairBlocked('Lege bronklas met nog actieve lokale leerlingen.');
+            }
+            foreach ($accounts as $r) {
+                if (!is_array($r) || self::login($r)==='') throw new StudentIdentityRepairBlocked('Onvolledige accountrespons.');
+                // Even a different/unknown role must not mask an old username in the source.
+                $rows[]=['row'=>$r,'code'=>$code,'class_id'=>$id];
+            }
+        }
+        if (!$seen || !$rows) throw new StudentIdentityRepairBlocked('Geen volledige Smartschool-opvraging.');
+        foreach (app(SchoolPortalSettings::class)->sync()['class_codes'] as $expected) {
+            if (!isset($seen[$expected])) throw new StudentIdentityRepairBlocked('Geconfigureerde klas ontbreekt.');
+        }
+        $local=DB::table('leerlingen')->where('schoolid',SchoolContext::id())->where('active',1)->pluck('gebruikersnaam')->map(fn($u)=>self::normalized($u))->all();
+        $received=array_map(fn($item)=>self::login($item['row']),$rows);
+        if (!\App\Support\StudentSyncSafety::plausible(count($local),count(array_diff($local,$received))))
+            throw new StudentIdentityRepairBlocked('Onverwacht grote daling in de bron; geen herstel.');
+        $details=$soap->getUserDetails($newLogin);
+        if (is_string($details)) $details=json_decode($details,true,512,JSON_THROW_ON_ERROR);
+        if (!is_array($details) || self::login($details)!==$newLogin || ($details['status']??'')!=='actief'
+            || !in_array(self::normalized($details['basisrol']??''),['1','leerling','student'],true)) throw new StudentIdentityRepairBlocked('Actief leerlingaccount niet bevestigd.');
+        return ['rows'=>$rows,'details'=>$details];
+    }
+
+    private static function references(int $id): array
+    {
+        $db=DB::connection();$schema=$db->getDriverName()==='sqlite'?'main':$db->getDatabaseName();
+        $result=[];
+        foreach (Schema::getTables($schema) as $table) {
+            $name=$table['name'];
+            if (in_array($name,['leerlingen','student_access_letters','ad_student_links'],true)) continue;
+            $columns=[];
+            foreach (Schema::getColumns($name) as $c) if (preg_match('/^(?:leerling_?id|student_?id|pupil_?id|leerling|student|pupil|id_?(?:leerling|student|pupil))$/iD',$c['name'])) $columns[]=$c['name'];
+            foreach (Schema::getForeignKeys($name) as $fk) if (strtolower($fk['foreign_table'])==='leerlingen') {
+                foreach ($fk['foreign_columns'] as $i=>$target) if ($target==='id') $columns[]=$fk['columns'][$i];
+            }
+            foreach (array_unique($columns) as $column) {
+                $count=DB::table($name)->where($column,$id)->count();
+                if ($count) $result[$name.'.'.$column]=$count;
+            }
+        }
+        ksort($result);
+        return $result;
+    }
+
+    public static function plan(int $school,int $original,string $newLogin,?int $duplicate,array $source): array
+    {
+        self::school($school);
+        $newLogin=self::normalized($newLogin);
+        if (!preg_match('/^[a-z0-9._-]{1,100}$/D',$newLogin) || $original<1 || $duplicate===$original) throw new StudentIdentityRepairBlocked('Ongeldige invoer.');
+        $old=DB::table('leerlingen')->where('schoolid',$school)->where('id',$original)->first();
+        if (!$old || self::normalized($old->gebruikersnaam)===$newLogin) throw new StudentIdentityRepairBlocked('Oorspronkelijk dossier of nieuwe gebruikersnaam niet geldig.');
+        $oldLogin=self::normalized($old->gebruikersnaam);
+        $matches=collect($source['rows'])->filter(fn($item)=>self::login($item['row'])===$newLogin)->values();
+        if ($matches->count()!==1 || collect($source['rows'])->contains(fn($item)=>self::login($item['row'])===$oldLogin)) throw new StudentIdentityRepairBlocked('Oude gebruikersnaam nog aanwezig of nieuwe niet uniek in de volledige bron.');
+        $entry=$matches->first();$row=$entry['row'];$details=$source['details'];
+        if (self::login($details)!==$newLogin || ($details['status']??'')!=='actief' || !in_array(self::normalized($details['basisrol']??''),['1','leerling','student'],true)) throw new StudentIdentityRepairBlocked('Actief leerlingaccount niet bevestigd.');
+        $stam=trim((string)($row['stamboeknummer']??''));
+        $intern=trim((string)($row['internnummer']??$row['internummer']??''));
+        $qr=self::qr($row)?:self::qr($details);
+        if (!$stam || !$intern || !$qr || $stam==='0' || $intern==='0'
+            || $stam!==(string)$old->stamnummer || $intern!==(string)$old->InformatInternNr
+            || $qr!==strtoupper((string)$old->scannable_code)) throw new StudentIdentityRepairBlocked('Drie unieke identificatoren komen niet overeen; geen herstel.');
+        if (self::qr($row) && self::qr($details) && self::qr($row)!==self::qr($details)) throw new StudentIdentityRepairBlocked('QR-bronnen spreken elkaar tegen.');
+        $first=self::normalized($row['voornaam']??$row['name']??'');$last=self::normalized($row['naam']??$row['surname']??'');
+        $birth=self::date($row['geboortedatum']??$row['birthday']??'');
+        if (!$first || !$last || !$birth || $first!==self::normalized($old->voornaam) || $last!==self::normalized($old->naam) || $birth!==self::date($old->geboortedatum)) throw new StudentIdentityRepairBlocked('Naam of geboortedatum niet bevestigd.');
+        foreach ($source['rows'] as $item) {
+            $r=$item['row'];
+            if (self::login($r)===$newLogin) continue;
+            if (trim((string)($r['stamboeknummer']??''))===$stam || trim((string)($r['internnummer']??$r['internummer']??''))===$intern || self::qr($r)===$qr)
+                throw new StudentIdentityRepairBlocked('Identificatoren komen nog bij een ander bronaccount voor.');
+        }
+        foreach (['stamnummer'=>$stam,'InformatInternNr'=>$intern,'scannable_code'=>$qr] as $column=>$value) {
+            $owners=DB::table('leerlingen')->where($column,$value)->when($column!=='scannable_code',fn($q)=>$q->where('schoolid',$school))->pluck('id')->map(fn($id)=>(int)$id)->all();
+            if ($owners!==[$original]) throw new StudentIdentityRepairBlocked('Een identificator heeft meerdere lokale eigenaars.');
+        }
+        $classes=DB::table('klassen')->where('schoolid',$school)->where('smartschool_code',$entry['code'])->where('smartschool_class_id',$entry['class_id'])->get();
+        if ($classes->count()!==1) throw new StudentIdentityRepairBlocked('Doelklas niet eenduidig gekoppeld.');
+        $classId=(int)$classes->first()->id;
+        $logins=DB::table('leerlingen')->where('schoolid',$school)->where('gebruikersnaam',$newLogin)->pluck('id')->map(fn($id)=>(int)$id)->all();
+        if ($logins!==($duplicate===null?[]:[$duplicate])) throw new StudentIdentityRepairBlocked('Nieuwe gebruikersnaam heeft onverwachte lokale dossiers.');
+        if (DB::table('leerlingen')->where('schoolid',$school)->where('gebruikersnaam',$old->gebruikersnaam)->count()!==1) throw new StudentIdentityRepairBlocked('Oude gebruikersnaam niet uniek.');
+        if (Schema::hasTable('ad_departure_tracking') && DB::table('ad_departure_tracking')->where('school_id',$school)->where('student_id',$original)->whereNotIn('status',['cancelled','reactivated'])->exists())
+            throw new StudentIdentityRepairBlocked('Oorspronkelijk AD-account heeft open uitstroomregistratie; eerst handmatig controleren.');
+        $dup=null;$letter=null;$archive=null;
+        if ($duplicate!==null) {
+            $dup=DB::table('leerlingen')->where('schoolid',$school)->where('id',$duplicate)->first();
+            if (!$dup || (int)$dup->active!==1 || (int)$dup->klasid!==$classId || self::normalized($dup->voornaam)!==$first || self::normalized($dup->naam)!==$last || self::date($dup->geboortedatum)!==$birth
+                || filled($dup->stamnummer) || filled($dup->InformatInternNr) || filled($dup->scannable_code))
+                throw new StudentIdentityRepairBlocked('Duplicaat is geen leeg, passend identiteitsrecord.');
+            $refs=self::references($duplicate);
+            if ($refs) throw new StudentIdentityRepairBlocked('Duplicaat bevat gekoppelde gegevens: '.implode(', ',array_keys($refs)).'. Eerst manueel beoordelen.');
+            $archive='__lvsdup_'.$duplicate;
+            if (DB::table('leerlingen')->where('gebruikersnaam',$archive)->exists() || collect($source['rows'])->contains(fn($item)=>self::login($item['row'])===$archive)) throw new StudentIdentityRepairBlocked('Archiefnaam reeds in gebruik.');
+            if (Schema::hasTable('student_access_letters')) {
+                $letter=DB::table('student_access_letters')->where('school_id',$school)->where('student_id',$duplicate)->first();
+                if ($letter && ($letter->status!=='review' || (int)$letter->confirmed_slots!==0 || $letter->actor_id!==null || $letter->processed_at!==null))
+                    throw new StudentIdentityRepairBlocked('Duplicaat heeft een verwerkte aanmeldbrief; eerst controleren.');
+            }
+        }
+        $originalLetter=Schema::hasTable('student_access_letters')?DB::table('student_access_letters')->where('school_id',$school)->where('student_id',$original)->first():null;
+        $link=null;$duplicateLink=null;
+        if (Schema::hasTable('ad_student_links')) {
+            $links=DB::table('ad_student_links')->whereIn('student_id',array_filter([$original,$duplicate]))->get();
+            if ($links->count()>1 || $links->contains(fn($l)=>(int)$l->school_id!==$school)) throw new StudentIdentityRepairBlocked('Meerdere of schoolvreemde AD-koppelingen.');
+            $link=$links->firstWhere('student_id',$original);
+            $duplicateLink=$duplicate!==null?$links->firstWhere('student_id',$duplicate):null;
+            $chosen=$link??$duplicateLink;
+            if ($chosen && DB::table('ad_student_links')->where('domain',$chosen->domain)->where('object_guid',$chosen->object_guid)->count()!==1)
+                throw new StudentIdentityRepairBlocked('AD-GUID is niet uniek.');
+        }
+        $adConfigured=Schema::hasTable('ad_sync_settings') && DB::table('ad_sync_settings')->where('school_id',$school)->exists();
+        $needsLink=$adConfigured && !$link && !$duplicateLink;
+        $proof=hash('sha256',json_encode([$school,$old,$dup,$letter,$originalLetter,$link,$duplicateLink,$needsLink,$classId,$newLogin,$archive],JSON_THROW_ON_ERROR));
+        return ['school'=>$school,'original'=>$original,'duplicate'=>$duplicate,'old_login'=>$oldLogin,'new_login'=>$newLogin,'class_id'=>$classId,'archive'=>$archive,'linked'=>(bool)$link,'transfer_link'=>(bool)$duplicateLink,'needs_link'=>$needsLink,'proof'=>$proof];
+    }
+
+    /** Caller holds the school sync and AD locks; re-evaluate local conditions under row locks. */
+    public static function apply(array $plan,array $source): void
+    {
+        DB::transaction(function()use($plan,$source){
+            $school=$plan['school']; self::school($school);
+            DB::table('leerlingen')->where('schoolid',$school)->whereIn('id',array_filter([$plan['original'],$plan['duplicate']]))->orderBy('id')->lockForUpdate()->get();
+            $fresh=self::plan($school,$plan['original'],$plan['new_login'],$plan['duplicate'],$source);
+            if ($fresh!==$plan) throw new StudentIdentityRepairBlocked('Situatie gewijzigd; maak nieuwe preview.');
+            if ($plan['needs_link']) throw new StudentIdentityRepairBlocked('Koppel eerst het bestaande AD-account via Accountkoppelingen; aanmaak van een tweede account moet worden voorkomen.');
+            if ($plan['duplicate']!==null) {
+                if ($plan['transfer_link']) {
+                    $linkData=['student_id'=>$plan['original']];
+                    if (Schema::hasColumn('ad_student_links','updated_at')) $linkData['updated_at']=now();
+                    if (DB::table('ad_student_links')->where('school_id',$school)->where('student_id',$plan['duplicate'])->update($linkData)!==1)
+                        throw new StudentIdentityRepairBlocked('AD-koppeling gewijzigd; maak nieuwe preview.');
+                }
+                DB::table('leerlingen')->where('schoolid',$school)->where('id',$plan['duplicate'])->update(['gebruikersnaam'=>$plan['archive'],'active'=>0,'updated_at'=>now()]);
+                if (Schema::hasTable('student_access_letters')) DB::table('student_access_letters')->where('school_id',$school)->where('student_id',$plan['duplicate'])->where('status','review')->update(['status'=>'skipped','updated_at'=>now()]);
+            }
+            $data=['gebruikersnaam'=>$plan['new_login'],'klasid'=>$plan['class_id'],'active'=>1,'updated_at'=>now()];
+            if (Schema::hasColumn('leerlingen','sync_missing_count')) $data['sync_missing_count']=0;
+            if (Schema::hasColumn('leerlingen','e-mailadres')) {
+                $domain=app(SchoolPortalSettings::class)->sync()['student_email_domain'];
+                if ($domain && filter_var($plan['new_login'].'@'.$domain,FILTER_VALIDATE_EMAIL)) $data['e-mailadres']=$plan['new_login'].'@'.$domain;
+            }
+            DB::table('leerlingen')->where('schoolid',$school)->where('id',$plan['original'])->update($data);
+            if (Schema::hasTable('student_access_letters')) {
+                DB::table('student_access_letters')->where('school_id',$school)->where('student_id',$plan['original'])
+                    ->whereIn('status',['review','queued'])->whereNull('actor_id')->whereNull('processed_at')->where('confirmed_slots',0)
+                    ->update(['status'=>'existing','updated_at'=>now()]);
+                DB::table('student_access_letters')->insertOrIgnore(['school_id'=>$school,'student_id'=>$plan['original'],'status'=>'existing','created_at'=>now(),'updated_at'=>now()]);
+            }
+        },1);
+    }
+}
