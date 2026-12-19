@@ -95,17 +95,24 @@ final class StudentLifecycleTest extends TestCase
         DB::table('ad_student_links')->insert(['student_id'=>1,'school_id'=>$school,'domain'=>self::DOMAIN,'object_guid'=>self::GUID]);
     }
 
-    private function sync(array $classes,array $options=[],int $exit=0): string
+    private function sync(array $classes,array $options=[],int $exit=0,?array $verify=null,array $details=[]): string
     {
         $soap=\Mockery::mock(SmartschoolSoap::class);
         $list=[];
         foreach ($classes as $code=>$pupils) {
             $list[]=['id'=>$code==='A'?10:20,'code'=>$code,'name'=>$this->year.$code,'isKlas'=>true,'isOfficial'=>true];
-            $call=$soap->shouldReceive('getAllAccountsExtended')->with($code,false)->atMost()->once();
-            if ($pupils===null) $call->andThrow(new \RuntimeException('Simulated outage'));
-            else $call->andReturn(array_map(fn($name)=>is_array($name)?$name+['basisrol'=>'leerling']:['gebruikersnaam'=>$name,'basisrol'=>'leerling'],$pupils));
+            $accounts=fn($pupils)=>array_map(fn($name)=>is_array($name)?$name+['basisrol'=>'leerling']:['gebruikersnaam'=>$name,'basisrol'=>'leerling'],$pupils);
+            $call=$soap->shouldReceive('getAllAccountsExtended')->with($code,false);
+            if ($verify===null) {
+                $call->atMost()->once();
+                if ($pupils===null) $call->andThrow(new \RuntimeException('Simulated outage'));
+                else $call->andReturn($accounts($pupils));
+            } else {
+                $call->twice()->andReturn($accounts($pupils),$accounts($verify[$code]));
+            }
         }
-        $soap->shouldReceive('getClassListJson')->once()->andReturn($list);
+        $soap->shouldReceive('getClassListJson')->times($verify===null?1:2)->andReturn($list);
+        foreach ($details as $login=>$profile) $soap->shouldReceive('getUserDetails')->with($login)->once()->andReturn($profile);
         $this->app->bind(SmartschoolSoap::class,fn()=>$soap);
         $command=new SmartschoolSyncLeerlingen();
         $command->setLaravel($this->app);
@@ -365,6 +372,101 @@ final class StudentLifecycleTest extends TestCase
         self::assertFalse($ad::restrictedMoveAllowed(2,3,'move',$ids,self::DOMAIN));
         $safety::invalidateMoves(2);
         self::assertNull($safety::movesForRun(2,25));
+    }
+
+    private function renameFixture(bool $ad=true): array
+    {
+        $this->campus(2);
+        foreach ([1,2,3] as $id) DB::table('leerlingen')->where('id',$id)->update([
+            'stamnummer'=>'S'.$id,'InformatInternNr'=>'I'.$id,'scannable_code'=>'11111111-2222-3333-4444-55555555555'.$id,'geboortedatum'=>'2012-01-02']);
+        (require database_path('migrations/2026_12_17_120000_create_student_access_letters.php'))->up();
+        Schema::create('meldingen',function(Blueprint $t){$t->id();$t->integer('leerlingid');});
+        DB::table('meldingen')->insert(['id'=>10,'leerlingid'=>1]);
+        DB::table('student_access_letters')->insert(['school_id'=>2,'student_id'=>1,'status'=>'mailed','confirmed_slots'=>3,'processed_at'=>now(),'created_at'=>now(),'updated_at'=>now()]);
+        if ($ad) {
+            Schema::create('ad_sync_settings',function(Blueprint $t){$t->integer('school_id');$t->text('configuration');});
+            DB::table('ad_sync_settings')->insert(['school_id'=>2,'configuration'=>json_encode($this->profile())]);
+        }
+        $row=fn($login,$id)=>['gebruikersnaam'=>$login,'voornaam'=>'Test','naam'=>'Pupil','geboortedatum'=>'2012-01-02','stamboeknummer'=>'S'.$id,'internnummer'=>'I'.$id,'scannableCode'=>'11111111-2222-3333-4444-55555555555'.$id];
+        return ['A'=>[$row('stay.a',2)],'B'=>[$row('stay.b',3),$row('pupil.renamed',1)]];
+    }
+    private function renameDetails(): array
+    {
+        return ['pupil.renamed'=>['gebruikersnaam'=>'pupil.renamed','basisrol'=>'leerling','status'=>'actief']];
+    }
+    private function assertRenameBlocked(): void
+    {
+        $this->assertDatabaseHas('leerlingen',['id'=>1,'gebruikersnaam'=>'pupil.test','active'=>1]);
+        $this->assertDatabaseMissing('leerlingen',['gebruikersnaam'=>'pupil.renamed']);
+        $this->assertDatabaseHas('student_access_letters',['student_id'=>1,'status'=>'mailed','confirmed_slots'=>3]);
+    }
+    public function test_full_sync_automatically_repairs_verified_username_change_with_existing_ad_guid_and_history(): void
+    {
+        $classes=$this->renameFixture();
+        $out=$this->sync($classes,['--skip-scancodes'=>false],0,$classes,$this->renameDetails());
+        self::assertStringContainsString('created=0, updated=1',$out);
+        self::assertStringContainsString('identifier_conflicts=0',$out);
+        self::assertStringContainsString('scancodes_conflicts=0',$out);
+        self::assertStringContainsString('renamed=1',$out);
+        self::assertFalse(\App\Support\StudentSyncSafety::hasWarning($out));
+        $this->assertDatabaseHas('leerlingen',['id'=>1,'gebruikersnaam'=>'pupil.renamed','klasid'=>20,'active'=>1,'stamnummer'=>'S1','InformatInternNr'=>'I1']);
+        $this->assertDatabaseHas('meldingen',['leerlingid'=>1]);
+        $this->assertDatabaseHas('ad_student_links',['student_id'=>1,'school_id'=>2,'object_guid'=>self::GUID]);
+        $this->assertDatabaseHas('student_access_letters',['student_id'=>1,'status'=>'mailed','confirmed_slots'=>3]);
+        self::assertSame(3,DB::table('leerlingen')->count());
+        self::assertSame(1,DB::table('student_access_letters')->count());
+        self::assertSame('move',AdNightlyCandidates::operation($this->actions('A'),['ad_move'=>true,'ad_create'=>true]));
+        self::assertStringContainsString('created=0, updated=0',$this->sync($classes,['--skip-scancodes'=>false]));
+    }
+    public function test_rename_with_changed_name_or_birth_date_stays_for_review(): void
+    {
+        $classes=$this->renameFixture();
+        foreach (['naam'=>'Changed','geboortedatum'=>'2012-01-03'] as $key=>$value) {
+            $changed=$classes;$changed['B'][1][$key]=$value;
+            $out=$this->sync($changed,['--skip-scancodes'=>false]);
+            self::assertStringContainsString('renamed=0',$out);
+            self::assertStringContainsString('identifier_conflicts=2',$out);
+            $this->assertRenameBlocked();
+        }
+    }
+    public function test_rename_with_no_ad_link_in_configured_school_stays_for_review(): void
+    {
+        $classes=$this->renameFixture();
+        DB::table('ad_student_links')->where('student_id',1)->delete();
+        $out=$this->sync($classes,['--skip-scancodes'=>false],0,$classes,$this->renameDetails());
+        self::assertStringContainsString('renamed=0',$out);
+        self::assertStringContainsString('identifier_conflicts=2',$out);
+        $this->assertRenameBlocked();
+    }
+    public function test_rename_when_old_login_is_still_in_second_snapshot_is_blocked(): void
+    {
+        $classes=$this->renameFixture();
+        $second=$classes;
+        $second['A'][]=array_replace($classes['B'][1],['gebruikersnaam'=>'pupil.test']);
+        $out=$this->sync($classes,['--skip-scancodes'=>false],0,$second,$this->renameDetails());
+        self::assertStringContainsString('renamed=0',$out);
+        $this->assertRenameBlocked();
+    }
+    public function test_rename_never_runs_with_partial_or_preview_import(): void
+    {
+        $classes=$this->renameFixture();
+        foreach ([['--dry-run'=>true],['--only-class'=>'B'],['--limit'=>2]] as $options) {
+            $out=$this->sync($classes,$options+['--skip-scancodes'=>false]);
+            self::assertStringContainsString('renamed=0',$out);
+            $this->assertRenameBlocked();
+        }
+        $failed=$classes;$failed['A']=null;
+        $this->sync($failed,['--skip-scancodes'=>false],1);
+        $this->assertRenameBlocked();
+    }
+    public function test_rename_with_existing_duplicate_is_not_automatically_merged(): void
+    {
+        $classes=$this->renameFixture();
+        DB::table('leerlingen')->insert(['id'=>4,'schoolid'=>2,'klasid'=>20,'gebruikersnaam'=>'pupil.renamed','voornaam'=>'Test','naam'=>'Pupil','geboortedatum'=>'2012-01-02','active'=>1]);
+        $out=$this->sync($classes,['--skip-scancodes'=>false]);
+        self::assertStringContainsString('renamed=0',$out);
+        $this->assertDatabaseHas('leerlingen',['id'=>1,'gebruikersnaam'=>'pupil.test','active'=>1]);
+        $this->assertDatabaseHas('leerlingen',['id'=>4,'gebruikersnaam'=>'pupil.renamed']);
     }
 
     public function test_withdrawal_and_return_preserve_history_and_cancel_pending_archive(): void

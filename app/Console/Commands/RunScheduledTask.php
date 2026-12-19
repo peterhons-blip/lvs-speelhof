@@ -200,7 +200,10 @@ class RunScheduledTask extends Command
                 $letterSummary='';
                 if (preg_match('/^Aanmeldbrieven: (\d+) automatisch verzonden, (\d+) in wachtlijst, (\d+) pogingen ter controle\.$/m',$output,$letters))
                     $letterSummary="\nAanmeldbrieven: {$letters[1]} verzonden, {$letters[2]} in wachtlijst, {$letters[3]} ter controle.";
-                return $summary.$letterSummary.($accounts?"\n".$accounts:'');
+                $renameSummary='';
+                if (preg_match('/\\brenamed=([1-9]\\d*)/',$output,$renames))
+                    $renameSummary="\nGebruikersnamen automatisch hersteld: {$renames[1]}.";
+                return $summary.$renameSummary.$letterSummary.($accounts?"\n".$accounts:'');
             }
             return 'Leerlingensync uitgevoerd; resultaat controleren in serverlog.';
         }

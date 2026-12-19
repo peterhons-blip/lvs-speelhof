@@ -3,9 +3,10 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 
-/** Explicit operator-led repair for a confirmed Smartschool username change. No external writes. */
+/** Shared controlled repair for a confirmed Smartschool username change. No external writes. */
 final class StudentIdentityRepair
 {
     private static function normalized($v): string { return mb_strtolower(trim((string)$v)); }
@@ -73,6 +74,65 @@ final class StudentIdentityRepair
         if (!is_array($details) || self::login($details)!==$newLogin || ($details['status']??'')!=='actief'
             || !in_array(self::normalized($details['basisrol']??''),['1','leerling','student'],true)) throw new StudentIdentityRepairBlocked('Actief leerlingaccount niet bevestigd.');
         return ['rows'=>$rows,'details'=>$details];
+    }
+
+    /**
+     * Called only after a complete, plausible import; caller already owns the school sync lock.
+     * Never merge an existing duplicate. All other conflicts remain for operator review.
+     */
+    public static function automaticRename(SmartschoolSoap $soap,int $school,int $original,string $newLogin,int $classId,array $initialRow,array $seenLogins): array
+    {
+        self::school($school);
+        $newLogin=self::normalized($newLogin);
+        $old=DB::table('leerlingen')->where('schoolid',$school)->where('id',$original)->first();
+        if (!$old || (int)$old->active!==1 || in_array(self::normalized($old->gebruikersnaam),array_map(fn($v)=>self::normalized($v),$seenLogins),true)
+            || self::normalized($initialRow['voornaam']??$initialRow['name']??'')!==self::normalized($old->voornaam)
+            || self::normalized($initialRow['naam']??$initialRow['surname']??'')!==self::normalized($old->naam)
+            || !self::date($old->geboortedatum) || self::date($initialRow['geboortedatum']??$initialRow['birthday']??'')!==self::date($old->geboortedatum))
+            throw new StudentIdentityRepairBlocked('Oorspronkelijk actief dossier, naam en geboortedatum niet eenduidig bevestigd.');
+        $locks=[];
+        try {
+            // Nonblocking: manual repair/AD/class-staff operations may already own a lock.
+            $keys=[AdSchoolScope::lockKey(),'class-staff-apply:'.$school];
+            foreach ([0,1,2] as $slot) $keys[]='coaccount-write:'.$school.':'.$original.':'.$slot;
+            foreach ($keys as $key) {
+                $lock=Cache::lock($key,1800);
+                if (!$lock->get()) throw new StudentIdentityRepairBlocked('Andere beheeractie actief.');
+                $locks[]=$lock;
+            }
+            $source=self::readSource($soap,$newLogin);
+            // Do not repair based on a snapshot that changed between the two official class reads.
+            $sourceLogins=array_map(fn($item)=>self::login($item['row']),$source['rows']);
+            foreach ($seenLogins as $login) if (!in_array(self::normalized($login),$sourceLogins,true))
+                throw new StudentIdentityRepairBlocked('Smartschool-bron is gewijzigd tijdens de synchronisatie.');
+            $plan=self::plan($school,$original,$newLogin,null,$source);
+            if ($plan['class_id']!==$classId || $plan['needs_link'])
+                throw new StudentIdentityRepairBlocked('Doelklas of bestaande AD-koppeling niet bevestigd.');
+            $current=DB::table('leerlingen')->where('schoolid',$school)->where('id',$original)->first();
+            if (!$current || (int)$current->active!==1 || self::normalized($current->gebruikersnaam)!==self::normalized($old->gebruikersnaam))
+                throw new StudentIdentityRepairBlocked('Oorspronkelijk dossier is intussen gewijzigd.');
+            if (DB::table('leerlingen')->where('schoolid','<>',$school)->where('active',1)
+                ->where(fn($q)=>$q->whereIn('gebruikersnaam',[$old->gebruikersnaam,$newLogin])
+                    ->orWhere(fn($id)=>$id->where('stamnummer',$old->stamnummer)->where('InformatInternNr',$old->InformatInternNr)))->exists())
+                throw new StudentIdentityRepairBlocked('Mogelijke campusovergang of andere actieve identiteit.');
+            if (Schema::hasTable('student_access_letters') && DB::table('student_access_letters')->where('school_id',$school)
+                ->where('student_id',$original)->whereIn('status',['started','unconfirmed'])->exists())
+                throw new StudentIdentityRepairBlocked('Onzekere eerdere aanmeldbriefactie; eerst controleren.');
+            // For a configured AD, keep only a unique, explicit GUID in that school's domain.
+            if (Schema::hasTable('ad_sync_settings') && ($settings=DB::table('ad_sync_settings')->where('school_id',$school)->first())) {
+                $cfg=array_replace(AdSchoolScope::defaults($school),json_decode($settings->configuration,true,512,JSON_THROW_ON_ERROR));
+                $link=DB::table('ad_student_links')->where('school_id',$school)->where('student_id',$original)->first();
+                if (!$link || !\Illuminate\Support\Str::isUuid($link->object_guid) || empty($cfg['domain'])
+                    || strcasecmp($link->domain,$cfg['domain'])!==0
+                    || (Schema::hasTable('ad_identity_exclusions') && DB::table('ad_identity_exclusions')->where('school_id',$school)
+                        ->where('student_id',$original)->where('domain',$link->domain)->where('object_guid',$link->object_guid)->exists()))
+                    throw new StudentIdentityRepairBlocked('Bestaande AD-identiteit niet voldoende bevestigd.');
+            }
+            self::apply($plan,$source);
+            return $plan;
+        } finally {
+            foreach (array_reverse($locks) as $lock) $lock->release();
+        }
     }
 
     private static function references(int $id): array
