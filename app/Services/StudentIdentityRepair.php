@@ -96,6 +96,45 @@ final class StudentIdentityRepair
         return $result;
     }
 
+    /** SKORE links are derived access relationships, not pupil history. Only transfer the
+     * verified current class/year. Never merge differing course sets or stale access. */
+    private static function skorePlan(int $school,int $original,int $duplicate,int $classId): array
+    {
+        $table='skore_student_teacher_links';
+        $empty=['move'=>[],'redundant'=>[],'snapshot'=>[]];
+        if (!Schema::hasTable($table)) return $empty;
+        $rows=DB::table($table)->where('student_id',$duplicate)->orderBy('id')->get();
+        $year=ClassStaffLinks::year();
+        $originalRows=DB::table($table)->where('student_id',$original)->where('school_id',$school)
+            ->where('class_id',$classId)->where('school_year',$year)->orderBy('id')->get();
+        if ($rows->isEmpty() && $originalRows->isEmpty()) return $empty;
+        $seen=[];$move=[];$redundant=[];
+        foreach ($rows as $row) {
+            $user=(int)$row->user_id;
+            if ((int)$row->school_id!==$school || (int)$row->class_id!==$classId || $row->school_year!==$year
+                || isset($seen[$user]) || !DB::table('users')->where('id',$user)->where('schoolid',$school)
+                    ->where(fn($q)=>$q->whereNull('smartschool_active')->orWhere('smartschool_active',1))->exists())
+                throw new StudentIdentityRepairBlocked('SKORE-koppeling is schoolvreemd, verouderd, dubbel of verwijst naar onbekend personeel.');
+            $courses=json_decode($row->courses,true);
+            if (!is_array($courses) || !array_is_list($courses) || collect($courses)->contains(fn($c)=>!is_string($c)))
+                throw new StudentIdentityRepairBlocked('SKORE-vakken zijn niet geldig.');
+            $seen[$user]=true;
+            $existing=$originalRows->where('user_id',$user);
+            if ($existing->count()>1) throw new StudentIdentityRepairBlocked('Dubbele SKORE-koppelingen op het oorspronkelijke dossier.');
+            if ($existing->isNotEmpty()) {
+                $previous=json_decode($existing->first()->courses,true);
+                if (!is_array($previous) || !array_is_list($previous) || collect($previous)->contains(fn($c)=>!is_string($c)))
+                    throw new StudentIdentityRepairBlocked('Oorspronkelijke SKORE-vakken zijn niet geldig.');
+                sort($previous,SORT_STRING);sort($courses,SORT_STRING);
+                if ($previous!==$courses) throw new StudentIdentityRepairBlocked('SKORE-vakken verschillen tussen de dossiers; eerst controleren.');
+                $redundant[]=(int)$row->id;
+            } else $move[]=(int)$row->id;
+        }
+        foreach ($originalRows as $row) if (!isset($seen[(int)$row->user_id]))
+            throw new StudentIdentityRepairBlocked('Oorspronkelijk dossier bevat extra actuele SKORE-koppelingen; eerst controleren.');
+        return ['move'=>$move,'redundant'=>$redundant,'snapshot'=>[$rows->all(),$originalRows->all()]];
+    }
+
     public static function plan(int $school,int $original,string $newLogin,?int $duplicate,array $source): array
     {
         self::school($school);
@@ -136,13 +175,15 @@ final class StudentIdentityRepair
         if (DB::table('leerlingen')->where('schoolid',$school)->where('gebruikersnaam',$old->gebruikersnaam)->count()!==1) throw new StudentIdentityRepairBlocked('Oude gebruikersnaam niet uniek.');
         if (Schema::hasTable('ad_departure_tracking') && DB::table('ad_departure_tracking')->where('school_id',$school)->where('student_id',$original)->whereNotIn('status',['cancelled','reactivated'])->exists())
             throw new StudentIdentityRepairBlocked('Oorspronkelijk AD-account heeft open uitstroomregistratie; eerst handmatig controleren.');
-        $dup=null;$letter=null;$archive=null;
+        $dup=null;$letter=null;$archive=null;$skore=['move'=>[],'redundant'=>[],'snapshot'=>[]];
         if ($duplicate!==null) {
             $dup=DB::table('leerlingen')->where('schoolid',$school)->where('id',$duplicate)->first();
             if (!$dup || (int)$dup->active!==1 || (int)$dup->klasid!==$classId || self::normalized($dup->voornaam)!==$first || self::normalized($dup->naam)!==$last || self::date($dup->geboortedatum)!==$birth
                 || filled($dup->stamnummer) || filled($dup->InformatInternNr) || filled($dup->scannable_code))
                 throw new StudentIdentityRepairBlocked('Duplicaat is geen leeg, passend identiteitsrecord.');
             $refs=self::references($duplicate);
+            $skore=self::skorePlan($school,$original,$duplicate,$classId);
+            unset($refs['skore_student_teacher_links.student_id']);
             if ($refs) throw new StudentIdentityRepairBlocked('Duplicaat bevat gekoppelde gegevens: '.implode(', ',array_keys($refs)).'. Eerst manueel beoordelen.');
             $archive='__lvsdup_'.$duplicate;
             if (DB::table('leerlingen')->where('gebruikersnaam',$archive)->exists() || collect($source['rows'])->contains(fn($item)=>self::login($item['row'])===$archive)) throw new StudentIdentityRepairBlocked('Archiefnaam reeds in gebruik.');
@@ -165,11 +206,11 @@ final class StudentIdentityRepair
         }
         $adConfigured=Schema::hasTable('ad_sync_settings') && DB::table('ad_sync_settings')->where('school_id',$school)->exists();
         $needsLink=$adConfigured && !$link && !$duplicateLink;
-        $proof=hash('sha256',json_encode([$school,$old,$dup,$letter,$originalLetter,$link,$duplicateLink,$needsLink,$classId,$newLogin,$archive],JSON_THROW_ON_ERROR));
-        return ['school'=>$school,'original'=>$original,'duplicate'=>$duplicate,'old_login'=>$oldLogin,'new_login'=>$newLogin,'class_id'=>$classId,'archive'=>$archive,'linked'=>(bool)$link,'transfer_link'=>(bool)$duplicateLink,'needs_link'=>$needsLink,'proof'=>$proof];
+        $proof=hash('sha256',json_encode([$school,$old,$dup,$letter,$originalLetter,$link,$duplicateLink,$needsLink,$classId,$newLogin,$archive,$skore],JSON_THROW_ON_ERROR));
+        return ['school'=>$school,'original'=>$original,'duplicate'=>$duplicate,'old_login'=>$oldLogin,'new_login'=>$newLogin,'class_id'=>$classId,'archive'=>$archive,'linked'=>(bool)$link,'transfer_link'=>(bool)$duplicateLink,'needs_link'=>$needsLink,'skore_move'=>$skore['move'],'skore_redundant'=>$skore['redundant'],'proof'=>$proof];
     }
 
-    /** Caller holds the school sync and AD locks; re-evaluate local conditions under row locks. */
+    /** Caller holds the school sync, class staff and AD locks; re-evaluate local conditions under row locks. */
     public static function apply(array $plan,array $source): void
     {
         DB::transaction(function()use($plan,$source){
@@ -179,6 +220,13 @@ final class StudentIdentityRepair
             if ($fresh!==$plan) throw new StudentIdentityRepairBlocked('Situatie gewijzigd; maak nieuwe preview.');
             if ($plan['needs_link']) throw new StudentIdentityRepairBlocked('Koppel eerst het bestaande AD-account via Accountkoppelingen; aanmaak van een tweede account moet worden voorkomen.');
             if ($plan['duplicate']!==null) {
+                $skore=DB::table('skore_student_teacher_links')->where('school_id',$school)->where('class_id',$plan['class_id'])
+                    ->where('school_year',ClassStaffLinks::year())->where('student_id',$plan['duplicate']);
+                if ($plan['skore_move'] && (clone $skore)->whereIn('id',$plan['skore_move'])->update(['student_id'=>$plan['original'],'updated_at'=>now()])!==count($plan['skore_move']))
+                    throw new StudentIdentityRepairBlocked('SKORE-koppelingen gewijzigd; maak nieuwe preview.');
+                // Remove only redundant derived rows with an exactly equivalent original relationship.
+                if ($plan['skore_redundant'] && (clone $skore)->whereIn('id',$plan['skore_redundant'])->delete()!==count($plan['skore_redundant']))
+                    throw new StudentIdentityRepairBlocked('SKORE-koppelingen gewijzigd; maak nieuwe preview.');
                 if ($plan['transfer_link']) {
                     $linkData=['student_id'=>$plan['original']];
                     if (Schema::hasColumn('ad_student_links','updated_at')) $linkData['updated_at']=now();

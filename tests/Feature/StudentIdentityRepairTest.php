@@ -2,7 +2,7 @@
 
 namespace Tests\Feature;
 
-use App\Services\{SchoolContext,StudentIdentityRepair,StudentIdentityRepairBlocked};
+use App\Services\{ClassStaffLinks,SchoolContext,StudentIdentityRepair,StudentIdentityRepairBlocked};
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -35,6 +35,75 @@ final class StudentIdentityRepairTest extends TestCase
         DB::table('ad_student_links')->insert(['school_id'=>2,'student_id'=>8,'object_guid'=>'fixture','domain'=>'fixture.invalid']);
         DB::table('meldingen')->insert(['id'=>1,'leerlingid'=>8]);
         DB::table('student_access_letters')->insert(['school_id'=>2,'student_id'=>9,'status'=>'review','created_at'=>now(),'updated_at'=>now()]);
+    }
+    private function skoreFixture(): void
+    {
+        (require database_path('migrations/2026_11_27_100000_create_skore_student_teacher_links.php'))->up();
+        Schema::create('users',function(Blueprint $t){$t->id();$t->integer('schoolid');$t->boolean('smartschool_active')->nullable();});
+        DB::table('users')->insert([['id'=>71,'schoolid'=>2,'smartschool_active'=>1],['id'=>72,'schoolid'=>2,'smartschool_active'=>1],['id'=>73,'schoolid'=>1,'smartschool_active'=>1]]);
+    }
+    private function skoreRow(int $student,int $teacher,array $override=[]): int
+    {
+        return DB::table('skore_student_teacher_links')->insertGetId($override+[
+            'student_id'=>$student,'user_id'=>$teacher,'school_id'=>2,'class_id'=>2,'school_year'=>ClassStaffLinks::year(),
+            'courses'=>'["Testvak"]','created_at'=>now(),'updated_at'=>now()
+        ]);
+    }
+    public function test_skore_links_transfer_without_losing_courses_or_creating_duplicate_access(): void
+    {
+        $this->skoreFixture();
+        $move=$this->skoreRow(9,71);
+        $redundant=$this->skoreRow(9,72);
+        $existing=$this->skoreRow(8,72);
+        $other=$this->skoreRow(77,73,['school_id'=>1]);
+        $p=StudentIdentityRepair::plan(2,8,'new.name',9,$this->source());
+        self::assertSame([$move],$p['skore_move']);
+        self::assertSame([$redundant],$p['skore_redundant']);
+        $this->assertDatabaseHas('skore_student_teacher_links',['id'=>$move,'student_id'=>9]);
+        StudentIdentityRepair::apply($p,$this->source());
+        $this->assertDatabaseHas('skore_student_teacher_links',['id'=>$move,'student_id'=>8,'courses'=>'["Testvak"]']);
+        $this->assertDatabaseHas('skore_student_teacher_links',['id'=>$existing,'student_id'=>8]);
+        $this->assertDatabaseHas('skore_student_teacher_links',['id'=>$other,'student_id'=>77,'school_id'=>1]);
+        $this->assertDatabaseMissing('skore_student_teacher_links',['student_id'=>9]);
+        self::assertSame(3,DB::table('skore_student_teacher_links')->count());
+        $this->assertDatabaseHas('meldingen',['leerlingid'=>8]);
+    }
+    public function test_skore_scope_or_conflicting_rights_are_blocked(): void
+    {
+        $this->skoreFixture();
+        foreach ([['school_id'=>1],['class_id'=>1],['school_year'=>'2000-2001'],['user_id'=>73]] as $override) {
+            $id=$this->skoreRow(9,71,$override);
+            try {StudentIdentityRepair::plan(2,8,'new.name',9,$this->source());self::fail('Onzekere SKORE-koppeling geaccepteerd.');}
+            catch (StudentIdentityRepairBlocked) {}
+            DB::table('skore_student_teacher_links')->where('id',$id)->delete();
+        }
+        $this->skoreRow(9,71);
+        $this->skoreRow(8,71,['courses'=>'["Ander vak"]']);
+        $this->expectException(StudentIdentityRepairBlocked::class);
+        StudentIdentityRepair::plan(2,8,'new.name',9,$this->source());
+    }
+    public function test_skore_changes_invalidate_confirmation_and_roll_back(): void
+    {
+        $this->skoreFixture();
+        $id=$this->skoreRow(9,71);
+        $p=StudentIdentityRepair::plan(2,8,'new.name',9,$this->source());
+        DB::table('skore_student_teacher_links')->where('id',$id)->update(['courses'=>'["Ander vak"]']);
+        try {StudentIdentityRepair::apply($p,$this->source());self::fail('Gewijzigde preview aanvaard.');}
+        catch (StudentIdentityRepairBlocked) {}
+        $this->assertDatabaseHas('skore_student_teacher_links',['id'=>$id,'student_id'=>9]);
+        $this->assertDatabaseHas('leerlingen',['id'=>8,'active'=>0,'gebruikersnaam'=>'long.old.name']);
+    }
+    public function test_extra_original_skore_access_and_other_duplicate_history_are_blocked(): void
+    {
+        $this->skoreFixture();
+        $this->skoreRow(9,71);
+        $extra=$this->skoreRow(8,72);
+        try {StudentIdentityRepair::plan(2,8,'new.name',9,$this->source());self::fail('Extra SKORE-toegang geaccepteerd.');}
+        catch (StudentIdentityRepairBlocked) {}
+        DB::table('skore_student_teacher_links')->where('id',$extra)->delete();
+        DB::table('meldingen')->insert(['id'=>2,'leerlingid'=>9]);
+        $this->expectException(StudentIdentityRepairBlocked::class);
+        StudentIdentityRepair::plan(2,8,'new.name',9,$this->source());
     }
     private function source(): array
     {
