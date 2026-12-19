@@ -326,6 +326,18 @@ final class StudentAccessLettersTest extends TestCase
         self::assertSame('review',StudentAccessLetters::status(13)->status);
     }
 
+    public function test_conflicts_quarantine_only_affected_new_and_queued_registrations(): void
+    {
+        foreach ([[2,1,'review'],[2,2,'queued'],[2,3,'review'],[1,2,'queued']] as [$school,$id,$status]) {
+            DB::table('student_access_letters')->insert(['school_id'=>$school,'student_id'=>$id,'status'=>$status,'created_at'=>now(),'updated_at'=>now()]);
+        }
+        StudentAccessLetters::enqueue([1,3],[1,2]);
+        self::assertSame('review',StudentAccessLetters::status(1)->status);
+        self::assertSame('review',StudentAccessLetters::status(2)->status);
+        self::assertSame('queued',StudentAccessLetters::status(3)->status);
+        self::assertSame('queued',DB::table('student_access_letters')->where('school_id',1)->where('student_id',2)->value('status'));
+    }
+
     public function test_temporary_codes_are_encrypted_bound_and_expire_without_resets(): void
     {
         Storage::fake('local');

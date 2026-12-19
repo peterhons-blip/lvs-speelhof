@@ -46,6 +46,7 @@ class SmartschoolSyncLeerlingen extends Command
         $schoolId = \App\Services\SchoolContext::id();
         $sync=app(\App\Services\SchoolPortalSettings::class)->sync();
         $dryRun = $this->option('dry-run') === true;
+        if (!$dryRun) \App\Support\StudentSyncSafety::invalidateMoves($schoolId);
         $limit = (int) ($this->option('limit') ?: 0);
         $onlyCode = trim((string) ($this->option('only-class') ?: ''));
         $syncScancodes = ! $this->option('skip-scancodes')
@@ -121,6 +122,9 @@ class SmartschoolSyncLeerlingen extends Command
         $updated = 0;
         $createdAccounts = [];
         $newLetterIds = [];
+        $conflictedIds = [];
+        $verifiedMoveIds = [];
+        $conflictedUsernames = [];
         $registeredLetters = 0;
         $updatedAccounts = [];
         $createdClasses = 0;
@@ -267,15 +271,20 @@ class SmartschoolSyncLeerlingen extends Command
                 }
 
                 $identifiers = [];
+                $identityConflict=false;
+                $qrConflict=false;
                 foreach ($identifierFields as $column=>$source) {
                     $raw = $row[$source] ?? ($source==='internnummer' ? ($row['internummer'] ?? null) : null);
                     if (!is_string($raw) && !is_int($raw)) continue;
                     $value = trim((string)$raw);
                     if ($value==='' || in_array(strtolower($value),['null','undefined','0'],true) || mb_strlen($value)>100) continue;
                     $identifierCounts[$column]++;
-                    if (!$dryRun && Leerling::query()->where('schoolid',$schoolId)->where($column,$value)->where('gebruikersnaam','<>',$username)->exists()) {
+                    $owners = !$dryRun ? Leerling::query()->where('schoolid',$schoolId)->where($column,$value)->where('gebruikersnaam','<>',$username)->pluck('id')->all() : [];
+                    if ($owners) {
                         $identifierConflicts++;
-                        $this->warn("Identificatieconflict ({$column}); bestaande waarde behouden.");
+                        $identityConflict=true;
+                        $conflictedIds=array_merge($conflictedIds,$owners);
+                        $this->warn("Identificatieconflict ({$column}) bij {$username}; bestaande waarde behouden.");
                         continue;
                     }
                     $identifiers[$column]=$value;
@@ -312,12 +321,21 @@ class SmartschoolSyncLeerlingen extends Command
                         ->where(function ($q) use ($schoolId, $username) {
                             $q->where('schoolid', '!=', $schoolId)
                                 ->orWhere('gebruikersnaam', '!=', $username);
-                        })->exists();
+                        })->pluck('id')->all();
                     if ($conflict) {
                         $codeConflicts++;
+                        $qrConflict=true;
+                        $conflictedIds=array_merge($conflictedIds,$conflict);
                         $this->warn("QR-codeconflict bij {$username}; scanwaarde niet bijgewerkt.");
                         $scannableCode = null;
                     }
+                }
+
+                if ($identityConflict || $qrConflict) {
+                    $conflictedUsernames[$username]=true;
+                    if ($existing) $conflictedIds[]=(int)$existing->id;
+                    $this->warn("Leerlingidentiteit ter controle bij {$username}; geen nieuw dossier of wijziging aan dit dossier.");
+                    continue;
                 }
 
                 if (!$existing) {
@@ -357,6 +375,12 @@ class SmartschoolSyncLeerlingen extends Command
                     $created++;
                     continue;
                 }
+
+                // Limited AD moves require both source identifiers to match the pre-existing local identity.
+                if (isset($identifiers['stamnummer'],$identifiers['InformatInternNr'])
+                    && (string)$existing->stamnummer===$identifiers['stamnummer']
+                    && (string)$existing->InformatInternNr===$identifiers['InformatInternNr']
+                    && (int)$existing->active===1) $verifiedMoveIds[]=(int)$existing->id;
 
                 $dirty = false;
 
@@ -421,7 +445,14 @@ class SmartschoolSyncLeerlingen extends Command
             }
         }
 
+        $duplicateUsernames=array_keys(array_filter(array_count_values($seenUsernames),fn($count)=>$count>1));
+        if ($duplicateUsernames) {
+            $failedClasses++;
+            $this->warn('WAARSCHUWING: meerdere klasvermeldingen voor dezelfde leerling; geen automatische vervolgacties.');
+        }
         $seenUsernames = array_values(array_unique($seenUsernames));
+        if ($conflictedUsernames) $conflictedIds=array_merge($conflictedIds,Leerling::query()->where('schoolid',$schoolId)
+            ->whereIn('gebruikersnaam',array_keys($conflictedUsernames))->pluck('id')->all());
 
         // Check after all transfers have been processed, before any deactivation.
         $unsafeEmpty = count($emptyIds) !== $emptyClasses || ($emptyIds && Leerling::query()
@@ -449,6 +480,10 @@ class SmartschoolSyncLeerlingen extends Command
             if (!$plausible) {
                 $pendingMissing=$missing->count();
                 $this->warn('Onverwacht grote daling: geen leerlingen gedeactiveerd.');
+            } elseif (!$dryRun && ($identifierConflicts || $codeConflicts)) {
+                $pendingMissing=$missing->count();
+                $conflictedIds=array_merge($conflictedIds,$missing->pluck('id')->all());
+                $this->warn('WAARSCHUWING: Deactivering uitgesteld wegens identificatie- of QR-codeconflicten.');
             } elseif (!$dryRun) {
                 \Illuminate\Support\Facades\DB::transaction(function() use ($missing,$schoolId,$seenUsernames,$trackMissing,&$deactivated) {
                     foreach ($missing as $student) {
@@ -476,10 +511,15 @@ class SmartschoolSyncLeerlingen extends Command
             $this->warn("WAARSCHUWING: {$failedClasses} onvolledige klasopvragingen. Geen deactivering.");
         }
 
-        // Only a full, plausible sync may enqueue fresh registrations or drain the existing queue.
-        if (!$dryRun && $completeScope && $plausible && !$identifierConflicts && !$codeConflicts) {
+        // A complete, plausible import may continue for independently verified unaffected pupils.
+        // Conflicting records and their identifier owners stay out of automatic issuance.
+        if (!$dryRun && $completeScope && $plausible && ($identifierConflicts || $codeConflicts)) {
+            $token=\App\Support\StudentSyncSafety::offerMoves($schoolId,$verifiedMoveIds,$conflictedIds);
+            $this->line('SYNC_SAFE_MOVES='.$token);
+        }
+        if (!$dryRun && $completeScope && $plausible) {
             try {
-                $letters=\App\Services\StudentAccessLetters::automaticBatch($newLetterIds,$sync['class_codes']);
+                $letters=\App\Services\StudentAccessLetters::automaticBatch($newLetterIds,$sync['class_codes'],$conflictedIds);
                 if ($letters['baseline']) $this->info('Aanmeldbrieven: uitgangssynchronisatie geregistreerd; bestaande imports blijven ter controle.');
                 if ($registeredLetters || $letters['sent'] || $letters['review'] || $letters['queued']) {
                     $this->info('Aanmeldbrieven: '.$letters['sent'].' automatisch verzonden, '.$letters['queued'].' in wachtlijst, '.$letters['review'].' pogingen ter controle.');

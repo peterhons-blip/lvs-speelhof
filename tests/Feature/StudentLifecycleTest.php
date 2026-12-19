@@ -53,7 +53,7 @@ final class StudentLifecycleTest extends TestCase
         Schema::create('leerlingen',function(Blueprint $t){
             $t->id();$t->integer('schoolid');$t->integer('klasid');$t->boolean('active')->default(true);
             $t->string('gebruikersnaam');$t->string('voornaam');$t->string('naam');
-            $t->date('geboortedatum')->nullable();$t->string('InformatInternNr')->nullable();$t->string('scannable_code')->nullable();
+            $t->date('geboortedatum')->nullable();$t->string('e-mailadres')->nullable();$t->string('stamnummer')->nullable();$t->string('InformatInternNr')->nullable();$t->string('scannable_code')->nullable();
             $t->integer('sync_missing_count')->default(0);$t->timestamps();
         });
         foreach (['ad_student_links','ad_identity_exclusions'] as $table) {
@@ -103,14 +103,14 @@ final class StudentLifecycleTest extends TestCase
             $list[]=['id'=>$code==='A'?10:20,'code'=>$code,'name'=>$this->year.$code,'isKlas'=>true,'isOfficial'=>true];
             $call=$soap->shouldReceive('getAllAccountsExtended')->with($code,false)->atMost()->once();
             if ($pupils===null) $call->andThrow(new \RuntimeException('Simulated outage'));
-            else $call->andReturn(array_map(fn($name)=>['gebruikersnaam'=>$name,'basisrol'=>'leerling'],$pupils));
+            else $call->andReturn(array_map(fn($name)=>is_array($name)?$name+['basisrol'=>'leerling']:['gebruikersnaam'=>$name,'basisrol'=>'leerling'],$pupils));
         }
         $soap->shouldReceive('getClassListJson')->once()->andReturn($list);
         $this->app->bind(SmartschoolSoap::class,fn()=>$soap);
         $command=new SmartschoolSyncLeerlingen();
         $command->setLaravel($this->app);
         $tester=new CommandTester($command);
-        $actual=$tester->execute(['--schoolid'=>$this->campus,'--skip-scancodes'=>true]+$options);
+        $actual=$tester->execute(array_replace(['--schoolid'=>$this->campus,'--skip-scancodes'=>true],$options));
         self::assertSame($exit,$actual,$tester->getDisplay());
         Mail::assertNothingSent();Queue::assertNothingPushed();Http::assertNothingSent();
         return $tester->getDisplay();
@@ -333,6 +333,38 @@ final class StudentLifecycleTest extends TestCase
         $this->sync(['A'=>[],'B'=>['stay.b']],[],1);
         $this->assertDatabaseHas('leerlingen',['id'=>1,'klasid'=>10,'active'=>1]);
         self::assertSame([],AdDeparture::observe($this->profile(),$this->directory(),'2026-12-18'));
+    }
+
+    public function test_conflicting_new_identity_preserves_existing_pupils_and_allows_only_verified_linked_moves(): void
+    {
+        $this->campus(2);
+        $qr=fn($id)=>'11111111-2222-3333-4444-55555555555'.$id;
+        foreach ([1,2,3] as $id) DB::table('leerlingen')->where('id',$id)->update(['stamnummer'=>'S'.$id,'InformatInternNr'=>'I'.$id,'scannable_code'=>$qr($id)]);
+        $row=fn($login,$id)=>['gebruikersnaam'=>$login,'voornaam'=>'Test','naam'=>'Pupil','stamboeknummer'=>'S'.$id,'internnummer'=>'I'.$id,'scannableCode'=>$qr($id)];
+        $output=$this->sync(['A'=>[$row('new.alias',2)],'B'=>[$row('stay.b',3),$row('pupil.test',1)]],['--skip-scancodes'=>false]);
+        self::assertStringContainsString('identifier_conflicts=2',$output);
+        self::assertStringContainsString('scancodes_conflicts=1',$output);
+        self::assertStringContainsString('deactivated=0',$output);
+        self::assertStringContainsString('pending_missing=1',$output);
+        $this->assertDatabaseHas('leerlingen',['id'=>2,'active'=>1,'stamnummer'=>'S2','InformatInternNr'=>'I2']);
+        $this->assertDatabaseHas('leerlingen',['id'=>1,'active'=>1,'klasid'=>20]);
+        $this->assertDatabaseMissing('leerlingen',['gebruikersnaam'=>'new.alias']);
+        $safety=\App\Support\StudentSyncSafety::class;
+        self::assertNull($safety::movesForRun(2,25));
+        $safety::bindMoves(2,25,$output);
+        $ids=$safety::movesForRun(2,25);
+        self::assertEqualsCanonicalizing([1,3],$ids);
+        self::assertNull($safety::movesForRun(1,25));
+        self::assertNull($safety::movesForRun(2,26));
+        $ad=\App\Console\Commands\AdNightlyPreview::class;
+        self::assertTrue($ad::restrictedMoveAllowed(2,1,'move',$ids,self::DOMAIN));
+        self::assertFalse($ad::restrictedMoveAllowed(2,1,'create',$ids,self::DOMAIN));
+        self::assertFalse($ad::restrictedMoveAllowed(2,1,'transfer',$ids,self::DOMAIN));
+        self::assertFalse($ad::restrictedMoveAllowed(2,1,'password_options',$ids,self::DOMAIN));
+        self::assertFalse($ad::restrictedMoveAllowed(2,2,'move',$ids,self::DOMAIN));
+        self::assertFalse($ad::restrictedMoveAllowed(2,3,'move',$ids,self::DOMAIN));
+        $safety::invalidateMoves(2);
+        self::assertNull($safety::movesForRun(2,25));
     }
 
     public function test_withdrawal_and_return_preserve_history_and_cancel_pending_archive(): void

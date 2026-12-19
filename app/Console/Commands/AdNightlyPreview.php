@@ -11,7 +11,16 @@ final class AdNightlyPreview extends Command {
     public static function completeImport(string $summary): bool
     {
         $summary=explode("\n",$summary,2)[0];
-        return preg_match('/^Verwerkt: [1-9]\\d*;[^\\r\\n]*conflicten: 0; mislukte klassen: 0; lege klassen: (?:0\\.|[1-9]\\d*\\. Lege klassen gecontroleerd\\.)$/Du', $summary) === 1;
+        return preg_match('/^Verwerkt: [1-9]\\d*;[^\\r\\n]*; (?:conflicten: 0|QR-codeconflicten: 0; identificatieconflicten: 0); mislukte klassen: 0; lege klassen: (?:0\\.|[1-9]\\d*\\. Lege klassen gecontroleerd\\.)$/Du', $summary) === 1;
+    }
+
+    /** Restricted runs can never create, transfer, reset or archive an account. */
+    public static function restrictedMoveAllowed(int $school,int $id,?string $operation,array $safeMoves,string $domain): bool
+    {
+        if ($operation!=='move' || !in_array($id,$safeMoves,true)) return false;
+        $link=DB::table('ad_student_links')->where('school_id',$school)->where('student_id',$id)->first();
+        return $link && strcasecmp((string)$link->domain,$domain)===0
+            && DB::table('ad_student_links')->where('domain',$link->domain)->where('object_guid',$link->object_guid)->count()===1;
     }
 
     public function handle(): int {
@@ -23,6 +32,7 @@ final class AdNightlyPreview extends Command {
         if (!$lock->get()) {$this->error('AD-controle mislukt: andere actie actief.');return self::FAILURE;}
         $disabled=0;$registered=0;$reactivated=0;$departurePending=0;$created=0;$moved=0;$transferred=0;$passwords=0;$structures=0;$failed=0;$skipped=0;
         $deadline=microtime(true)+1200;
+        $restricted=false;$safeMoves=[];$studentLock=null;
         try {
             $row=DB::table('ad_sync_settings')->where('school_id',$school)->first();
             if (!$row) return self::FAILURE;
@@ -56,15 +66,24 @@ final class AdNightlyPreview extends Command {
             // Refuse to write without a successful current-day Smartschool student import.
             $day=now('Europe/Brussels')->startOfDay()->setTimezone(config('app.timezone'));
             $last=SchoolAudit::table('scheduled_task_runs')->where('task_key','student_sync')->where('started_at','>=',$day)->orderByDesc('id')->first();
-            if (!$last || $last->status!=='completed' || !$last->finished_at) throw new \RuntimeException('student sync prerequisite');
-            if (!self::completeImport((string)$last->summary)) throw new \RuntimeException('student sync incomplete');
+            if (!$last || !$last->finished_at) throw new \RuntimeException('student sync prerequisite');
+            if ($last->status==='warning') {
+                $studentLock=Cache::lock('smartschool:sync-leerlingen:school:'.$school,1800);
+                if (!$studentLock->get()) { $studentLock=null; throw new \RuntimeException('student sync prerequisite'); }
+                $safeMoves=\App\Support\StudentSyncSafety::movesForRun($school,(int)$last->id);
+                if ($safeMoves===null) throw new \RuntimeException('student sync prerequisite');
+                $restricted=true;
+                $this->warn('WAARSCHUWING: Beperkte AD-verwerking: uitsluitend klascorrecties van onafhankelijk bevestigde, gekoppelde leerlingen; geen aanmaak, campusovergang of uitstroom.');
+                $this->line('AD_RESTRICTED_MOVES=1');
+            } elseif ($last->status!=='completed') throw new \RuntimeException('student sync prerequisite');
+            elseif (!self::completeImport((string)$last->summary)) throw new \RuntimeException('student sync incomplete');
             $limit=max(1,min(100,(int)$settings['ad_limit']));
             // Persist a daily write reservation so repeated manual scheduler calls cannot exceed the limit.
             $today=now('Europe/Brussels')->format('Y-m-d');
             $reservation='ad-nightly-write:'.$school.':'.$today;
             if (!Cache::add($reservation,true,now()->addDays(2))) throw new \RuntimeException('already attempted today');
-            $cfg['check_password_options']=!empty($cfg['check_password_options']) && !empty($settings['ad_password_options']);
-            if ($settings['ad_structure']) {
+            $cfg['check_password_options']=!$restricted && !empty($cfg['check_password_options']) && !empty($settings['ad_password_options']);
+            if (!$restricted && $settings['ad_structure']) {
                 $plan=AdClassStructure::run($cfg);
                 if ($plan['status']!=='preview' || !empty($plan['blocked']) || count($plan['plan'])>min(10,$limit)) throw new \RuntimeException('structure limit');
                 if ($plan['plan']) {
@@ -74,7 +93,7 @@ final class AdNightlyPreview extends Command {
                 }
                 $report=AdStudentPreview::compare($cfg);
             }
-            if ($settings['ad_reactivate'] && Schema::hasTable('ad_departure_tracking')) {
+            if (!$restricted && $settings['ad_reactivate'] && Schema::hasTable('ad_departure_tracking')) {
                 $returns=DB::table('ad_departure_tracking')->where('school_id',$school)->where('status','returned')->orderBy('id')->get();
                 foreach ($returns as $return) {
                     if ($reactivated+$structures >= $limit || microtime(true)>=$deadline) break;
@@ -96,6 +115,9 @@ final class AdNightlyPreview extends Command {
                 if (!$candidate['actions']) continue;
                 $operation=AdNightlyCandidates::operation($candidate['actions'],$settings);
                 $needsAccount=in_array('Account niet gevonden in AD-domein',$candidate['actions'],true);
+                if ($restricted && !self::restrictedMoveAllowed($school,(int)$candidate['id'],$operation,$safeMoves,(string)$cfg['domain'])) {
+                    $skipped++;continue;
+                }
                 if (!$operation || $created+$moved+$transferred+$passwords+$structures+$reactivated >= $limit || microtime(true)>=$deadline) {
                     if ($needsAccount) \App\Services\PortalActivityLog::newAccount((int)$candidate['id'],
                         !$operation?'AD-aanmaak niet toegestaan of identiteit vereist controle':'AD-aanmaak overgeslagen: nachtlimiet of tijdslimiet bereikt','Active Directory',409);
@@ -128,7 +150,7 @@ final class AdNightlyPreview extends Command {
                 elseif ($operation==='transfer') $transferred++;
                 else $passwords++;
             }
-            if (!$failed && $settings['ad_departure_disable']) {
+            if (!$restricted && !$failed && $settings['ad_departure_disable']) {
                 $days=max(0,min(90,(int)$settings['ad_departure_days']));
                 $cutoff=now('Europe/Brussels')->subDays($days)->format('Y-m-d');
                 foreach ($departures as $departure) {
@@ -167,6 +189,6 @@ final class AdNightlyPreview extends Command {
             $this->error('AD-controle mislukt of veiligheidsstop; controleer instellingen, Smartschool-historiek en AD.');
             return self::FAILURE;
         }
-        finally {$lock->release();}
+        finally {if ($studentLock) $studentLock->release();$lock->release();}
     }
 }

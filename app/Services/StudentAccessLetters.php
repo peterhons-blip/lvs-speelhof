@@ -71,8 +71,13 @@ final class StudentAccessLetters
     }
 
     /** Persist only fresh, complete-sync imports. Never replay earlier review entries. */
-    public static function enqueue(array $newIds): void
+    public static function enqueue(array $newIds,array $excludedIds=[]): void
     {
+        if ($excludedIds) {
+            DB::table('student_access_letters')->where('school_id',SchoolContext::id())->whereIn('student_id',$excludedIds)
+                ->where('status','queued')->update(['status'=>'review','updated_at'=>now()]);
+        }
+        $newIds=array_values(array_diff($newIds,$excludedIds));
         if (!$newIds) return;
         DB::table('student_access_letters')->where('school_id',SchoolContext::id())
             ->whereIn('student_id',$newIds)->where('status','review')->whereNull('actor_id')
@@ -87,7 +92,7 @@ final class StudentAccessLetters
     }
 
     /** Called only after the entire, plausible, non-preview school sync, under its sync lock. */
-    public static function automaticBatch(array $newIds,array $classCodes): array
+    public static function automaticBatch(array $newIds,array $classCodes,array $excludedIds=[]): array
     {
         $result=['sent'=>0,'review'=>0,'queued'=>0,'baseline'=>false];
         if (!app()->environment('production') || !app()->runningInConsole()
@@ -109,7 +114,16 @@ final class StudentAccessLetters
             $result['baseline']=true;
             return $result;
         }
-        self::enqueue($newIds);
+        // A conflict may involve the incoming pupil and an existing owner (even an older queued registration).
+        $excludedIds=array_values(array_unique(array_map('intval',$excludedIds)));
+        if ($excludedIds) {
+            foreach (array_intersect($newIds,$excludedIds) as $id) {
+                PortalActivityLog::newAccount((int)$id,'Identificatie- of QR-codeconflict; automatische wachtwoorduitgifte geblokkeerd','Smartschool',409);
+                $result['review']++;
+            }
+        }
+        self::enqueue($newIds,$excludedIds);
+        $newIds=array_values(array_diff($newIds,$excludedIds));
         foreach ($newIds as $id) {
             if (self::status($id)?->status==='queued') PortalActivityLog::newAccount($id,'In wachtlijst voor automatische wachtwoorden en aanmeldbrieven');
         }
