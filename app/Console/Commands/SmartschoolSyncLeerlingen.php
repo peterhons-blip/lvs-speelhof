@@ -120,6 +120,8 @@ class SmartschoolSyncLeerlingen extends Command
         $processed = 0;
         $created = 0;
         $updated = 0;
+        $renamed = 0;
+        $renameCandidates = [];
         $createdAccounts = [];
         $newLetterIds = [];
         $conflictedIds = [];
@@ -273,6 +275,8 @@ class SmartschoolSyncLeerlingen extends Command
                 $identifiers = [];
                 $identityConflict=false;
                 $qrConflict=false;
+                $recordOwners=[];
+                $recordIdentifierConflicts=0;
                 foreach ($identifierFields as $column=>$source) {
                     $raw = $row[$source] ?? ($source==='internnummer' ? ($row['internummer'] ?? null) : null);
                     if (!is_string($raw) && !is_int($raw)) continue;
@@ -282,6 +286,8 @@ class SmartschoolSyncLeerlingen extends Command
                     $owners = !$dryRun ? Leerling::query()->where('schoolid',$schoolId)->where($column,$value)->where('gebruikersnaam','<>',$username)->pluck('id')->all() : [];
                     if ($owners) {
                         $identifierConflicts++;
+                        $recordIdentifierConflicts++;
+                        $recordOwners=array_merge($recordOwners,$owners);
                         $identityConflict=true;
                         $conflictedIds=array_merge($conflictedIds,$owners);
                         $this->warn("Identificatieconflict ({$column}) bij {$username}; bestaande waarde behouden.");
@@ -324,6 +330,7 @@ class SmartschoolSyncLeerlingen extends Command
                         })->pluck('id')->all();
                     if ($conflict) {
                         $codeConflicts++;
+                        $recordOwners=array_merge($recordOwners,$conflict);
                         $qrConflict=true;
                         $conflictedIds=array_merge($conflictedIds,$conflict);
                         $this->warn("QR-codeconflict bij {$username}; scanwaarde niet bijgewerkt.");
@@ -334,6 +341,10 @@ class SmartschoolSyncLeerlingen extends Command
                 if ($identityConflict || $qrConflict) {
                     $conflictedUsernames[$username]=true;
                     if ($existing) $conflictedIds[]=(int)$existing->id;
+                    $owners=array_values(array_unique(array_map('intval',$recordOwners)));
+                    if (!$existing && $username===mb_strtolower($username) && $recordIdentifierConflicts===2 && $qrConflict && count($owners)===1 && $geboortedatum) {
+                        $renameCandidates[$username]=['id'=>$owners[0],'class_id'=>$klasId,'row'=>$row,'label'=>trim($username.' — '.trim($voornaam.' '.$naam).' ('.$className.')')];
+                    }
                     $this->warn("Leerlingidentiteit ter controle bij {$username}; geen nieuw dossier of wijziging aan dit dossier.");
                     continue;
                 }
@@ -461,6 +472,33 @@ class SmartschoolSyncLeerlingen extends Command
             $failedClasses++;
             $this->warn('WAARSCHUWING: EMPTY_UNVERIFIED Lege klas met actieve leerlingen of zonder lokale koppeling.');
         }
+        // Handle verified username changes only after the whole import has been checked.
+        // Conflicts are counted until the original dossier has actually been repaired.
+        if (!$dryRun && $renameCandidates && \App\Support\StudentSyncSafety::complete($failedClasses,$limit,$onlyCode,count($seenUsernames))) {
+            $active=Leerling::query()->where('schoolid',$schoolId)->where('active',1);
+            $activeCount=(clone $active)->count();
+            $missingCount=(clone $active)->whereNotIn('gebruikersnaam',$seenUsernames)->count();
+            if (count($renameCandidates)<=5 && \App\Support\StudentSyncSafety::plausible($activeCount,$missingCount)) {
+                foreach ($renameCandidates as $username=>$candidate) {
+                    try {
+                        $plan=\App\Services\StudentIdentityRepair::automaticRename($ss,$schoolId,$candidate['id'],$username,$candidate['class_id'],$candidate['row'],$seenUsernames);
+                    } catch (\App\Services\StudentIdentityRepairBlocked $e) {
+                        $this->warn('Gebruikersnaamwijziging ter controle: '.$e->getMessage());
+                        continue;
+                    } catch (\Throwable) {
+                        $this->warn('Gebruikersnaamwijziging ter controle: technische fout bij verificatie.');
+                        continue;
+                    }
+                    $identifierConflicts-=2;
+                    $codeConflicts--;
+                    $renamed++;
+                    $updated++;
+                    $updatedAccounts[$username]=trim(preg_replace('/[\\r\\n]+/u',' ',$candidate['label'].' (gebruikersnaam gewijzigd: '.$plan['old_login'].' → '.$plan['new_login'].')'));
+                    \App\Services\PortalActivityLog::newAccount($candidate['id'],'Gebruikersnaam automatisch hersteld op bestaand dossier; geen externe wijzigingen','LVS',200);
+                    $this->info('Gebruikersnaam automatisch hersteld op dossier '.$candidate['id'].'; geen nieuw account of wachtwoordreset.');
+                }
+            } else $this->warn('Gebruikersnaamwijzigingen ter controle: te veel kandidaten of onwaarschijnlijke bron.');
+        }
         $deactivated = 0;
 
         // Reconcile immediately, but only after a complete, plausible school snapshot.
@@ -533,7 +571,7 @@ class SmartschoolSyncLeerlingen extends Command
             $this->warn('Aanmeldbrieven: onvolledige of onzekere synchronisatie; alle nieuwe registraties blijven ter controle.');
         }
 
-        $msg = "Klaar. Processed={$processed}, created={$created}, updated={$updated}, classes_created={$createdClasses}, deactivated={$deactivated}, reactivated={$reactivated}, pending_missing={$pendingMissing}, scancodes_updated={$codesUpdated}, scancodes_missing={$codesMissing}, scancodes_conflicts={$codeConflicts}, stamnummers_received={$identifierCounts['stamnummer']}, informatnummers_received={$identifierCounts['InformatInternNr']}, identifier_conflicts={$identifierConflicts}, failed_classes={$failedClasses}, empty_classes={$emptyClasses}" . ($dryRun ? ' [DRY-RUN]' : '');
+        $msg = "Klaar. Processed={$processed}, created={$created}, updated={$updated}, classes_created={$createdClasses}, deactivated={$deactivated}, reactivated={$reactivated}, pending_missing={$pendingMissing}, scancodes_updated={$codesUpdated}, scancodes_missing={$codesMissing}, scancodes_conflicts={$codeConflicts}, stamnummers_received={$identifierCounts['stamnummer']}, informatnummers_received={$identifierCounts['InformatInternNr']}, identifier_conflicts={$identifierConflicts}, failed_classes={$failedClasses}, empty_classes={$emptyClasses}, renamed={$renamed}" . ($dryRun ? ' [DRY-RUN]' : '');
 
         $this->info($msg);
         if (!$dryRun) {

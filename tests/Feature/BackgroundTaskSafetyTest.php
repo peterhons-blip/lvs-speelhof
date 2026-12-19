@@ -304,6 +304,17 @@ final class BackgroundTaskSafetyTest extends TestCase
         $this->assertDatabaseHas('scheduled_task_runs',['task_key'=>'birthdays','school_id'=>1,'status'=>'warning']);
     }
 
+    public function test_automatic_rename_is_reported_without_blocking_complete_ad_import(): void
+    {
+        Artisan::shouldReceive('call')->once()->with('smartschool:sync-leerlingen',['--schoolid'=>1])->andReturn(0);
+        Artisan::shouldReceive('output')->once()->andReturn('Klaar. Processed=20, created=0, updated=1, classes_created=0, deactivated=0, reactivated=0, pending_missing=0, scancodes_updated=0, scancodes_missing=0, scancodes_conflicts=0, stamnummers_received=20, informatnummers_received=20, identifier_conflicts=0, failed_classes=0, empty_classes=0, renamed=1');
+        self::assertSame(0,$this->runTask('student_sync'));
+        $row=DB::table('scheduled_task_runs')->first();
+        self::assertSame('completed',$row->status);
+        self::assertStringContainsString('Gebruikersnamen automatisch hersteld: 1.',$row->summary);
+        self::assertTrue(\App\Console\Commands\AdNightlyPreview::completeImport($row->summary));
+    }
+
     public function test_student_sync_summary_handles_current_output_and_partial_failures(): void
     {
         Artisan::shouldReceive('call')->once()->with('smartschool:sync-leerlingen',['--schoolid'=>1])->andReturn(0);
