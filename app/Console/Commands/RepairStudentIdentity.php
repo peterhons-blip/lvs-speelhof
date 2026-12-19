@@ -28,31 +28,36 @@ final class RepairStudentIdentity extends Command
         app(SchoolContext::class)->bind($school);
         $ad=Cache::lock(AdSchoolScope::lockKey(),1800);
         if (!$ad->get()) {$this->error('AD-bewerking actief; probeer later.');return self::FAILURE;}
+        $classStaff=Cache::lock('class-staff-apply:'.$school,1800);
         $sync=Cache::lock('smartschool:sync-leerlingen:school:'.$school,1800);
         try {
             if (!$sync->get()) {$this->error('Leerlingensynchronisatie actief; probeer later.');return self::FAILURE;}
             try {
-                $schoolRow=School::findOrFail($school);
-                $cfg=app(SchoolPortalSettings::class)->syncSoap($schoolRow);
-                $soap=app()->makeWith(SmartschoolSoap::class,['wsdl'=>$cfg['wsdl'],'accesscode'=>$cfg['accesscode']]);
-                $source=StudentIdentityRepair::readSource($soap,$new);
-                $plan=StudentIdentityRepair::plan($school,$original,$new,$duplicate,$source);
-                $this->info("School {$school} | behoud dossier {$original} | doelklas-ID {$plan['class_id']}");
-                $this->line('Naam, geboortedatum, stamnummer, internnummer en QR-code bevestigd; oude login afwezig in volledige officiële klassenlijst.');
-                $this->line('Gebruikersnaam: '.$plan['old_login'].' → '.$new);
-                $this->line($duplicate===null?'Geen duplicaat.':"Duplicaat {$duplicate}: alleen inactief archiveren als ".$plan['archive'].'; geen verwijdering.');
-                $this->line($plan['linked']?'Bestaande AD-GUID-koppeling blijft behouden.':($plan['transfer_link']?'Bevestigde AD-GUID-koppeling van duplicaat wordt overgezet op origineel.':'Geen AD-GUID gekoppeld.'));
-                if ($plan['needs_link']) $this->warn('Uitvoering nog geblokkeerd: koppel eerst het reeds bestaande AD-account via Accountkoppelingen en maak opnieuw preview.');
-                if (!$this->option('apply')) {
-                    $this->info('PREVIEW: niets gewijzigd. Bevestigingshash: '.$plan['proof']);
+                if (!$classStaff->get()) {$this->error('Klaskoppeling actief; probeer later.');return self::FAILURE;}
+                try {
+                    $schoolRow=School::findOrFail($school);
+                    $cfg=app(SchoolPortalSettings::class)->syncSoap($schoolRow);
+                    $soap=app()->makeWith(SmartschoolSoap::class,['wsdl'=>$cfg['wsdl'],'accesscode'=>$cfg['accesscode']]);
+                    $source=StudentIdentityRepair::readSource($soap,$new);
+                    $plan=StudentIdentityRepair::plan($school,$original,$new,$duplicate,$source);
+                    $this->info("School {$school} | behoud dossier {$original} | doelklas-ID {$plan['class_id']}");
+                    $this->line('Naam, geboortedatum, stamnummer, internnummer en QR-code bevestigd; oude login afwezig in volledige officiële klassenlijst.');
+                    $this->line('Gebruikersnaam: '.$plan['old_login'].' → '.$new);
+                    $this->line($duplicate===null?'Geen duplicaat.':"Duplicaat {$duplicate}: alleen inactief archiveren als ".$plan['archive'].'; geen verwijdering.');
+                    $this->line('SKORE: '.count($plan['skore_move']).' actuele vakleerkrachtkoppelingen overzetten; '.count($plan['skore_redundant']).' identieke dubbele koppelingen samenvoegen.');
+                    $this->line($plan['linked']?'Bestaande AD-GUID-koppeling blijft behouden.':($plan['transfer_link']?'Bevestigde AD-GUID-koppeling van duplicaat wordt overgezet op origineel.':'Geen AD-GUID gekoppeld.'));
+                    if ($plan['needs_link']) $this->warn('Uitvoering nog geblokkeerd: koppel eerst het reeds bestaande AD-account via Accountkoppelingen en maak opnieuw preview.');
+                    if (!$this->option('apply')) {
+                        $this->info('PREVIEW: niets gewijzigd. Bevestigingshash: '.$plan['proof']);
+                        return self::SUCCESS;
+                    }
+                    if (!hash_equals($plan['proof'],(string)$this->option('bevestig'))) {$this->error('Preview is niet meer geldig.');return self::FAILURE;}
+                    StudentSyncSafety::invalidateMoves($school);
+                    StudentIdentityRepair::apply($plan,$source);
+                    PortalActivityLog::newAccount($original,'Gebruikersnaam hersteld op bestaand leerlingdossier; geen externe wijzigingen','LVS',200);
+                    $this->info('Herstel uitgevoerd. Geen wachtwoorden, aanmeldbrieven of AD-accounts gewijzigd.');
                     return self::SUCCESS;
-                }
-                if (!hash_equals($plan['proof'],(string)$this->option('bevestig'))) {$this->error('Preview is niet meer geldig.');return self::FAILURE;}
-                StudentSyncSafety::invalidateMoves($school);
-                StudentIdentityRepair::apply($plan,$source);
-                PortalActivityLog::newAccount($original,'Gebruikersnaam hersteld op bestaand leerlingdossier; geen externe wijzigingen','LVS',200);
-                $this->info('Herstel uitgevoerd. Geen wachtwoorden, aanmeldbrieven of AD-accounts gewijzigd.');
-                return self::SUCCESS;
+                } finally {$classStaff->release();}
             } finally {$sync->release();}
         } catch (StudentIdentityRepairBlocked $e) {
             $this->error($e->getMessage());return self::FAILURE;
