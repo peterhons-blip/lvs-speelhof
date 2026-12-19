@@ -359,6 +359,10 @@ final class BackgroundTaskSafetyTest extends TestCase
         $base='Verwerkt: 640; nieuw: 0; conflicten: 0; mislukte klassen: 0; lege klassen: ';
         $class=\App\Console\Commands\AdNightlyPreview::class;
         self::assertTrue($class::completeImport($base.'0.'));
+        $modern=str_replace('conflicten: 0','QR-codeconflicten: 0; identificatieconflicten: 0',$base);
+        self::assertTrue($class::completeImport($modern.'0.'));
+        self::assertFalse($class::completeImport(str_replace('QR-codeconflicten: 0','QR-codeconflicten: 1',$modern).'0.'));
+        self::assertFalse($class::completeImport(str_replace('identificatieconflicten: 0','identificatieconflicten: 2',$modern).'0.'));
         self::assertFalse($class::completeImport($base.'10.'));
         self::assertTrue($class::completeImport($base.'10. Lege klassen gecontroleerd.'));
         self::assertFalse($class::completeImport(str_replace('mislukte klassen: 0','mislukte klassen: 1',$base).'10. Lege klassen gecontroleerd.'));
