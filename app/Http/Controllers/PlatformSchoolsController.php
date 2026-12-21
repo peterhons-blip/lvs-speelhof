@@ -22,15 +22,14 @@ final class PlatformSchoolsController extends Controller
 {
     private function authorizePlatform(Request $request,LibraryAccess $access): int
     {
-        abort_unless(!$request->session()->has('portal_preview')
-            && $access->role($request)==='ict_coordinator'
-            && SchoolContext::mayManagePlatform($access->staffId($request)??0),403);
-        return (int)$access->staffId($request);
+        $actor=SchoolContext::platformActor($request,$access);
+        abort_unless($actor!==null,403);
+        return $actor;
     }
 
     public function testConnection(Request $request,LibraryAccess $access,int $school,string $kind)
     {
-        abort_unless(SchoolContext::mayManageConnections($request,$access,$school),403);
+        abort_unless(SchoolContext::platformActor($request,$access)!==null || SchoolContext::mayManageConnections($request,$access,$school),403);
         abort_if(\App\Services\LocalSchoolDemo::enabled(),403);
         $target=redirect()->route('platform.connections',[$school,$kind]);
         $cfg=SchoolConnections::saved($school,$kind);
@@ -78,8 +77,9 @@ final class PlatformSchoolsController extends Controller
 
     public function connections(Request $request,LibraryAccess $access,int $school,string $kind)
     {
-        abort_unless(SchoolContext::mayManageConnections($request,$access,$school),403);
-        $actor=(int)$access->staffId($request);
+        $platformActor=SchoolContext::platformActor($request,$access);
+        abort_unless($platformActor!==null || SchoolContext::mayManageConnections($request,$access,$school),403);
+        $actor=$platformActor??(int)$access->staffId($request);
         abort_unless(Schema::hasTable('school_connections') && Schema::hasTable('school_portal_audit'),409,'Voer eerst de migratie voor schoolkoppelingen uit.');
         $record=DB::table('scholen')->where('id',$school)->first();
         abort_unless($record,404);
@@ -102,7 +102,7 @@ final class PlatformSchoolsController extends Controller
             }
             $campus=DB::table('school_portal_settings')->where('school_id',$school)->value('campus');
             $name=SchoolPortalSettings::displayName($record->schoolnaam,$campus);
-            return response()->view('platform.connections',compact('name','school','kind','smart','configured','current','present','callback'))->header('Cache-Control','private, no-store');
+            return response()->view('platform.connections',compact('name','school','kind','smart','configured','current','present','callback','platformActor'))->header('Cache-Control','private, no-store');
         }
         abort_if(\App\Services\LocalSchoolDemo::enabled(),403);
         $rules=$smart?[
@@ -423,7 +423,7 @@ final class PlatformSchoolsController extends Controller
                 'campus'=>$brand['campus'],'smartschool_host'=>$released->host,'portal_slug'=>null];
             $json=DB::table('school_portal_settings')->where('school_id',1)->value('modules');
             $selected=$json===null?array_keys($modules):json_decode($json,true,512,JSON_THROW_ON_ERROR);
-            $current=app(SchoolPortalSettings::class)->sync();
+            $current=app(SchoolPortalSettings::class)->syncForSchool(1);
             $activeGroups=$current['groups'];
             $sync=(object)($current+['teacher_group'=>array_search('leerkracht',$activeGroups,true),
                 'administration_group'=>array_search('administratie',$activeGroups,true),
@@ -673,7 +673,7 @@ final class PlatformSchoolsController extends Controller
             $old=DB::table('school_portal_settings')->where('school_id',1)->lockForUpdate()->first(['school_id','school_name','campus','city','portal_name','modules']);
             $changed=[];
             if ($sync!==null) {
-                $active=app(SchoolPortalSettings::class)->sync()['groups'];
+                $active=app(SchoolPortalSettings::class)->syncForSchool(1)['groups'];
                 $proposed=[$sync['teacher_group']=>'leerkracht',$sync['administration_group']=>'administratie'];
                 $pair=[array_search('leerkracht',$active,true)=>'leerkracht',array_search('administratie',$active,true)=>'administratie'];
                 if ($proposed!=$pair) {
@@ -683,7 +683,7 @@ final class PlatformSchoolsController extends Controller
                     $groups=StaffSyncSources::normalize([
                         ['name'=>$sync['teacher_group'],'role'=>'leerkracht'],['name'=>$sync['administration_group'],'role'=>'administratie'],
                     ]);
-                    StaffSyncSources::stage($groups);
+                    StaffSyncSources::stage($groups,1);
                     $sync['teacher_group']=array_search('leerkracht',$active,true);
                     $sync['administration_group']=array_search('administratie',$active,true);
                     session()->flash('groups_staged',true);

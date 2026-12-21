@@ -4,7 +4,7 @@
 <link rel="stylesheet" href="{{ asset('css/platform.css') }}?v=3">
 @endpush
 @section('breadcrumbs')
-@php($localCampus = \App\Services\SchoolContext::id() > 1)
+@php($localCampus = ($platformActor ?? null) === null && \App\Services\SchoolContext::id() > 1)
 @include('partials.breadcrumbs',['items'=>[($localCampus ? ['label'=>'Beheer','url'=>route('beheer.dashboard')] : ['label'=>'Platformbeheer','url'=>route('platform.schools.index')]),['label'=>$name],['label'=>$smart?'Smartschool':'E-mail']]])
 @endsection
 @section('content')

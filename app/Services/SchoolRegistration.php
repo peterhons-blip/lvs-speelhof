@@ -66,7 +66,7 @@ final class SchoolRegistration
 
     public function register(array $data,int $actor): int
     {
-        abort_unless(SchoolContext::mayManagePlatform($actor),403);
+        abort_unless(SchoolContext::mayActForPlatform($actor),403);
         if (!in_array(DB::connection()->getDriverName(),['mysql','mariadb'],true)) {
             throw ValidationException::withMessages(['school_name'=>'Schoolregistratie vereist de gecontroleerde MariaDB-structuur.']);
         }

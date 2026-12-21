@@ -9,7 +9,7 @@ final class SchoolDirectoryDiscovery
 {
     public function discover(int $school,int $actor,array $input): array
     {
-        if (!SchoolContext::mayManagePlatform($actor) || $school<1 || LocalSchoolDemo::enabled() || !app()->environment('production')) throw new \RuntimeException('Discovery not permitted');
+        if (!SchoolContext::mayActForPlatform($actor) || $school<1 || LocalSchoolDemo::enabled() || !app()->environment('production')) throw new \RuntimeException('Discovery not permitted');
         $saved=SchoolConnections::saved($school,'smartschool');
         $row=$school===1 ? (object)['smartschool_host'=>parse_url($saved['url']??'',PHP_URL_HOST)] : DB::table('school_portal_settings')->where('school_id',$school)->first();
         if ($school===1 && !$saved) throw new \RuntimeException('Save Smartschool first');

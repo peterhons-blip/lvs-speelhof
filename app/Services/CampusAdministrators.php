@@ -47,7 +47,7 @@ class CampusAdministrators
         $entry=$selection!==null?($this->candidates($school)[$selection]??null):null;
         abort_unless($grant || $entry,422);
         DB::transaction(function() use($school,$actor,$entry,$grant){
-            abort_unless($school>=1 && SchoolContext::mayManagePlatform($actor)
+            abort_unless($school>=1 && SchoolContext::mayActForPlatform($actor)
                 && DB::table('scholen')->where('id',$school)->lockForUpdate()->first(),403);
             $ict=DB::table('groups')->whereIn('groupname',['ICT-coördinator','ict_coordinator'])->sole()->id;
             $users=DB::table('users')->where('schoolid',$school);
@@ -59,7 +59,7 @@ class CampusAdministrators
                 $user=$users->where('id',$id)->lockForUpdate()->first();
                 abort_unless($user && (int)$user->groupId===(int)$ict,409);
                 if (SchoolContext::canRunSchool($school)) {
-                    abort_if((int)$id===$actor || SchoolContext::mayManagePlatform((int)$id),403);
+                    abort_if((int)$id===$actor || SchoolContext::isPlatformAdminId((int)$id),403);
                     abort_unless(DB::table('users')->where('schoolid',$school)->where('id','<>',$id)->where('groupId',$ict)
                         ->where('allowed_login',1)->where('smartschool_active',1)->exists(),409);
                 }
@@ -76,7 +76,7 @@ class CampusAdministrators
                 if ($user) {
                     abort_unless((int)$user->smartschool_active===1 && (int)$user->groupId!==(int)$ict,409);
                     $id=$user->id;
-                    if (SchoolContext::canRunSchool($school)) abort_if(SchoolContext::mayManagePlatform((int)$id) || !(int)$user->allowed_login,403);
+                    if (SchoolContext::canRunSchool($school)) abort_if(SchoolContext::isPlatformAdminId((int)$id) || !(int)$user->allowed_login,403);
                     $previous=$user->groupId;
                     $users->where('id',$id)->update($fields);
                 } else {
@@ -86,7 +86,7 @@ class CampusAdministrators
                         'voornaam'=>$p['first'],'name'=>$p['last'],'email'=>StaffAccountIdentity::emailForNewAccount($school,$username,$p['email']),
                         'password'=>Hash::make(Str::random(64)),'created_at'=>now()]);
                 }
-                if (SchoolContext::canRunSchool($school)) abort_if(SchoolContext::mayManagePlatform((int)$id),403);
+                if (SchoolContext::canRunSchool($school)) abort_if(SchoolContext::isPlatformAdminId((int)$id),403);
                 DB::table('campus_admin_grants')->insert(['school_id'=>$school,'user_id'=>$id,'actor_id'=>$actor,
                     'previous_group'=>$previous,'previous_login'=>(int)($user->allowed_login??0),'created_at'=>now()]);
             }
