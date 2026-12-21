@@ -216,7 +216,8 @@ class RunScheduledTask extends Command
         if ($key === 'class_staff_sync') {
             $summary=[];
             if(preg_match_all('/^(Leerkrachten|Klastitularissen): (\d+) koppelingen opgeslagen\./m',$output,$matches,PREG_SET_ORDER)) foreach($matches as $m) $summary[]=$m[1].': '.$m[2].' koppelingen';
-            return $summary ? implode('; ',$summary).'. Controleer het log bij waarschuwingen.' : 'Geen bevestigde koppelingen opgeslagen; controleer het serverlog.';
+            $details=\App\Services\NightlyReportDetails::classLinks($output);
+            return $summary ? implode('; ',$summary).'. Controleer het log bij waarschuwingen.'.($details!==''?"\n".$details:'') : 'Geen bevestigde koppelingen opgeslagen; controleer het serverlog.';
         }
         if ($key === 'staff_sync') {
             if (preg_match('/Nieuw:\s*(\d+).*?Bijwerken:\s*(\d+).*?Uitschakelen:\s*(\d+)/u', $output, $m)) {

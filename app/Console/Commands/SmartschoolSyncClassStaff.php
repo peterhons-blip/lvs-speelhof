@@ -40,8 +40,10 @@ class SmartschoolSyncClassStaff extends Command
                     $this->info($label.': '.count($preview['rows']).' koppelingen, '.count($preview['covered']).' klassen.');
                     if($kind==='teacher')$this->info('Individuele lesrelaties: '.count($preview['student_rows']??[]).'.');
                     if($this->option('apply')){
-                        $count=$links->apply($preview,$kind,$kind==='teacher');
+                        $report=[];
+                        $count=$links->apply($preview,$kind,$kind==='teacher',$report);
                         $this->info($label.': '.$count.' koppelingen opgeslagen.');
+                        $this->line('CLASS_LINK_REPORT: '.json_encode(['kind'=>$kind,'report'=>$report],JSON_INVALID_UTF8_SUBSTITUTE|JSON_UNESCAPED_UNICODE));
                     }
                 }catch(\Throwable $e){
                     $failed=true;
