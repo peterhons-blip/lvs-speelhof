@@ -49,7 +49,12 @@
 <div style="margin-top:14px;padding:12px 14px;background:#f5f8fa;border-left:3px solid #759aad;border-radius:4px">
 <strong style="font-size:14px;color:#15354e">{{ $section['title'] }} ({{ count($section['names']) }})</strong>
 <ul style="padding-left:19px;margin:6px 0 0;font-size:14px;line-height:1.65;color:#19344b">
-@foreach($section['names'] as $name)<li style="margin:3px 0;overflow-wrap:anywhere">{{ $name }}</li>@endforeach
+@foreach($section['names'] as $name)
+@php($entry = $section['title']==='Bijgewerkt' ? explode(' · Gewijzigd: ', $name, 2) : [$name])
+<li style="margin:5px 0;overflow-wrap:anywhere">{{ $entry[0] }}
+@if(isset($entry[1]))<div style="font-size:13px;color:#516779">Gewijzigd: {{ $entry[1] }}</div>@endif
+</li>
+@endforeach
 </ul>
 </div>
 @endif

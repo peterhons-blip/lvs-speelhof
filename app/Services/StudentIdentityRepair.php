@@ -128,8 +128,8 @@ final class StudentIdentityRepair
                         ->where('student_id',$original)->where('domain',$link->domain)->where('object_guid',$link->object_guid)->exists()))
                     throw new StudentIdentityRepairBlocked('Bestaande AD-identiteit niet voldoende bevestigd.');
             }
-            self::apply($plan,$source);
-            return $plan;
+            $changedFields=self::apply($plan,$source);
+            return $plan+['changed_fields'=>$changedFields];
         } finally {
             foreach (array_reverse($locks) as $lock) $lock->release();
         }
@@ -271,11 +271,11 @@ final class StudentIdentityRepair
     }
 
     /** Caller holds the school sync, class staff and AD locks; re-evaluate local conditions under row locks. */
-    public static function apply(array $plan,array $source): void
+    public static function apply(array $plan,array $source): array
     {
-        DB::transaction(function()use($plan,$source){
+        return DB::transaction(function()use($plan,$source){
             $school=$plan['school']; self::school($school);
-            DB::table('leerlingen')->where('schoolid',$school)->whereIn('id',array_filter([$plan['original'],$plan['duplicate']]))->orderBy('id')->lockForUpdate()->get();
+            $locked=DB::table('leerlingen')->where('schoolid',$school)->whereIn('id',array_filter([$plan['original'],$plan['duplicate']]))->orderBy('id')->lockForUpdate()->get();
             $fresh=self::plan($school,$plan['original'],$plan['new_login'],$plan['duplicate'],$source);
             if ($fresh!==$plan) throw new StudentIdentityRepairBlocked('Situatie gewijzigd; maak nieuwe preview.');
             if ($plan['needs_link']) throw new StudentIdentityRepairBlocked('Koppel eerst het bestaande AD-account via Accountkoppelingen; aanmaak van een tweede account moet worden voorkomen.');
@@ -302,6 +302,11 @@ final class StudentIdentityRepair
                 $domain=app(SchoolPortalSettings::class)->sync()['student_email_domain'];
                 if ($domain && filter_var($plan['new_login'].'@'.$domain,FILTER_VALIDATE_EMAIL)) $data['e-mailadres']=$plan['new_login'].'@'.$domain;
             }
+            $before=$locked->firstWhere('id',$plan['original']);
+            $changedFields=[];
+            foreach ($data as $field=>$value) {
+                if ($field!=='updated_at' && (string)($before->{$field}??'')!==(string)$value) $changedFields[]=$field;
+            }
             DB::table('leerlingen')->where('schoolid',$school)->where('id',$plan['original'])->update($data);
             if (Schema::hasTable('student_access_letters')) {
                 DB::table('student_access_letters')->where('school_id',$school)->where('student_id',$plan['original'])
@@ -309,6 +314,7 @@ final class StudentIdentityRepair
                     ->update(['status'=>'existing','updated_at'=>now()]);
                 DB::table('student_access_letters')->insertOrIgnore(['school_id'=>$school,'student_id'=>$plan['original'],'status'=>'existing','created_at'=>now(),'updated_at'=>now()]);
             }
+            return $changedFields;
         },1);
     }
 }

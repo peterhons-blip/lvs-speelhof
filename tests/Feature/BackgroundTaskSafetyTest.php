@@ -400,6 +400,23 @@ final class BackgroundTaskSafetyTest extends TestCase
         Mail::assertNothingSent();Http::assertNothingSent();
     }
 
+    public function test_student_report_renders_field_labels_and_ignores_unknown_markers(): void
+    {
+        $output="SYNC_ACCOUNT_UPDATED: pupil.test — Test <Naam> (1A → 1B)\r\n"
+            .'SYNC_STUDENT_FIELDS: {"username":"pupil.test","fields":["klasid","stamnummer","onbekend","<private-value>","updated_at"]}'."\n"
+            .'SYNC_STUDENT_FIELDS: {"username":"other.test","fields":["naam"]}'."\n";
+        $summary=\App\Services\NightlyReportDetails::sync($output);
+        self::assertStringContainsString('Gewijzigd: Klas, Stamnummer',$summary);
+        foreach (['private-value','updated_at','other.test','Familienaam','onbekend'] as $private) self::assertStringNotContainsString($private,$summary);
+        $item=['title'=>'Leerlingensynchronisatie','label'=>'Gelukt','timing'=>'Start 03:00','group'=>'ok','detail'=>$summary];
+        $html=view('emails.nightly-report',['title'=>'Leerlingensynchronisatie','items'=>[$item],
+            'counts'=>['ok'=>1,'attention'=>0,'waiting'=>0],'stamp'=>'21/12/2026','url'=>'https://example.test'])->render();
+        self::assertStringContainsString('Test &lt;Naam&gt; (1A → 1B) — pupil.test',$html);
+        self::assertStringContainsString('Gewijzigd: Klas, Stamnummer',$html);
+        self::assertStringNotContainsString('SYNC_STUDENT_FIELDS',$html);
+        Mail::assertNothingSent();Http::assertNothingSent();
+    }
+
     public function test_ad_class_report_uses_actual_preflight_ou_or_old_group_not_current_lvs_class(): void
     {
         $root='OU=Pupils,DC=example,DC=test';
