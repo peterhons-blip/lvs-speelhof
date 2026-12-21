@@ -31,14 +31,45 @@ final class NightlyReportDetails
         return implode("\n",$lines);
     }
 
+    private const STUDENT_FIELDS=[
+        'klasid'=>'Klas',
+        'gebruikersnaam'=>'Gebruikersnaam',
+        'voornaam'=>'Voornaam',
+        'naam'=>'Familienaam',
+        'geboortedatum'=>'Geboortedatum',
+        'e-mailadres'=>'E-mailadres',
+        'scannable_code'=>'QR-code',
+        'stamnummer'=>'Stamnummer',
+        'InformatInternNr'=>'Internnummer Informat',
+        'active'=>'Status (opnieuw actief)',
+        'sync_missing_count'=>'Afwezigheidsopvolging gereset',
+    ];
+
+    public static function studentFieldKeys(array $fields): array
+    {
+        return array_values(array_filter(array_keys(self::STUDENT_FIELDS),fn($key)=>in_array($key,$fields,true)));
+    }
+
     public static function sync(string $output): string
     {
-        $groups=[];
+        $groups=[];$studentFields=[];
+        if (preg_match_all('/^SYNC_STUDENT_FIELDS: ([^\\r\\n]+)\\r?$/m',$output,$rows)) {
+            foreach ($rows[1] as $json) {
+                $entry=json_decode($json,true);
+                if (!is_array($entry) || !is_string($entry['username']??null) || !is_array($entry['fields']??null)) continue;
+                $username=$entry['username'];
+                $studentFields[$username]=self::studentFieldKeys(array_merge($studentFields[$username]??[],$entry['fields']));
+            }
+        }
         foreach (['CREATED'=>'Aangemaakt','UPDATED'=>'Bijgewerkt','DEACTIVATED'=>'Gedeactiveerd','REACTIVATED'=>'Opnieuw actief'] as $type=>$heading) {
             if (!preg_match_all('/^SYNC_ACCOUNT_'.$type.': ([^\r\n]+)\r?$/mu',$output,$matches)) continue;
             foreach ($matches[1] as $account) {
                 $parts=explode(' — ',$account,2);
-                $groups[$heading][]=self::label(count($parts)===2?$parts[1].' — '.$parts[0]:$account);
+                $label=self::label(count($parts)===2?$parts[1].' — '.$parts[0]:$account);
+                if ($type==='UPDATED' && !empty($studentFields[$parts[0]])) {
+                    $label.=' · Gewijzigd: '.implode(', ',array_map(fn($field)=>self::STUDENT_FIELDS[$field],$studentFields[$parts[0]]));
+                }
+                $groups[$heading][]=$label;
             }
         }
         return self::sections($groups);

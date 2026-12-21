@@ -129,6 +129,7 @@ class SmartschoolSyncLeerlingen extends Command
         $conflictedUsernames = [];
         $registeredLetters = 0;
         $updatedAccounts = [];
+        $updatedFields = [];
         $deactivatedAccounts = [];
         $reactivatedAccounts = [];
         $createdClasses = 0;
@@ -456,7 +457,11 @@ class SmartschoolSyncLeerlingen extends Command
                     $existing->save();
                     $label=trim($username.' — '.trim($voornaam.' '.$naam).' ('.$classLabel.')');
                     if (isset($createdAccounts[$username])) $createdAccounts[$username]=trim(preg_replace('/[\\r\\n]+/u',' ',$label));
-                    else $updatedAccounts[$username]=trim(preg_replace('/[\\r\\n]+/u',' ',$label));
+                    else {
+                        $updatedAccounts[$username]=trim(preg_replace('/[\\r\\n]+/u',' ',$label));
+                        $updatedFields[$username]=array_values(array_unique(array_merge($updatedFields[$username]??[],
+                            array_keys($existing->getChanges()))));
+                    }
                     if ($wasInactive) $reactivatedAccounts[$username]=\App\Services\NightlyReportDetails::label($label);
                     $updated++;
                 }
@@ -506,6 +511,7 @@ class SmartschoolSyncLeerlingen extends Command
                         $candidate['label']=trim($username.' — '.trim((string)($candidate['row']['voornaam']??$candidate['row']['name']??'').' '.(string)($candidate['row']['naam']??$candidate['row']['surname']??'')).' ('.($oldClass?:'Onbekend').' → '.($newClass?:'Onbekend').')');
                     }
                     $updatedAccounts[$username]=trim(preg_replace('/[\\r\\n]+/u',' ',$candidate['label'].' (gebruikersnaam gewijzigd: '.$plan['old_login'].' → '.$plan['new_login'].')'));
+                    $updatedFields[$username]=$plan['changed_fields'];
                     \App\Services\PortalActivityLog::newAccount($candidate['id'],'Gebruikersnaam automatisch hersteld op bestaand dossier; geen externe wijzigingen','LVS',200);
                     $this->info('Gebruikersnaam automatisch hersteld op dossier '.$candidate['id'].'; geen nieuw account of wachtwoordreset.');
                 }
@@ -589,7 +595,12 @@ class SmartschoolSyncLeerlingen extends Command
         $this->info($msg);
         if (!$dryRun) {
             foreach ($createdAccounts as $account) $this->line('SYNC_ACCOUNT_CREATED: '.$account);
-            foreach ($updatedAccounts as $account) $this->line('SYNC_ACCOUNT_UPDATED: '.$account);
+            foreach ($updatedAccounts as $username=>$account) {
+                $this->line('SYNC_ACCOUNT_UPDATED: '.$account);
+                // Only whitelisted field names, never the values of personal identifiers.
+                $fields=\App\Services\NightlyReportDetails::studentFieldKeys($updatedFields[$username]??[]);
+                if ($fields) $this->line('SYNC_STUDENT_FIELDS: '.json_encode(['username'=>(string)$username,'fields'=>$fields],JSON_INVALID_UTF8_SUBSTITUTE|JSON_UNESCAPED_UNICODE));
+            }
             foreach ($deactivatedAccounts as $account) $this->line('SYNC_ACCOUNT_DEACTIVATED: '.$account);
             foreach ($reactivatedAccounts as $account) $this->line('SYNC_ACCOUNT_REACTIVATED: '.$account);
         }

@@ -324,6 +324,36 @@ final class StudentLifecycleTest extends TestCase
         self::assertStringNotContainsString('1A → 1B',$repeat);
     }
 
+    public function test_student_report_lists_only_saved_fields_without_sensitive_values(): void
+    {
+        $this->campus(1);
+        $oldQr='11111111-2222-3333-4444-555555555551';
+        $newQr='11111111-2222-3333-4444-555555555559';
+        DB::table('leerlingen')->where('id',1)->update([
+            'geboortedatum'=>'2012-01-02','e-mailadres'=>'old@example.test','stamnummer'=>'old-stam-fixture',
+            'InformatInternNr'=>'old-informat-fixture','scannable_code'=>$oldQr,'sync_missing_count'=>1,'active'=>0,
+        ]);
+        $row=['gebruikersnaam'=>'pupil.test','voornaam'=>'Andere','naam'=>'Naam','geboortedatum'=>'2012-02-03',
+            'emailadres'=>'new@example.test','stamboeknummer'=>'new-stam-fixture','internnummer'=>'new-informat-fixture','scannableCode'=>$newQr];
+        $classes=['A'=>['stay.a'],'B'=>['stay.b',$row]];
+        $preview=$this->sync($classes,['--dry-run'=>true,'--skip-scancodes'=>false]);
+        self::assertStringNotContainsString('SYNC_STUDENT_FIELDS:',$preview);
+        $output=$this->sync($classes,['--skip-scancodes'=>false]);
+        $summary=\App\Services\NightlyReportDetails::sync($output);
+        self::assertStringContainsString('Andere Naam (3A → 3B) — pupil.test',$summary);
+        self::assertStringContainsString('Gewijzigd: Klas, Voornaam, Familienaam, Geboortedatum, E-mailadres, QR-code, Stamnummer, Internnummer Informat, Status (opnieuw actief), Afwezigheidsopvolging gereset',$summary);
+        self::assertStringNotContainsString('Gebruikersnaam',$summary);
+        foreach ([$oldQr,$newQr,'old@example.test','new@example.test','2012-01-02','2012-02-03','old-stam-fixture','new-stam-fixture','old-informat-fixture','new-informat-fixture'] as $private) {
+            self::assertStringNotContainsString($private,$summary);
+            // The new field marker carries names of columns only.
+            self::assertStringNotContainsString($private,$output);
+        }
+        $this->assertDatabaseHas('leerlingen',['id'=>1,'klasid'=>20,'active'=>1,'stamnummer'=>'new-stam-fixture','scannable_code'=>$newQr]);
+        $repeat=$this->sync($classes,['--skip-scancodes'=>false]);
+        self::assertStringNotContainsString('SYNC_STUDENT_FIELDS:',$repeat);
+        self::assertStringNotContainsString('Gewijzigd:',\App\Services\NightlyReportDetails::sync($repeat));
+    }
+
     public function test_speelhof_transfer_of_last_pupil_is_checked_after_the_new_class(): void
     {
         $this->campus(1);
@@ -413,6 +443,7 @@ final class StudentLifecycleTest extends TestCase
         self::assertStringContainsString('scancodes_conflicts=0',$out);
         self::assertStringContainsString('renamed=1',$out);
         self::assertStringContainsString('1A → 1B',\App\Services\NightlyReportDetails::sync($out));
+        self::assertStringContainsString('Gewijzigd: Klas, Gebruikersnaam',\App\Services\NightlyReportDetails::sync($out));
         self::assertFalse(\App\Support\StudentSyncSafety::hasWarning($out));
         $this->assertDatabaseHas('leerlingen',['id'=>1,'gebruikersnaam'=>'pupil.renamed','klasid'=>20,'active'=>1,'stamnummer'=>'S1','InformatInternNr'=>'I1']);
         $this->assertDatabaseHas('meldingen',['leerlingid'=>1]);
@@ -423,6 +454,18 @@ final class StudentLifecycleTest extends TestCase
         self::assertSame('move',AdNightlyCandidates::operation($this->actions('A'),['ad_move'=>true,'ad_create'=>true]));
         self::assertStringContainsString('created=0, updated=0',$this->sync($classes,['--skip-scancodes'=>false]));
     }
+    public function test_automatic_rename_reports_derived_email_change_without_addresses(): void
+    {
+        $classes=$this->renameFixture();
+        DB::table('school_sync_settings')->where('school_id',2)->update(['student_email_domain'=>'example.test']);
+        foreach (['pupil.test','stay.a','stay.b'] as $login) DB::table('leerlingen')->where('gebruikersnaam',$login)->update(['e-mailadres'=>$login.'@example.test']);
+        $out=$this->sync($classes,['--skip-scancodes'=>false],0,$classes,$this->renameDetails());
+        $report=\App\Services\NightlyReportDetails::sync($out);
+        self::assertStringContainsString('Gewijzigd: Klas, Gebruikersnaam, E-mailadres',$report);
+        self::assertStringNotContainsString('@example.test',$report);
+        $this->assertDatabaseHas('leerlingen',['id'=>1,'e-mailadres'=>'pupil.renamed@example.test']);
+    }
+
     public function test_rename_with_changed_name_or_birth_date_stays_for_review(): void
     {
         $classes=$this->renameFixture();
