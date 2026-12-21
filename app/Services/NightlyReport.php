@@ -42,6 +42,8 @@ final class NightlyReport
             $metrics=array_shift($sentences)??$headline;
             foreach (explode(';',$metrics) as $metric) $details[]=ucfirst(trim(rtrim($metric,'.')));
             foreach ($sentences as $sentence) if (trim($sentence)!=='') $details[]=trim($sentence);
+        } elseif ($task==='birthdays' && preg_match('/^(\d+) leerling- en (\d+) personeelsverjaardagsberichten/',$headline,$m)) {
+            $details=["Leerlingberichten verzonden: {$m[1]}","Personeelsberichten verzonden: {$m[2]}"];
         } elseif ($task==='staff_sync' && preg_match('/^Synchronisatie: (\d+) nieuw, (\d+) bij te werken, (\d+) inactief te markeren\.$/u',$headline,$m)) {
             $details=["Nieuw: {$m[1]}","Bijgewerkt: {$m[2]}","Inactief te markeren: {$m[3]}"];
         } elseif ($task==='ad_sync' && preg_match('/^(.*?)AD: (\d+) accounts aangemaakt, (\d+) klascorrecties, (\d+) wachtwoordopties, (\d+) structuuronderdelen, (\d+) fouten of veiligheidsstops, (\d+) overgeslagen\.(.*)$/u',$headline,$m)) {
@@ -120,9 +122,8 @@ final class NightlyReport
                 $summary=(string)$row->summary;
                 // Use only filtered school-scoped sync summaries; never raw logs or sensitive privacy details.
                 if (in_array($taskKey,self::SYNCS,true)) $detail=self::formatSyncDetail($taskKey,$summary);
-                elseif ($taskKey==='birthdays' && preg_match('/^(\d+) leerling- en (\d+) personeelsverjaardagsberichten/',$summary,$m)) $detail="Verzonden volgens de taak: {$m[1]} leerlingen, {$m[2]} personeelsleden.";
+                elseif (in_array($taskKey,['birthdays','becoming_18'],true)) $detail=self::formatSyncDetail($taskKey,$summary);
                 elseif (preg_match('/^(\d+) van (\d+) (?:geplande |secretariaats)herinneringen verzonden/',$summary,$m)) $detail="{$m[1]} van {$m[2]} herinneringen verzonden.";
-                elseif ($taskKey==='becoming_18' && $status==='completed') $detail='Controle van 18-jarigen en co-accounts afgerond.';
                 elseif ($group==='attention') $detail='Bekijk de taakdetails in het portaal.';
             } elseif ($status==='missing') $detail='Controleer de scheduler en de uitvoeringshistoriek.';
             $timing='Gepland '.$task['time'];

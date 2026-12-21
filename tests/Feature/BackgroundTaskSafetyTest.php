@@ -307,6 +307,95 @@ final class BackgroundTaskSafetyTest extends TestCase
         $this->assertDatabaseHas('scheduled_task_runs',['task_key'=>'birthdays','school_id'=>1,'status'=>'warning']);
     }
 
+
+    private function celebrationFixtures(): void
+    {
+        Schema::create('klassen',function(Blueprint $t){$t->id();$t->integer('schoolid');$t->string('klasnaam');});
+        Schema::create('leerlingen',function(Blueprint $t){
+            $t->id();$t->integer('schoolid');$t->integer('klasid');$t->string('voornaam');$t->string('naam');
+        });
+        Schema::create('users',function(Blueprint $t){
+            $t->id();$t->integer('schoolid');$t->string('voornaam');$t->string('name');
+        });
+        DB::table('klassen')->insert([['id'=>1,'schoolid'=>1,'klasnaam'=>'6A'],['id'=>2,'schoolid'=>2,'klasnaam'=>'Andere campus']]);
+        DB::table('leerlingen')->insert([
+            ['id'=>11,'schoolid'=>1,'klasid'=>1,'voornaam'=>'Noor','naam'=>'Voorbeeld'],
+            ['id'=>12,'schoolid'=>1,'klasid'=>1,'voornaam'=>'Sam','naam'=>'Test'],
+            ['id'=>13,'schoolid'=>2,'klasid'=>2,'voornaam'=>'Andere','naam'=>'Leerling'],
+        ]);
+        DB::table('users')->insert([
+            ['id'=>11,'schoolid'=>1,'voornaam'=>'Alex','name'=>'Medewerker'],
+            ['id'=>14,'schoolid'=>2,'voornaam'=>'Andere','name'=>'Medewerker'],
+        ]);
+    }
+
+    public function test_birthday_report_lists_school_local_people_and_channel_outcomes_without_extra_mail(): void
+    {
+        $this->celebrationFixtures();
+        Artisan::shouldReceive('call')->once()->with('verjaardagen:check',['--schoolid'=>1])->andReturn(0);
+        Artisan::shouldReceive('output')->once()->andReturn(implode("\n",[
+            'BIRTHDAY_REPORT_READY=1','BIRTHDAY_REPORT=leerling 11 none birthday',
+            'BIRTHDAY_REPORT=leerling 11 smartschool sent','Leerling: verstuurd naar private-test via smartschool',
+            'BIRTHDAY_REPORT=leerling 11 email failed','Verzenden mislukt: secret@example.test',
+            'BIRTHDAY_REPORT=leerling 12 none birthday','BIRTHDAY_REPORT=leerling 12 smartschool previous',
+            'BIRTHDAY_REPORT=user 11 none birthday','BIRTHDAY_REPORT=user 11 smartschool sent',
+            'User: verstuurd naar private-test via smartschool','BIRTHDAY_REPORT=leerling 13 none birthday',
+            'BIRTHDAY_REPORT=user 14 none birthday','BIRTHDAY_REPORT=leerling 12 email arbitrary-private-text',
+        ]));
+        self::assertSame(0,$this->runTask('birthdays'));
+        $row=DB::table('scheduled_task_runs')->sole();
+        self::assertSame('warning',$row->status);
+        $detail=\App\Services\NightlyReport::formatSyncDetail('birthdays',$row->summary);
+        foreach (['Leerlingberichten verzonden: 1','Personeelsberichten verzonden: 1','Jarige leerlingen: 2',
+            'Jarig personeel: 1','Noor Voorbeeld · 6A · Smartschool: verzonden volgens taak; E-mail: niet bevestigd',
+            'Sam Test · 6A · Smartschool: eerder geregistreerd; geen nieuwe verzending','Alex Medewerker'] as $expected) {
+            self::assertStringContainsString($expected,$detail);
+        }
+        foreach (['Andere','private-test','secret@example.test','arbitrary-private-text'] as $private) self::assertStringNotContainsString($private,$detail);
+        $presentation=\App\Services\NightlyReportDetails::presentation($detail);
+        self::assertCount(2,$presentation['sections']);
+        self::assertCount(4,$presentation['metrics']);
+        Mail::assertNothingSent();Http::assertNothingSent();
+        self::assertNotContains('birthdays',\App\Services\NightlyReport::SYNCS);
+    }
+
+    public function test_adult_report_distinguishes_confirmed_actions_and_advance_warnings_by_name(): void
+    {
+        $this->celebrationFixtures();
+        Artisan::shouldReceive('call')->once()->with('leerlingen:check-18',['--schoolid'=>1])->andReturn(0);
+        Artisan::shouldReceive('output')->once()->andReturn(implode("\n",[
+            'AGE18_REPORT_READY=1','AGE18_REPORT=11 today listed','AGE18_REPORT=12 advance listed',
+            'AGE18_REPORT=13 today listed','AGE18_REPORT=13 disable_coaccounts confirmed',
+            'AGE18_REPORT=11 disable_coaccounts unconfirmed','AGE18_REPORT=11 adult_student_notice skipped',
+            'AGE18_REPORT=11 adult_secretariat_notice confirmed','AGE18_REPORT=12 advance_student confirmed',
+            'AGE18_REPORT=12 advance_coaccount confirmed','AGE18_REPORT=12 advance_coaccount unconfirmed',
+            'AGE18_REPORT=0 overview_ss confirmed','AGE18_REPORT=0 overview_email skipped',
+            'private-test 2008-12-21 secret@example.test',
+        ]));
+        self::assertSame(0,$this->runTask('becoming_18'));
+        $row=DB::table('scheduled_task_runs')->sole();
+        self::assertSame('warning',$row->status);
+        $detail=\App\Services\NightlyReport::formatSyncDetail('becoming_18',$row->summary);
+        foreach (['Worden vandaag 18: 1','Voorafwaarschuwingen: 1','Noor Voorbeeld · 6A · Co-accounts uitschakelen: niet bevestigd; Bericht aan leerling: niet uitgevoerd; Uitnodiging secretariaat: bevestigd',
+            'Sam Test · 6A · Voorafbericht leerling: bevestigd; Voorafberichten co-accounts: 1 bevestigd, 1 niet bevestigd',
+            'Overzicht Smartschool: bevestigd','Overzicht e-mail: niet uitgevoerd','kan eerder verwerkt zijn'] as $expected) self::assertStringContainsString($expected,$detail);
+        foreach (['Andere','private-test','2008-12-21','secret@example.test'] as $private) self::assertStringNotContainsString($private,$detail);
+        self::assertCount(2,\App\Services\NightlyReportDetails::presentation($detail)['sections']);
+        Mail::assertNothingSent();Http::assertNothingSent();
+        self::assertNotContains('becoming_18',\App\Services\NightlyReport::SYNCS);
+    }
+
+    public function test_celebration_report_distinguishes_empty_run_from_unconfirmed_or_preview_output(): void
+    {
+        $this->celebrationFixtures();
+        app(SchoolContext::class)->bind(1);
+        $details=\App\Services\NightlyReportDetails::class;
+        self::assertSame('',$details::celebrations('birthdays','TEST: leerling #11 via smartschool',1));
+        self::assertSame('',$details::celebrations('becoming_18',"AGE18_REPORT_READY=1\nAGE18_REPORT=13 today listed",2));
+        self::assertStringContainsString('Geen jarigen',$details::celebrations('birthdays','BIRTHDAY_REPORT_READY=1',1));
+        self::assertStringContainsString('Geen leerlingen vandaag 18',$details::celebrations('becoming_18','AGE18_REPORT_READY=1',1));
+    }
+
     public function test_automatic_rename_is_reported_without_blocking_complete_ad_import(): void
     {
         Artisan::shouldReceive('call')->once()->with('smartschool:sync-leerlingen',['--schoolid'=>1])->andReturn(0);

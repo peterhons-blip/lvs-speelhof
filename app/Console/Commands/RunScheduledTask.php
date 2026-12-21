@@ -144,6 +144,7 @@ class RunScheduledTask extends Command
         if ($key === 'student_sync') {
             return \App\Support\StudentSyncSafety::hasWarning($output);
         }
+        if ($key==='becoming_18' && preg_match('/^AGE18_REPORT=\d+ [a-z_]+ (?:unconfirmed|skipped)\r?$/m',$output)) return true;
         if ($key==='becoming_18' && preg_match('/Controle co-accounts vereist|Handmatige opvolging vereist|niet bevestigd|SS-overzicht crash|Ongeldig overzichtsmailadres|Geen Smartschool gebruikersnaam/i',$output)) return true;
         if ($key === 'library_reminders' && preg_match('/Klaar:\s*(\d+)\s+van\s+(\d+)\s+herinneringen/', $output, $m)) {
             return (int) $m[1] < (int) $m[2];
@@ -165,6 +166,17 @@ class RunScheduledTask extends Command
             // Diagnostics must not change the execution status of an AD operation.
             Log::warning('AD-rapportdetails niet beschikbaar',['school_id'=>\App\Services\SchoolContext::id()]);
             return "\nNaamdetails niet beschikbaar; raadpleeg de AD-historiek.";
+        }
+    }
+
+    private function celebrationDetails(string $key,string $output): string
+    {
+        try {
+            $detail=\App\Services\NightlyReportDetails::celebrations($key,$output,\App\Services\SchoolContext::id());
+            return $detail!==''?"\n".$detail:'';
+        } catch (\Throwable) {
+            Log::warning('Naamdetails verjaardagsrapport niet beschikbaar',['school_id'=>\App\Services\SchoolContext::id()]);
+            return "\nNaamdetails niet beschikbaar; raadpleeg de historiek.";
         }
     }
 
@@ -237,7 +249,8 @@ class RunScheduledTask extends Command
         if ($key === 'birthdays') {
             $pupils = preg_match_all('/^Leerling: verstuurd naar /m', $output);
             $staff = preg_match_all('/^User: verstuurd naar /m', $output);
-            return "{$pupils} leerling- en {$staff} personeelsverjaardagsberichten gemeld als verzonden.";
+            if (str_contains($output,'Verjaardagsberichten zijn uitgeschakeld in het beheer.')) return 'Verjaardagsberichten staan uit.';
+            return "{$pupils} leerling- en {$staff} personeelsverjaardagsberichten gemeld als verzonden.".$this->celebrationDetails($key,$output);
         }
         if ($key === 'secretariat_reminders') {
             if (preg_match('/Klaar:\s*(\d+) van (\d+) secretariaatsherinneringen/', $output,$m)) return "{$m[1]} van {$m[2]} secretariaatsherinneringen verzonden.";
@@ -246,8 +259,8 @@ class RunScheduledTask extends Command
             return 'Secretariaatsherinneringen gecontroleerd; zie serverlog.';
         }
         if ($key === 'becoming_18') {
-            if ($this->hasWarning($key,$output)) return 'Niet alle privacyacties of berichten zijn bevestigd. Controleer de actiehistoriek van de 18-jarigen.';
-            return '18-jarigen en waarschuwingen gecontroleerd; details in beveiligd serverlog.';
+            if ($this->hasWarning($key,$output)) return 'Niet alle privacyacties of berichten zijn bevestigd. Controleer de actiehistoriek van de 18-jarigen.'.$this->celebrationDetails($key,$output);
+            return '18-jarigen en waarschuwingen gecontroleerd; details in beveiligd serverlog.'.$this->celebrationDetails($key,$output);
         }
         return 'Taak uitgevoerd.';
     }

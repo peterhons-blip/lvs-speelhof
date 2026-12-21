@@ -67,6 +67,7 @@ class CheckLeeftijdLeerlingen extends Command
         if ($leerlingenBinnenWeek18->count() === 0 && $leerlingenVandaag18->count() === 0) {
             Log::info('Geen leerlingen worden vandaag 18 en geen leerlingen worden binnen 7 dagen 18.');
             $this->info('Geen leerlingen worden vandaag 18 en geen leerlingen worden binnen 7 dagen 18.');
+            if (!$isTest) $this->line('AGE18_REPORT_READY=1');
             return self::SUCCESS;
         }
 
@@ -90,6 +91,9 @@ class CheckLeeftijdLeerlingen extends Command
 
         if (!app(\App\Services\SchoolPortalSettings::class)->externalMessagesAllowed()) return self::FAILURE;
         $ss=app(SmartschoolSoap::class);
+        $this->line('AGE18_REPORT_READY=1');
+        foreach ($leerlingenVandaag18 as $student) $this->reportAdult((int)$student->id,'today','listed');
+        foreach ($leerlingenBinnenWeek18 as $student) $this->reportAdult((int)$student->id,'advance','listed');
 
         // Onderwerpen
         $onderwerpVooraf = str_replace('{dagen}', (string) $warningDays,
@@ -143,6 +147,8 @@ class CheckLeeftijdLeerlingen extends Command
                 if (empty($leerling->gebruikersnaam)) {
                     Log::warning("VOORAF: Geen Smartschool gebruikersnaam voor leerling id={$leerling->id}");
                     $this->warn("VOORAF: Geen Smartschool gebruikersnaam voor {$leerling->voornaam} {$leerling->naam}");
+                    if ($warningSettings['warning_student']==='1') $this->reportAdult((int)$leerling->id,'advance_student','skipped');
+                    if ($warningSettings['warning_coaccounts']==='1') $this->reportAdult((int)$leerling->id,'advance_coaccount','skipped');
                     continue;
                 }
 
@@ -168,6 +174,7 @@ class CheckLeeftijdLeerlingen extends Command
                             $ss->sendMessage($leerling->gebruikersnaam, $onderwerpVooraf,
                                 $body, $senderSecretariaat, false, 0);
                         });
+                    $this->reportAdult((int)$leerling->id,'advance_student',$sent?'confirmed':'unconfirmed');
                     if (! $sent) $this->warn('Voorafbericht leerling nog niet bevestigd: '.$leerling->gebruikersnaam);
                 }
                 if ($warningSettings['warning_coaccounts'] === '1') {
@@ -183,12 +190,13 @@ class CheckLeeftijdLeerlingen extends Command
                             ['Binnen '.$warningDays.' dagen', 'binnen '.$warningDays.' dagen'], $coBody);
                     }
                     for ($i = 1; $i <= 6; $i++) {
-                        $actionLog->run((int) $school->id, (int) $leerling->id, $targetDate,
+                        $ok=$actionLog->run((int) $school->id, (int) $leerling->id, $targetDate,
                             'advance_coaccount_'.$i, $leerling->gebruikersnaam.' (co-account '.$i.')',
                             function () use ($ss, $leerling, $onderwerpVooraf, $coBody, $senderSecretariaat, $i) {
                                 $ss->sendMessage($leerling->gebruikersnaam, $onderwerpVooraf,
                                     $coBody, $senderSecretariaat, false, $i);
                             });
+                        $this->reportAdult((int)$leerling->id,'advance_coaccount',$ok?'confirmed':'unconfirmed');
                     }
                 }
             }
@@ -290,6 +298,7 @@ class CheckLeeftijdLeerlingen extends Command
                         $coaccountsUit = $actionLog->run($schoolId, $studentId, $actionDate,
                             'disable_coaccounts', $username,
                             fn () => $ss->disableCoAccounts($username));
+                        $this->reportAdult($studentId,'disable_coaccounts',$coaccountsUit?'confirmed':'unconfirmed');
                         if (! $coaccountsUit) {
                             $this->error('Controle co-accounts vereist: zie actiehistoriek.');
                         }
@@ -300,6 +309,7 @@ class CheckLeeftijdLeerlingen extends Command
                         ]);
                         $actionLog->flag($schoolId, $studentId, $actionDate,
                             'disable_paused', 'Automatische uitschakeling uitgeschakeld via beheer; handmatige opvolging vereist.');
+                        $this->reportAdult($studentId,'disable_coaccounts','skipped');
                     }
 
                     // Do not claim deactivation succeeded if Smartschool reported partial failure.
@@ -316,7 +326,10 @@ class CheckLeeftijdLeerlingen extends Command
                                         'school' => $school, 'beleid' => $beleid])->render();
                                 $ss->sendMessage($username, $onderwerpVandaagCo, $body, $sender, false, 0);
                             });
+                        $this->reportAdult($studentId,'adult_student_notice',$berichtCoVerzonden?'confirmed':'unconfirmed');
                         if (!$berichtCoVerzonden) $this->warn('Bericht aan 18-jarige niet bevestigd.');
+                    } elseif ($warningSettings['adult_student_notice']==='1') {
+                        $this->reportAdult($studentId,'adult_student_notice','skipped');
                     }
 
                     if ($warningSettings['adult_secretariat_notice'] === '1') {
@@ -332,6 +345,7 @@ class CheckLeeftijdLeerlingen extends Command
                                         'school' => $school])->render();
                                 $ss->sendMessage($username, $onderwerpSecretariaat, $body, $sender, false, 0);
                             });
+                        $this->reportAdult($studentId,'adult_secretariat_notice',$berichtSecrVerzonden?'confirmed':'unconfirmed');
                         if (!$berichtSecrVerzonden) $this->warn('Uitnodiging secretariaat niet bevestigd.');
                     }
                 } else {
@@ -339,6 +353,9 @@ class CheckLeeftijdLeerlingen extends Command
                         'disable_coaccounts', 'Geen Smartschool-gebruikersnaam; handmatige controle nodig.');
                     Log::warning('18-jaar: geen Smartschool-gebruikersnaam voor leerling '.$studentId);
                     $this->error('Handmatige opvolging vereist: ontbrekende gebruikersnaam.');
+                    $this->reportAdult($studentId,'disable_coaccounts','skipped');
+                    if ($warningSettings['adult_student_notice']==='1') $this->reportAdult($studentId,'adult_student_notice','skipped');
+                    if ($warningSettings['adult_secretariat_notice']==='1') $this->reportAdult($studentId,'adult_secretariat_notice','skipped');
                 }
 
                 if ($warningSettings['adult_secretariat_notice'] === '1' && \Illuminate\Support\Facades\Schema::hasTable('adult_secretariat_visits')) {
@@ -375,11 +392,13 @@ class CheckLeeftijdLeerlingen extends Command
                                 $ss->sendMessage($ontvanger, $onderwerpOverzichtSs,
                                     $bodyOverzicht, $senderOverview, false, 0);
                             });
+                        $this->reportAdult(0,'overview_ss',$ok?'confirmed':'unconfirmed');
                         if (! $ok) $this->warn('Smartschool-overzicht niet bevestigd: '.$ontvanger);
                     }
                 } catch (\Throwable $e) {
                     Log::error("VANDAAG: SS-overzicht crash (school={$school->id}): " . get_class($e) . " - " . $e->getMessage());
                     $this->error("SS-overzicht crash voor {$school->schoolnaam}: " . $e->getMessage());
+                    $this->reportAdult(0,'overview_ss','unconfirmed');
                 }
             }
 
@@ -391,6 +410,7 @@ class CheckLeeftijdLeerlingen extends Command
                 foreach ($ontvangersMail as $ontvanger) {
                     if (! filter_var($ontvanger, FILTER_VALIDATE_EMAIL)) {
                         $this->warn('Ongeldig overzichtsmailadres: '.$ontvanger);
+                        $this->reportAdult(0,'overview_email','skipped');
                         continue;
                     }
                     $actionKey = 'overview_email_'.substr(hash('sha256', mb_strtolower($ontvanger)), 0, 30);
@@ -398,6 +418,7 @@ class CheckLeeftijdLeerlingen extends Command
                         $actionKey, $ontvanger, function () use ($ontvanger, $payload, $subjectEmail) {
                             \App\Services\SchoolConnections::mailer()->to($ontvanger)->send(new LeerlingenWorden18($payload, $subjectEmail));
                         });
+                    $this->reportAdult(0,'overview_email',$ok?'confirmed':'unconfirmed');
                     if (! $ok) $this->warn('E-mailoverzicht niet bevestigd: '.$ontvanger);
                 }
             }
@@ -405,6 +426,11 @@ class CheckLeeftijdLeerlingen extends Command
 
         $this->info('Klaar.');
         return self::SUCCESS;
+    }
+
+    private function reportAdult(int $id,string $action,string $status): void
+    {
+        $this->line("AGE18_REPORT=$id $action $status");
     }
 
     /**
