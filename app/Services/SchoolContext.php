@@ -82,12 +82,9 @@ final class SchoolContext
         if ($staffId<1) return false;
         if (self::mayViewPlatformOperations($staffId)) return true;
 
-        // Only a campus switch from the independently authenticated, still
-        // authorized primary platform admin grants access to shared metadata.
-        return config('portal_tenancy.enabled') && self::id()>1
-            && $request->session()->get('ss_user.school_id')===self::id()
-            && $request->session()->get('ss_user.local_staff_id')===$staffId
-            && CentralSchoolSession::canReturnToPlatform($request);
+        // Shared status uses the same verified platform authority from any campus.
+        // Do not widen mayViewPlatformOperations: other operations are still local.
+        return self::platformActor($request,$access)!==null;
     }
 
     public static function mayManageConnections(Request $request, LibraryAccess $access, int $school): bool

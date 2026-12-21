@@ -1188,6 +1188,8 @@ final class CentralSchoolLoginTest extends TestCase
         $reject=function()use($base){
             $this->get($base)->assertForbidden();
             $this->post($base.'/standaard',['_token'=>'csrf','default_school_id'=>1])->assertForbidden();
+            $this->get(self::ORIGIN.'/beheer/back-ups')->assertForbidden();
+            $this->get(self::ORIGIN.'/beheer/systeemprestaties')->assertForbidden();
         };
         config(['portal_tenancy.platform_admin_ids'=>'22']);
         $reject();
@@ -1210,15 +1212,40 @@ final class CentralSchoolLoginTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_direct_secondary_ict_cannot_view_shared_server_status_or_see_links(): void
+    public function test_direct_secondary_ict_without_primary_allowlist_cannot_view_shared_server_status_or_see_links(): void
     {
         DB::table('users')->where('id',22)->update(['groupId'=>1]);
         \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
-        config(['portal_tenancy.platform_admin_ids'=>'11,22']);
+        config(['portal_tenancy.platform_admin_ids'=>'22']);
         $this->withSession(['ss_user'=>$this->identity(2)])->get(self::ORIGIN.'/beheer/back-ups')->assertForbidden();
         $this->get(self::ORIGIN.'/beheer/systeemprestaties')->assertForbidden();
         $this->get(self::ORIGIN.'/beheer')->assertOk()
             ->assertDontSee(route('beheer.performance.index'))->assertDontSee(route('beheer.backups.index'));
+    }
+
+    public function test_direct_secondary_platform_admin_can_view_shared_server_status_without_switching(): void
+    {
+        DB::table('users')->where('id',22)->update(['groupId'=>1]);
+        config(['lvs_performance.status_directory'=>null]);
+        $this->withSession(['ss_user'=>$this->identity(2),'_token'=>'csrf']);
+        $this->get(self::ORIGIN.'/beheer/back-ups')->assertForbidden();
+        $this->get(self::ORIGIN.'/beheer/systeemprestaties')->assertForbidden();
+        \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
+        foreach (['back-ups'=>'beheer.backups','systeemprestaties'=>'beheer.performance'] as $path=>$view) {
+            $this->get(self::ORIGIN.'/beheer/'.$path)->assertOk()->assertViewIs($view)
+                ->assertHeader('Cache-Control','no-store, private')
+                ->assertSessionHas('ss_user.school_id',2)->assertSessionHas('ss_user.local_staff_id',22);
+        }
+        $this->get(self::ORIGIN.'/beheer')->assertOk()
+            ->assertSee(route('beheer.performance.index'))->assertSee(route('beheer.backups.index'));
+        self::assertFalse(SchoolContext::mayViewPlatformOperations(22));
+        $this->post(self::ORIGIN.'/scholen-kiezen/1',['_token'=>'csrf','linked_switch'=>1])
+            ->assertRedirect()->assertSessionHas('ss_user.school_id',1);
+        $this->app->forgetScopedInstances();
+        $this->get(self::ORIGIN.'/beheer/back-ups')->assertOk()->assertSessionHas('ss_user.link_uuid');
+        $this->get(self::ORIGIN.'/beheer/systeemprestaties')->assertOk();
+        self::assertFalse(SchoolContext::mayViewPlatformOperations(11));
+        Http::assertNothingSent();
     }
 
     public function test_linked_server_status_requires_current_primary_admin_allowlist_and_local_ict_role(): void
