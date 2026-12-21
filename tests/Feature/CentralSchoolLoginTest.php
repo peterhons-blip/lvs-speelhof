@@ -1148,13 +1148,13 @@ final class CentralSchoolLoginTest extends TestCase
     private function platformAdminFixtures(): array
     {
         (require database_path('migrations/2026_12_21_220000_create_platform_admin_grants.php'))->up();
+        DB::table('users')->where('id',22)->update(['groupId'=>1]);
+        \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
         DB::table('users')->insert([
             ['id'=>33,'schoolid'=>1,'groupId'=>1,'smartschool_gebruikersnaam'=>'beheerder.test','voornaam'=>'Beheerder','name'=>'Test'],
             ['id'=>44,'schoolid'=>2,'groupId'=>1,'smartschool_gebruikersnaam'=>'beheerder.b','voornaam'=>'Beheerder','name'=>'Test'],
             ['id'=>55,'schoolid'=>1,'groupId'=>2,'smartschool_gebruikersnaam'=>'leerkracht.test','voornaam'=>'Leerkracht','name'=>'Test'],
         ]);
-        DB::table('users')->where('id',22)->update(['groupId'=>1]);
-        \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
         $selected=[];
         foreach ([1=>33,2=>44] as $school=>$id) {
             $user=\App\Services\StaffSchoolLinks::candidates()->where('u.id',$id)->first();
