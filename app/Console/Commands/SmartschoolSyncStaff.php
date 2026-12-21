@@ -60,7 +60,7 @@ class SmartschoolSyncStaff extends Command
 
         $settings=app(\App\Services\SchoolPortalSettings::class);
         $connection=$settings->syncSoap($school);$sync=$settings->sync();$serviceAccounts=$sync['service_accounts'];
-        $soap = new SmartschoolSoap($connection['wsdl'],$connection['accesscode']);
+        $soap = app()->makeWith(SmartschoolSoap::class,['wsdl'=>$connection['wsdl'],'accesscode'=>$connection['accesscode']]);
         $accounts = [];
         $totals = ['leerkracht'=>0,'administratie'=>0];
         $groupCounts=[];$roleMembers=['leerkracht'=>[],'administratie'=>[]];
@@ -175,6 +175,7 @@ class SmartschoolSyncStaff extends Command
         $changes = ['nieuw' => 0, 'bijwerken' => 0, 'uitschakelen' => 0];
         $createdAccounts = [];
         $updatedAccounts = [];
+        $reportedFields = [];
         $skippedService = 0;
         $missingUsernames = [];
         $matchedWithoutSchool = 0;
@@ -246,7 +247,7 @@ class SmartschoolSyncStaff extends Command
                 if ($existingUser->schoolid === null) $matchedWithoutSchool++;
                 if ($this->needsUpdate($existingUser, $row, $groupIds)) {
                     $changes['bijwerken']++;
-                    $updatedAccounts[$username]=$accountLabel;
+                    $updatedAccounts[$username]=trim(preg_replace('/[\\r\\n]+/u',' ',trim($username.' — '.trim(($row['first']?:$existingUser->voornaam).' '.($row['last']?:$existingUser->name)))));
                 }
             }
         }
@@ -271,15 +272,19 @@ class SmartschoolSyncStaff extends Command
             return self::SUCCESS;
         }
 
-        DB::transaction(function () use ($schoolId, $accounts, $existing, $groupIds, $disable,$serviceAccounts,$directVerified) {
+        DB::transaction(function () use ($schoolId, $accounts, $existing, $groupIds, $disable,$serviceAccounts,$directVerified,&$reportedFields) {
             foreach ($accounts as $username => $row) {
                 if (in_array($username, $serviceAccounts, true)) continue;
                 $current = $existing[$username] ?? null;
                 if ($current) {
                     $fields = $this->updatedFields($current, $row, $groupIds);
+                    $changed=array_keys($fields);
+                    if ((int)$current->smartschool_active!==1) $changed[]='smartschool_active';
                     $fields['smartschool_active'] = 1;
                     // Handmatige loginblokkeringen blijven behouden.
-                    DB::table('users')->where('schoolid',$schoolId)->where('id', $current->id)->update($fields);
+                    $affected=DB::table('users')->where('schoolid',$schoolId)->where('id', $current->id)->update($fields);
+                    $keys=\App\Services\NightlyReportDetails::staffFieldKeys($changed);
+                    if ($affected && $keys) $reportedFields[$username]=$keys;
                 } else {
                     $email = \App\Services\StaffAccountIdentity::emailForNewAccount($schoolId,$username,$row['email']);
                     DB::table('users')->insert([
@@ -313,7 +318,11 @@ class SmartschoolSyncStaff extends Command
             }
         });
         foreach ($createdAccounts as $account) $this->line('SYNC_ACCOUNT_CREATED: '.$account);
-        foreach ($updatedAccounts as $account) $this->line('SYNC_ACCOUNT_UPDATED: '.$account);
+        foreach ($updatedAccounts as $username=>$account) {
+            if (empty($reportedFields[$username])) continue;
+            $this->line('SYNC_ACCOUNT_UPDATED: '.$account);
+            $this->line('SYNC_STAFF_FIELDS: '.json_encode(['username'=>(string)$username,'fields'=>$reportedFields[$username]],JSON_INVALID_UTF8_SUBSTITUTE|JSON_UNESCAPED_UNICODE));
+        }
         foreach ($disable as $username) {
             $user=$existing[$username]??null;
             if ($user && (int)$user->schoolid===$schoolId)
@@ -340,7 +349,7 @@ class SmartschoolSyncStaff extends Command
 
     private function needsUpdate(object $user, array $row, array $groupIds): bool
     {
-        return $this->updatedFields($user, $row, $groupIds) !== [];
+        return (int)$user->smartschool_active!==1 || $this->updatedFields($user, $row, $groupIds) !== [];
     }
 
     private function updatedFields(object $user, array $row, array $groupIds): array
