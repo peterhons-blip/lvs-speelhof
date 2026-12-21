@@ -307,7 +307,9 @@ final class StudentLifecycleTest extends TestCase
     {
         $this->campus(2);
         $classes=['A'=>['stay.a'],'B'=>['stay.b','pupil.test']];
-        self::assertStringContainsString('created=0, updated=1',$this->sync($classes));
+        $output=$this->sync($classes);
+        self::assertStringContainsString('created=0, updated=1',$output);
+        self::assertStringContainsString('(1A → 1B) — pupil.test',\App\Services\NightlyReportDetails::sync($output));
         $this->assertDatabaseHas('leerlingen',['id'=>1,'klasid'=>20,'active'=>1,'scannable_code'=>'qr-1']);
         self::assertSame(3,DB::table('leerlingen')->count());
         $actions=$this->actions('A');
@@ -317,7 +319,9 @@ final class StudentLifecycleTest extends TestCase
         self::assertNull(AdNightlyCandidates::operation($actions,['ad_move'=>false,'ad_create'=>true]));
         self::assertSame([],$this->actions('B'));
         self::assertSame([],AdDeparture::observe($this->profile(),$this->directory(),'2026-12-18'));
-        self::assertStringContainsString('created=0, updated=0',$this->sync($classes));
+        $repeat=$this->sync($classes);
+        self::assertStringContainsString('created=0, updated=0',$repeat);
+        self::assertStringNotContainsString('1A → 1B',$repeat);
     }
 
     public function test_speelhof_transfer_of_last_pupil_is_checked_after_the_new_class(): void
@@ -408,6 +412,7 @@ final class StudentLifecycleTest extends TestCase
         self::assertStringContainsString('identifier_conflicts=0',$out);
         self::assertStringContainsString('scancodes_conflicts=0',$out);
         self::assertStringContainsString('renamed=1',$out);
+        self::assertStringContainsString('1A → 1B',\App\Services\NightlyReportDetails::sync($out));
         self::assertFalse(\App\Support\StudentSyncSafety::hasWarning($out));
         $this->assertDatabaseHas('leerlingen',['id'=>1,'gebruikersnaam'=>'pupil.renamed','klasid'=>20,'active'=>1,'stamnummer'=>'S1','InformatInternNr'=>'I1']);
         $this->assertDatabaseHas('meldingen',['leerlingid'=>1]);

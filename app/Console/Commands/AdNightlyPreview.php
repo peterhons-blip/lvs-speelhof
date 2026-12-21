@@ -147,6 +147,15 @@ final class AdNightlyPreview extends Command {
                 catch (\Throwable $e) {$result=['status'=>'unconfirmed','stage'=>'exception'];}
                 DB::table('ad_batch_history')->where('id',$audit)->update(['status'=>$result['status'],'stage'=>substr((string)($result['stage']??''),0,100),'updated_at'=>now()]);
                 if ($result['status']!=='success') {$failed++;break;}
+                if ($operation==='move') {
+                    // Report only after confirmed apply; preview hash binds the original AD state.
+                    // Detail collection must not stop successful synchronisation.
+                    try {
+                        $classes=DB::table('klassen')->where('schoolid',$school)->pluck('klasnaam')->all();
+                        $transition=\App\Services\NightlyReportDetails::adClassChange($plan,$cfg,$classes);
+                        $this->line('AD_REPORT_CLASS='.$audit.' '.json_encode($transition,JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR));
+                    } catch (\Throwable) {}
+                }
                 if ($operation==='create') $created++;
                 elseif ($operation==='move') $moved++;
                 elseif ($operation==='transfer') $transferred++;
