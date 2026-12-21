@@ -197,7 +197,8 @@ final class BackgroundTaskSafetyTest extends TestCase
             $name==='smartschool:sync-klaskoppelingen' && $args==['--apply'=>true,'--schoolid'=>2])->andReturn(0);
         Artisan::shouldReceive('call')->once()->with('ad:nightly-preview',['--schoolid'=>2])->andReturn(1);
         Artisan::shouldReceive('output')->twice()->andReturn(
-            "Leerkrachten: 23 koppelingen opgeslagen.\nKlastitularissen: 7 koppelingen opgeslagen.",
+            "Leerkrachten: 23 koppelingen opgeslagen.\nKlastitularissen: 7 koppelingen opgeslagen.\n"
+            .'CLASS_LINK_REPORT: {"kind":"teacher","report":{"counts":{"added":1,"removed":0,"changed":0},"groups":{"added":["Test Leerkracht — 1A · vakken: Frans"],"removed":[],"changed":[]}}}',
             "AD_STOP=technical\nprivate-test\nAD_APPLY aangemaakt=0 klas=0 opties=0 structuur=0 mislukt=1 overgeslagen=0");
         $this->app->instance('env','production');
         try {
@@ -212,6 +213,8 @@ final class BackgroundTaskSafetyTest extends TestCase
         $rows=DB::table('scheduled_task_runs')->where('school_id',2)->get()->keyBy('task_key');
         self::assertSame('completed',$rows['class_staff_sync']->status);
         self::assertStringContainsString('Klastitularissen: 7',$rows['class_staff_sync']->summary);
+        self::assertStringContainsString('Vakleerkrachten · toegevoegd: 1',$rows['class_staff_sync']->summary);
+        self::assertStringContainsString('Test Leerkracht — 1A · vakken: Frans',$rows['class_staff_sync']->summary);
         self::assertSame('failed',$rows['ad_sync']->status);
         self::assertStringNotContainsString('private-test',$rows['ad_sync']->summary);
         self::assertSame(2,DB::table('scheduled_task_runs')->where('school_id',1)->where('summary','Primary')->count());

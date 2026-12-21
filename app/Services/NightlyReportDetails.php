@@ -7,10 +7,10 @@ use Illuminate\Support\Facades\{DB,Schema};
 final class NightlyReportDetails
 {
     /** Names and account/ class labels only; never raw log lines, passwords or identifiers. */
-    public static function label(string $value): string
+    public static function label(string $value,int $maxLength=180): string
     {
         $value=trim(preg_replace('/[\p{Cc}\p{Cf}]+/u',' ',$value)??'');
-        return mb_substr($value,0,180);
+        return mb_substr($value,0,$maxLength);
     }
 
     private static function sections(array $groups): string
@@ -96,6 +96,40 @@ final class NightlyReportDetails
             }
         }
         return self::sections($groups);
+    }
+
+    /** Accept only successful apply markers; preserve counts even when name details are capped. */
+    public static function classLinks(string $output): string
+    {
+        $metrics=[];$groups=[];$notes=[];$missing=0;
+        if (!preg_match_all('/^CLASS_LINK_REPORT: ([^\\r\\n]+)\\r?$/m',$output,$rows)) return '';
+        $reports=[];
+        foreach ($rows[1] as $json) {
+            $entry=json_decode($json,true);
+            if (!is_array($entry) || !in_array($entry['kind']??null,['teacher','mentor_smartschool'],true) || !is_array($entry['report']??null)) continue;
+            $reports[$entry['kind']]=$entry['report'];
+        }
+        foreach ($reports as $kind=>$report) {
+            $label=$kind==='teacher'?'Vakleerkrachten':'Klastitularissen';
+            if (!empty($report['unavailable']) || !is_array($report['counts']??null) || !is_array($report['groups']??null)) {
+                $notes[]=$label.': wijzigingsdetails niet beschikbaar.';
+                continue;
+            }
+            $total=0;
+            foreach (['added'=>'toegevoegd','removed'=>'verwijderd','changed'=>'gewijzigd'] as $action=>$verb) {
+                $count=$report['counts'][$action]??null;
+                if (!is_int($count) || $count<0) continue;
+                $total+=$count;
+                $metrics[]=$label.' · '.$verb.': '.$count;
+                $values=array_values(array_filter((array)($report['groups'][$action]??[]),'is_string'));
+                $values=array_slice($values,0,min(75,$count));
+                $missing+=max(0,$count-count($values));
+                $groups[$label.' '.$verb]=array_map(fn($v)=>mb_strcut(self::label($v,600),0,600,'UTF-8'),$values);
+            }
+            if ($total===0) $notes[]=$label.': geen wijzigingen binnen de gecontroleerde klassen.';
+        }
+        if ($missing) $notes[]=$missing.' extra wijzigingen niet opgenomen in deze mail.';
+        return implode("\n",array_filter(array_merge($metrics,$notes,[self::sections($groups)])));
     }
 
     /** Convert the hash-bound AD preview into school-local class labels only.

@@ -229,20 +229,27 @@ class ClassStaffLinks
         return ['rows'=>array_values($rows),'errors'=>$errors,'covered'=>array_values(array_unique($covered))];
     }
 
-    public function apply(array $preview,string $kind,bool $allowPartialTeachers=false): int
+    public function apply(array $preview,string $kind,bool $allowPartialTeachers=false,?array &$report=null): int
     {
         if(!in_array($kind,['teacher','mentor','mentor_smartschool'],true)||($preview['errors'] && !($kind==='teacher' && $allowPartialTeachers))||!$preview['rows']) throw new RuntimeException('Controleer eerst alle fouten; niets gewijzigd.');
         $source=$kind==='mentor'?'excel':($preview['source']??'smartschool');
         $kind=$kind==='mentor_smartschool'?'mentor':$kind;
         $year=self::year();
-        return DB::transaction(function()use($preview,$kind,$source,$year){
+        return DB::transaction(function()use($preview,$kind,$source,$year,&$report){
             $classes=$this->classes()->pluck('id')->map(fn($id)=>(int)$id)->all();
             $staff=$this->staff()->filter(fn($g)=>$g->count()===1)->map(fn($g)=>(int)$g->first()->id)->values()->all();
             if(array_diff($preview['covered'],$classes))throw new RuntimeException('Een geselecteerde klas behoort niet tot deze school of is gewijzigd.');
             foreach($preview['rows'] as $row){
                 if(!in_array($row['class_id'],$classes,true)||!in_array($row['user_id'],$staff,true)) throw new RuntimeException('Klas of personeelsaccount gewijzigd. Maak een nieuwe preview.');
             }
-            if($kind==='teacher' && $source==='skore'){
+            $individual=$kind==='teacher' && $source==='skore';
+            $before=null;
+            // Reporting is optional; manual syncs keep their existing behaviour.
+            if ($report!==null) {
+                try { $before=ClassStaffReport::snapshot(SchoolContext::id(),$year,$kind,$preview['covered'],$individual); }
+                catch (\Throwable) { $report=['unavailable'=>true]; }
+            }
+            if($individual){
                 if(!isset($preview['student_rows'])||!$preview['student_rows'])throw new RuntimeException('Geen individuele Skore-relaties; maak een nieuwe preview.');
                 $current=DB::table('leerlingen')->where('schoolid',\App\Services\SchoolContext::id())->where('active',1)->pluck('klasid','id');
                 $pairs=[];
@@ -268,6 +275,12 @@ class ClassStaffLinks
                 $data=['school_id'=>\App\Services\SchoolContext::id(),'school_year'=>$year,'class_id'=>$row['class_id'],'user_id'=>$row['user_id'],'kind'=>$kind,'source'=>$source,'created_at'=>now(),'updated_at'=>now()];
                 if(isset($row['courses'])) $data['courses']=json_encode($row['courses'],JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR);
                 DB::table('class_staff_links')->insertOrIgnore($data);
+            }
+            if ($before!==null) {
+                try {
+                    $after=ClassStaffReport::snapshot(SchoolContext::id(),$year,$kind,$preview['covered'],$individual);
+                    $report=ClassStaffReport::diff(SchoolContext::id(),$before,$after);
+                } catch (\Throwable) { $report=['unavailable'=>true]; }
             }
             return count($preview['rows']);
         });
