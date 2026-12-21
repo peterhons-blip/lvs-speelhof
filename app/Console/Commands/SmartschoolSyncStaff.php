@@ -314,6 +314,11 @@ class SmartschoolSyncStaff extends Command
         });
         foreach ($createdAccounts as $account) $this->line('SYNC_ACCOUNT_CREATED: '.$account);
         foreach ($updatedAccounts as $account) $this->line('SYNC_ACCOUNT_UPDATED: '.$account);
+        foreach ($disable as $username) {
+            $user=$existing[$username]??null;
+            if ($user && (int)$user->schoolid===$schoolId)
+                $this->line('SYNC_ACCOUNT_DEACTIVATED: '.trim(preg_replace('/[\r\n]+/u',' ',$username.' — '.trim($user->voornaam.' '.$user->name))));
+        }
         $this->info('Personeelssynchronisatie voltooid.');
         return self::SUCCESS;
     }

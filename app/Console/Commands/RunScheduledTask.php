@@ -153,13 +153,19 @@ class RunScheduledTask extends Command
 
     private function accountChangeDetails(string $output): string
     {
-        $lines=[];
-        foreach (['CREATED'=>'Aangemaakt','UPDATED'=>'Bijgewerkt'] as $type=>$label) {
-            if (!preg_match_all('/^SYNC_ACCOUNT_'.$type.': (.+)$/mu',$output,$matches)) continue;
-            $lines[]=$label.':';
-            foreach ($matches[1] as $account) $lines[]='• '.$account;
+        return \App\Services\NightlyReportDetails::sync($output);
+    }
+
+    private function adChangeDetails(string $output): string
+    {
+        try {
+            $detail=\App\Services\NightlyReportDetails::ad($output,\App\Services\SchoolContext::id());
+            return $detail!==''?"\n".$detail:'';
+        } catch (\Throwable) {
+            // Diagnostics must not change the execution status of an AD operation.
+            Log::warning('AD-rapportdetails niet beschikbaar',['school_id'=>\App\Services\SchoolContext::id()]);
+            return "\nNaamdetails niet beschikbaar; raadpleeg de AD-historiek.";
         }
-        return implode("\n",$lines);
     }
 
     private function summary(string $key, string $output): string
@@ -184,7 +190,7 @@ class RunScheduledTask extends Command
         if ($key==='ad_sync' && preg_match('/AD_DEPARTURES wachtend=(\d+) geblokkeerd=(\d+)/',$output,$d)) $departureSummary=" Uitgeschreven: {$d[1]} in opvolging, {$d[2]} geblokkeerd en gearchiveerd.";
         if ($key==='ad_sync' && preg_match('/AD_RETURNS geregistreerd=(\d+) heractiveerd=(\d+)/',$output,$r)) $departureSummary=($departureSummary??'')." Nieuwe uitstroomregistraties: {$r[1]}. Heractiveerd: {$r[2]}.";
         if ($key==='ad_sync' && str_contains($output,'AD_RESTRICTED_MOVES=1')) $stop.='Beperkte verwerking: alleen veilige klascorrecties; overige acties uitgesteld. ';
-        if ($key==='ad_sync' && preg_match('/AD_APPLY aangemaakt=(\d+) klas=(\d+) opties=(\d+) structuur=(\d+) mislukt=(\d+) overgeslagen=(\d+)/',$output,$m)) return $stop."AD: {$m[1]} accounts aangemaakt, {$m[2]} klascorrecties, {$m[3]} wachtwoordopties, {$m[4]} structuuronderdelen, {$m[5]} fouten of veiligheidsstops, {$m[6]} overgeslagen. Controleer historiek bij problemen.".$departureSummary.$transferSummary;
+        if ($key==='ad_sync' && preg_match('/AD_APPLY aangemaakt=(\d+) klas=(\d+) opties=(\d+) structuur=(\d+) mislukt=(\d+) overgeslagen=(\d+)/',$output,$m)) return $stop."AD: {$m[1]} accounts aangemaakt, {$m[2]} klascorrecties, {$m[3]} wachtwoordopties, {$m[4]} structuuronderdelen, {$m[5]} fouten of veiligheidsstops, {$m[6]} overgeslagen. Controleer historiek bij problemen.".$departureSummary.$transferSummary.$this->adChangeDetails($output);
         if ($key==='ad_sync' && preg_match('/AD_PREVIEW leerlingen=(\d+) aandacht=(\d+) accounts=(\d+) wijzigingen=0/',$output,$m)) return "Testsynchronisatie: {$m[1]} leerlingen, {$m[2]} aandachtspunten, {$m[3]} AD-accounts in bereik. Geen AD-wijzigingen.".$departureSummary;
         if ($key==='ad_sync') return 'AD-testsynchronisatie niet bevestigd.';
         if ($key==='nightly_report') return str_contains($output,'Dagrapport verzonden.')?'Dagrapport verzonden.':'Dagrapport niet bevestigd.';

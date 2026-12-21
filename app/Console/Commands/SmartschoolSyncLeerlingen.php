@@ -129,6 +129,8 @@ class SmartschoolSyncLeerlingen extends Command
         $conflictedUsernames = [];
         $registeredLetters = 0;
         $updatedAccounts = [];
+        $deactivatedAccounts = [];
+        $reactivatedAccounts = [];
         $createdClasses = 0;
         $failedClasses = 0;
         $emptyClasses = 0;
@@ -394,8 +396,9 @@ class SmartschoolSyncLeerlingen extends Command
                     && (int)$existing->active===1) $verifiedMoveIds[]=(int)$existing->id;
 
                 $dirty = false;
+                $wasInactive = (int) $existing->active !== 1;
 
-                if ((int) $existing->active !== 1) {
+                if ($wasInactive) {
                     $existing->active = 1;
                     $reactivated++;
                     $dirty = true;
@@ -451,6 +454,7 @@ class SmartschoolSyncLeerlingen extends Command
                     $label=trim($username.' — '.trim($voornaam.' '.$naam).' ('.$className.')');
                     if (isset($createdAccounts[$username])) $createdAccounts[$username]=trim(preg_replace('/[\\r\\n]+/u',' ',$label));
                     else $updatedAccounts[$username]=trim(preg_replace('/[\\r\\n]+/u',' ',$label));
+                    if ($wasInactive) $reactivatedAccounts[$username]=\App\Services\NightlyReportDetails::label($label);
                     $updated++;
                 }
             }
@@ -523,7 +527,7 @@ class SmartschoolSyncLeerlingen extends Command
                 $conflictedIds=array_merge($conflictedIds,$missing->pluck('id')->all());
                 $this->warn('WAARSCHUWING: Deactivering uitgesteld wegens identificatie- of QR-codeconflicten.');
             } elseif (!$dryRun) {
-                \Illuminate\Support\Facades\DB::transaction(function() use ($missing,$schoolId,$seenUsernames,$trackMissing,&$deactivated) {
+                \Illuminate\Support\Facades\DB::transaction(function() use ($missing,$schoolId,$seenUsernames,$trackMissing,&$deactivated,&$deactivatedAccounts) {
                     foreach ($missing as $student) {
                         $row=Leerling::query()->where('schoolid',$schoolId)->where('id',$student->id)->where('active',1)->whereNotIn('gebruikersnaam',$seenUsernames)->lockForUpdate()->first();
                         if (!$row) continue;
@@ -531,6 +535,7 @@ class SmartschoolSyncLeerlingen extends Command
                         if ($trackMissing) $row->sync_missing_count=0;
                         $row->save();
                         $deactivated++;
+                        $deactivatedAccounts[]=trim(preg_replace('/[\r\n]+/u',' ',$row->gebruikersnaam.' — '.trim($row->voornaam.' '.$row->naam)));
                         $this->info('  Gedeactiveerd: '.$row->gebruikersnaam);
                     }
                 });
@@ -577,6 +582,8 @@ class SmartschoolSyncLeerlingen extends Command
         if (!$dryRun) {
             foreach ($createdAccounts as $account) $this->line('SYNC_ACCOUNT_CREATED: '.$account);
             foreach ($updatedAccounts as $account) $this->line('SYNC_ACCOUNT_UPDATED: '.$account);
+            foreach ($deactivatedAccounts as $account) $this->line('SYNC_ACCOUNT_DEACTIVATED: '.$account);
+            foreach ($reactivatedAccounts as $account) $this->line('SYNC_ACCOUNT_REACTIVATED: '.$account);
         }
         Log::info('Smartschool sync leerlingen: ' . $msg);
 
