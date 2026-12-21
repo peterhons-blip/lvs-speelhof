@@ -34,6 +34,7 @@
     <div class="library-page-head">
         <div class="platform-heading"><p class="portal-eyebrow">PLATFORMBEHEER</p><h1>Scholen</h1><p>Beheer schoolportalen, afzonderlijke koppelingen en schoolinstellingen.</p></div>
         @unless($demo)
+            <a class="library-button library-button-secondary" href="{{ route('platform.admins.index') }}">Platformbeheerders</a>
             <a class="library-button library-button-secondary" href="{{ route('platform.schools.index',['health'=>1]) }}">Gezondheidscontrole</a>
         @endunless
         @if($ready && \App\Services\StaffSchoolLinks::ready())

@@ -1145,6 +1145,108 @@ final class CentralSchoolLoginTest extends TestCase
         Http::assertNothingSent();
     }
 
+    private function platformAdminFixtures(): array
+    {
+        (require database_path('migrations/2026_12_21_220000_create_platform_admin_grants.php'))->up();
+        DB::table('users')->insert([
+            ['id'=>33,'schoolid'=>1,'groupId'=>1,'smartschool_gebruikersnaam'=>'beheerder.test','voornaam'=>'Beheerder','name'=>'Test'],
+            ['id'=>44,'schoolid'=>2,'groupId'=>1,'smartschool_gebruikersnaam'=>'beheerder.b','voornaam'=>'Beheerder','name'=>'Test'],
+            ['id'=>55,'schoolid'=>1,'groupId'=>2,'smartschool_gebruikersnaam'=>'leerkracht.test','voornaam'=>'Leerkracht','name'=>'Test'],
+        ]);
+        DB::table('users')->where('id',22)->update(['groupId'=>1]);
+        \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
+        $selected=[];
+        foreach ([1=>33,2=>44] as $school=>$id) {
+            $user=\App\Services\StaffSchoolLinks::candidates()->where('u.id',$id)->first();
+            $selected[$school]=$id.':'.\App\Services\StaffSchoolLinks::fingerprint($user);
+        }
+        \App\Services\StaffSchoolLinks::link($selected,11);
+        return [
+            'primary'=>array_replace($this->identity(1,'synthetic-other-id'),['local_staff_id'=>33,'gebruikersnaam'=>'beheerder.test']),
+            'secondary'=>array_replace($this->identity(2,'synthetic-other-b-id'),['local_staff_id'=>44,'gebruikersnaam'=>'beheerder.b']),
+            'selection'=>'33:'.hash('sha256',json_encode([1,33,'beheerder.test'],JSON_THROW_ON_ERROR)),
+        ];
+    }
+
+    public function test_platform_admin_grants_work_across_campuses_and_revoke_immediately(): void
+    {
+        $f=$this->platformAdminFixtures();
+        $url=self::ORIGIN.'/platform/beheerders';
+        $this->withSession(['ss_user'=>$f['secondary'],'_token'=>'csrf'])->get($url)->assertForbidden();
+        $this->get(self::ORIGIN.'/beheer/back-ups')->assertForbidden();
+        // Grant from a direct login on the secondary campus, auditing the primary administrator.
+        $this->withSession(['ss_user'=>$this->identity(2),'_token'=>'csrf'])
+            ->get($url)->assertOk()->assertSee('Beschermd noodaccount')->assertSee('beheerder.test')
+            ->assertViewHas('candidates',fn($candidates)=>$candidates->count()===1 && $candidates->first()['selection']===$f['selection'])
+            ->assertSessionHas('ss_user.school_id',2);
+        $grant=['operation'=>'grant','selection'=>$f['selection'],'confirmed'=>1];
+        $this->post($url,$grant)->assertStatus(419);
+        $this->assertDatabaseCount('platform_admin_grants',0);
+        $this->post($url,['_token'=>'csrf']+$grant)->assertRedirect($url)->assertSessionHas('ss_user.school_id',2);
+        $this->assertDatabaseHas('platform_admin_grants',['staff_id'=>33,'granted_by'=>11]);
+        $this->assertDatabaseHas('school_portal_audit',['school_id'=>1,'actor_id'=>11,'event'=>'platform_admin_granted','changed_fields'=>'{"staff_id":33}']);
+        $this->get($url)->assertOk()->assertSee('beheerder.b')->assertSee('Toegekend');
+        $this->withSession(['ss_user'=>$f['secondary'],'_token'=>'csrf'])->get($url)->assertOk()->assertSessionHas('ss_user.school_id',2);
+        $this->get(self::ORIGIN.'/platform/scholen')->assertOk();
+        $this->get(self::ORIGIN.'/beheer/back-ups')->assertOk();
+        $this->post($url,['_token'=>'csrf','operation'=>'revoke','staff_id'=>11,'confirmed'=>1])->assertForbidden();
+        $this->post($url,['_token'=>'csrf','operation'=>'revoke','staff_id'=>33,'confirmed'=>1])->assertForbidden();
+        $this->app->forgetScopedInstances();
+        $this->withSession(['ss_user'=>$f['primary'],'_token'=>'csrf'])->get($url)->assertOk();
+        $this->app->forgetScopedInstances();
+        $this->withSession(['ss_user'=>$this->identity(2),'_token'=>'csrf'])
+            ->post($url,['_token'=>'csrf','operation'=>'revoke','staff_id'=>33,'confirmed'=>1])->assertRedirect($url);
+        $this->assertDatabaseCount('platform_admin_grants',0);
+        $this->assertDatabaseHas('school_portal_audit',['school_id'=>1,'actor_id'=>11,'event'=>'platform_admin_revoked','changed_fields'=>'{"staff_id":33}']);
+        $this->withSession(['ss_user'=>$f['secondary'],'_token'=>'csrf'])->get($url)->assertForbidden();
+        $this->get(self::ORIGIN.'/beheer/back-ups')->assertForbidden();
+        $this->get(self::ORIGIN.'/beheer/systeemprestaties')->assertForbidden();
+        $this->get(self::ORIGIN.'/platform/scholen')->assertForbidden();
+        $this->post($url,['_token'=>'csrf']+$grant)->assertForbidden();
+        Http::assertNothingSent();
+    }
+
+    public function test_platform_admin_grants_require_confirmation_and_current_valid_ict_identity(): void
+    {
+        $f=$this->platformAdminFixtures();
+        $url=self::ORIGIN.'/platform/beheerders';
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf']);
+        $grant=['_token'=>'csrf','operation'=>'grant','selection'=>$f['selection']];
+        $this->postJson($url,$grant)->assertUnprocessable();
+        $this->postJson($url,array_replace($grant,['confirmed'=>1,'selection'=>'55:'.hash('sha256',json_encode([1,55,'leerkracht.test']))]))->assertUnprocessable();
+        $this->postJson($url,array_replace($grant,['confirmed'=>1,'selection'=>'44:'.hash('sha256',json_encode([2,44,'beheerder.b']))]))->assertUnprocessable();
+        $this->postJson($url,array_replace($grant,['confirmed'=>1,'selection'=>'33:'.str_repeat('0',64)]))->assertUnprocessable();
+        DB::table('users')->where('id',33)->update(['allowed_login'=>0]);
+        $this->postJson($url,$grant+['confirmed'=>1])->assertUnprocessable();
+        DB::table('users')->where('id',33)->update(['allowed_login'=>1]);
+        $this->assertDatabaseCount('platform_admin_grants',0);
+        $this->post($url,$grant+['confirmed'=>1])->assertRedirect($url);
+        $this->postJson($url,$grant+['confirmed'=>1])->assertConflict();
+        foreach (['groupId'=>2,'allowed_login'=>0,'smartschool_active'=>0,'smartschool_gebruikersnaam'=>'renamed.test'] as $field=>$value) {
+            $old=DB::table('users')->where('id',33)->value($field);
+            DB::table('users')->where('id',33)->update([$field=>$value]);
+            self::assertFalse(SchoolContext::isPlatformAdminId(33));
+            DB::table('users')->where('id',33)->update([$field=>$old]);
+        }
+        self::assertTrue(SchoolContext::isPlatformAdminId(33));
+        // Even if server configuration is temporarily empty, the current admin cannot revoke itself.
+        config(['portal_tenancy.platform_admin_ids'=>'']);
+        $this->withSession(['ss_user'=>$f['primary'],'_token'=>'csrf'])
+            ->post($url,['_token'=>'csrf','operation'=>'revoke','staff_id'=>33,'confirmed'=>1])->assertForbidden();
+        $this->assertDatabaseHas('platform_admin_grants',['staff_id'=>33]);
+        Http::assertNothingSent();
+    }
+
+    public function test_platform_admin_recovery_account_works_before_migration(): void
+    {
+        $url=self::ORIGIN.'/platform/beheerders';
+        $this->withSession(['ss_user'=>$this->identity(1),'_token'=>'csrf'])->get($url)->assertOk()
+            ->assertSee('pas beschikbaar na de migratie');
+        $this->get(self::ORIGIN.'/platform/scholen')->assertOk();
+        $this->post($url,['_token'=>'csrf','operation'=>'revoke','staff_id'=>11,'confirmed'=>1])->assertConflict();
+        self::assertTrue(SchoolContext::isPlatformAdminId(11));
+    }
+
     public function test_direct_secondary_platform_admin_retains_campus_and_primary_audit_identity(): void
     {
         DB::table('users')->where('id',22)->update(['groupId'=>1]);

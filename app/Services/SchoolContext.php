@@ -153,10 +153,9 @@ final class SchoolContext
         return self::isPlatformAdminId($staffId);
     }
 
-    /** Explicit allowlist only; this does not authorize a platform request. */
+    /** Explicit server recovery account or current database grant; not a request authorization by itself. */
     public static function isPlatformAdminId(int $staffId): bool
     {
-        $allowed=array_filter(array_map('trim',explode(',',(string)config('portal_tenancy.platform_admin_ids'))),fn($id)=>ctype_digit($id));
-        return $staffId>0 && in_array((string)$staffId,$allowed,true);
+        return $staffId>0 && (PlatformAdministrators::isProtected($staffId) || PlatformAdministrators::isGranted($staffId));
     }
 }
