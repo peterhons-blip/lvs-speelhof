@@ -409,7 +409,10 @@ class SmartschoolSyncLeerlingen extends Command
                     $dirty = true;
                 }
 
+                $classLabel=$className;
                 if ((int) $existing->klasid !== $klasId) {
+                    $oldClass=Klas::query()->where('schoolid',$schoolId)->where('id',$existing->klasid)->value('klasnaam');
+                    $classLabel=($oldClass?:'Onbekend').' → '.$className;
                     $existing->klasid = $klasId;
                     $dirty = true;
                 }
@@ -451,7 +454,7 @@ class SmartschoolSyncLeerlingen extends Command
                 }
                 if ($dirty) {
                     $existing->save();
-                    $label=trim($username.' — '.trim($voornaam.' '.$naam).' ('.$className.')');
+                    $label=trim($username.' — '.trim($voornaam.' '.$naam).' ('.$classLabel.')');
                     if (isset($createdAccounts[$username])) $createdAccounts[$username]=trim(preg_replace('/[\\r\\n]+/u',' ',$label));
                     else $updatedAccounts[$username]=trim(preg_replace('/[\\r\\n]+/u',' ',$label));
                     if ($wasInactive) $reactivatedAccounts[$username]=\App\Services\NightlyReportDetails::label($label);
@@ -497,6 +500,11 @@ class SmartschoolSyncLeerlingen extends Command
                     $codeConflicts--;
                     $renamed++;
                     $updated++;
+                    if ($plan['old_class_id']!==$plan['class_id']) {
+                        $oldClass=Klas::query()->where('schoolid',$schoolId)->where('id',$plan['old_class_id'])->value('klasnaam');
+                        $newClass=Klas::query()->where('schoolid',$schoolId)->where('id',$plan['class_id'])->value('klasnaam');
+                        $candidate['label']=trim($username.' — '.trim((string)($candidate['row']['voornaam']??$candidate['row']['name']??'').' '.(string)($candidate['row']['naam']??$candidate['row']['surname']??'')).' ('.($oldClass?:'Onbekend').' → '.($newClass?:'Onbekend').')');
+                    }
                     $updatedAccounts[$username]=trim(preg_replace('/[\\r\\n]+/u',' ',$candidate['label'].' (gebruikersnaam gewijzigd: '.$plan['old_login'].' → '.$plan['new_login'].')'));
                     \App\Services\PortalActivityLog::newAccount($candidate['id'],'Gebruikersnaam automatisch hersteld op bestaand dossier; geen externe wijzigingen','LVS',200);
                     $this->info('Gebruikersnaam automatisch hersteld op dossier '.$candidate['id'].'; geen nieuw account of wachtwoordreset.');

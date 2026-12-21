@@ -267,7 +267,7 @@ final class StudentIdentityRepair
         $adConfigured=Schema::hasTable('ad_sync_settings') && DB::table('ad_sync_settings')->where('school_id',$school)->exists();
         $needsLink=$adConfigured && !$link && !$duplicateLink;
         $proof=hash('sha256',json_encode([$school,$old,$dup,$letter,$originalLetter,$link,$duplicateLink,$needsLink,$classId,$newLogin,$archive,$skore],JSON_THROW_ON_ERROR));
-        return ['school'=>$school,'original'=>$original,'duplicate'=>$duplicate,'old_login'=>$oldLogin,'new_login'=>$newLogin,'class_id'=>$classId,'archive'=>$archive,'linked'=>(bool)$link,'transfer_link'=>(bool)$duplicateLink,'needs_link'=>$needsLink,'skore_move'=>$skore['move'],'skore_redundant'=>$skore['redundant'],'proof'=>$proof];
+        return ['school'=>$school,'original'=>$original,'duplicate'=>$duplicate,'old_login'=>$oldLogin,'new_login'=>$newLogin,'old_class_id'=>(int)$old->klasid,'class_id'=>$classId,'archive'=>$archive,'linked'=>(bool)$link,'transfer_link'=>(bool)$duplicateLink,'needs_link'=>$needsLink,'skore_move'=>$skore['move'],'skore_redundant'=>$skore['redundant'],'proof'=>$proof];
     }
 
     /** Caller holds the school sync, class staff and AD locks; re-evaluate local conditions under row locks. */

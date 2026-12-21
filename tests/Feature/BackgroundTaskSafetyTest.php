@@ -400,6 +400,26 @@ final class BackgroundTaskSafetyTest extends TestCase
         Mail::assertNothingSent();Http::assertNothingSent();
     }
 
+    public function test_ad_class_report_uses_actual_preflight_ou_or_old_group_not_current_lvs_class(): void
+    {
+        $root='OU=Pupils,DC=example,DC=test';
+        $groupRoot='OU=Groups,DC=example,DC=test';
+        $config=['student_ou'=>$root,'group_ou'=>$groupRoot,'years'=>[1],
+            'class_map'=>['1A'=>['ou'=>'OU=Former,OU=1de,'.$root,'group'=>'1Alpha']]];
+        $classes=['1A','1B','1C','3A'];
+        $plan=['source'=>'CN=Test,OU=Former,OU=1de,'.$root,'target'=>'OU=1B,OU=1de,'.$root,
+            'group'=>'1B','remove'=>['CN=1Alpha,'.$groupRoot]];
+        $class=\App\Services\NightlyReportDetails::class;
+        self::assertSame(['from'=>'1A','to'=>'1B'],$class::adClassChange($plan,$config,$classes));
+        $plan['source']='CN=Test,'.$plan['target'];
+        self::assertSame(['from'=>'1A','to'=>'1B'],$class::adClassChange($plan,$config,$classes));
+        $plan['remove'][]='CN=1C,'.$groupRoot;
+        self::assertSame(['from'=>'Onbekend','to'=>'1B'],$class::adClassChange($plan,$config,$classes));
+        $plan['source']='CN=Test,OU=OtherCampus,DC=example,DC=test';
+        $plan['remove']=['CN=Unknown,'.$groupRoot];
+        self::assertSame(['from'=>'Onbekend','to'=>'1B'],$class::adClassChange($plan,$config,$classes));
+    }
+
     public function test_ad_report_names_only_current_school_confirmed_audit_rows_and_failed_actions(): void
     {
         app(SchoolContext::class)->bind(1);
@@ -411,16 +431,21 @@ final class BackgroundTaskSafetyTest extends TestCase
             $t->id();$t->integer('school_id');$t->integer('actor_id');$t->integer('student_id');$t->string('operation');$t->string('status');$t->string('stage')->nullable();
         });
         DB::table('klassen')->insert([['id'=>1,'schoolid'=>1,'klasnaam'=>'3A'],['id'=>2,'schoolid'=>2,'klasnaam'=>'1B']]);
-        foreach ([1=>'Archief',2=>'Correctie',3=>'AndereCampus',4=>'OudeActie',5=>'Handmatig'] as $id=>$name) {
+        foreach ([1=>'Archief',2=>'Correctie',3=>'AndereCampus',4=>'OudeActie',5=>'Handmatig',6=>'Geslaagd',7=>'ZonderHistoriek'] as $id=>$name) {
             DB::table('leerlingen')->insert(['id'=>$id,'schoolid'=>$id===3?2:1,'klasid'=>$id===3?2:1,'voornaam'=>$name,'naam'=>'Test','gebruikersnaam'=>'test.'.$id]);
             DB::table('ad_batch_history')->insert(['id'=>$id,'school_id'=>$id===3?2:1,'actor_id'=>$id===5?9:0,
-                'student_id'=>$id,'operation'=>$id===2?'move':'archive','status'=>$id===2?'unconfirmed':'success','stage'=>'private-test']);
+                'student_id'=>$id,'operation'=>in_array($id,[2,3,6,7],true)?'move':'archive','status'=>$id===2?'unconfirmed':'success','stage'=>'private-test']);
         }
-        $output="AD_REPORT_AUDIT=1\r\nAD_REPORT_AUDIT=2\nAD_REPORT_AUDIT=3\nAD_REPORT_AUDIT=5\n";
+        $output="AD_REPORT_AUDIT=1\r\nAD_REPORT_AUDIT=2\nAD_REPORT_AUDIT=3\nAD_REPORT_AUDIT=5\nAD_REPORT_AUDIT=6\nAD_REPORT_AUDIT=7\n"
+            .'AD_REPORT_CLASS=2 {"from":"MisluktOud","to":"MisluktNieuw"}'."\n"
+            .'AD_REPORT_CLASS=6 {"from":"3B","to":"3A"}'."\n"
+            .'AD_REPORT_CLASS=3 {"from":"AndereCampusOud","to":"AndereCampusNieuw"}'."\n";
         $summary=\App\Services\NightlyReportDetails::ad($output,1);
         self::assertStringContainsString("Geblokkeerd en gearchiveerd:\n• Archief Test — test.1 · 3A",$summary);
         self::assertStringContainsString("Te controleren:\n• Correctie Test — test.2 · 3A · Klasgroep gecorrigeerd (niet bevestigd)",$summary);
-        foreach (['AndereCampus','OudeActie','Handmatig','private-test'] as $private) self::assertStringNotContainsString($private,$summary);
+        self::assertStringContainsString("Geslaagd Test — test.6 · 3B → 3A",$summary);
+        self::assertStringContainsString("ZonderHistoriek Test — test.7 · Onbekend → 3A",$summary);
+        foreach (['AndereCampus','OudeActie','Handmatig','private-test','MisluktOud'] as $private) self::assertStringNotContainsString($private,$summary);
         self::assertSame('',\App\Services\NightlyReportDetails::ad($output,2));
         $detail=\App\Services\NightlyReport::formatSyncDetail('ad_sync',"Veiligheidsstop. AD: 0 accounts aangemaakt, 0 klascorrecties, 0 wachtwoordopties, 0 structuuronderdelen, 1 fouten of veiligheidsstops, 0 overgeslagen. Uitgeschreven: 2 in opvolging, 1 geblokkeerd en gearchiveerd.\n".$summary);
         $presentation=\App\Services\NightlyReportDetails::presentation($detail);

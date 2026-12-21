@@ -44,19 +44,58 @@ final class NightlyReportDetails
         return self::sections($groups);
     }
 
+    /** Convert the hash-bound AD preview into school-local class labels only.
+     * Never include a raw DN, unknown group name, or a guessed previous class. */
+    public static function adClassChange(array $plan,array $config,array $classes): array
+    {
+        $source=(string)($plan['source']??'');
+        $target=(string)($plan['target']??'');
+        $group=(string)($plan['group']??'');
+        $olds=[];$news=[];
+        foreach (array_unique($classes) as $class) {
+            $year=AdStudentPreview::classYear($class);
+            if (!$year || !in_array($year,array_map('intval',$config['years']??[]),true)) continue;
+            $map=$config['class_map'][$class]??[];
+            $ou=$map['ou']??('OU='.$class.',OU='.$year.'de,'.$config['student_ou']);
+            $name=$map['group']??$class;
+            if (strcasecmp($ou,$target)===0 && strcasecmp($name,$group)===0) $news[]=$class;
+            if ($source!=='' && str_ends_with(mb_strtolower($source),','.mb_strtolower($ou)) && strcasecmp($ou,$target)!==0) $olds[]=$class;
+            // A group correction can be necessary even when the OU is already correct.
+            // Compare only simple, exact DNs of known groups; escaped names remain unknown.
+            if (isset($config['group_ou']) && strcasecmp($name,$group)!==0
+                && !preg_match('/[,+="<>;\\\\]/u',$name)) {
+                $dn='CN='.$name.','.$config['group_ou'];
+                foreach ((array)($plan['remove']??[]) as $removed) {
+                    if (is_string($removed) && strcasecmp($removed,$dn)===0) $olds[]=$class;
+                }
+            }
+        }
+        $olds=array_values(array_unique($olds));
+        return ['from'=>count($olds)===1?self::label($olds[0]):'Onbekend',
+            'to'=>count($news)===1?self::label($news[0]):'Onbekend'];
+    }
+
     /** Only explicit audit IDs emitted by this run, from this school and nightly actor. */
     public static function ad(string $output,int $school): string
     {
         if (SchoolContext::id()!==$school || !preg_match_all('/^AD_REPORT_AUDIT=([1-9]\d*)\s*$/m',$output,$matches)
             || !Schema::hasTable('ad_batch_history') || !Schema::hasTable('leerlingen')) return '';
         $ids=array_slice(array_values(array_unique(array_map('intval',$matches[1]))),0,100);
+        $transitions=[];
+        if (preg_match_all('/^AD_REPORT_CLASS=([1-9]\\d*) ({[^\\r\\n]+})\\r?$/m',$output,$rows,PREG_SET_ORDER)) {
+            foreach ($rows as $row) {
+                $data=json_decode($row[2],true);
+                if (is_array($data) && is_string($data['from']??null) && is_string($data['to']??null))
+                    $transitions[(int)$row[1]]=self::label($data['from']).' → '.self::label($data['to']);
+            }
+        }
         $operations=['create'=>'Nieuwe AD-accounts','move'=>'Klasgroep gecorrigeerd',
             'password_options'=>'Wachtwoordopties aangepast','transfer'=>'Campusovergang',
             'archive'=>'Geblokkeerd en gearchiveerd','reactivate'=>'Opnieuw geactiveerd'];
         $query=DB::table('ad_batch_history as h')->join('leerlingen as l',fn($j)=>$j->on('h.student_id','=','l.id')->on('h.school_id','=','l.schoolid'))
             ->where('h.school_id',$school)->where('h.actor_id',0)->whereIn('h.id',$ids)
             ->whereIn('h.operation',array_keys($operations))->orderBy('h.id')
-            ->select('h.operation','h.status','l.voornaam','l.naam','l.gebruikersnaam');
+            ->select('h.id','h.operation','h.status','l.voornaam','l.naam','l.gebruikersnaam');
         if (Schema::hasTable('klassen')) {
             $query->leftJoin('klassen as k',fn($j)=>$j->on('l.klasid','=','k.id')->on('l.schoolid','=','k.schoolid'))->addSelect('k.klasnaam');
         }
@@ -65,7 +104,11 @@ final class NightlyReportDetails
             $name=trim($row->voornaam.' '.$row->naam);
             $label=self::label(($name?:$row->gebruikersnaam).' — '.$row->gebruikersnaam
                 .(!empty($row->klasnaam)?' · '.$row->klasnaam:''));
-            if ($row->status==='success') $groups[$operations[$row->operation]][]=$label;
+            if ($row->status==='success') {
+                if ($row->operation==='move') $label=self::label(($name?:$row->gebruikersnaam).' — '.$row->gebruikersnaam)
+                    .' · '.($transitions[$row->id]??('Onbekend → '.($row->klasnaam??'Onbekend')));
+                $groups[$operations[$row->operation]][]=$label;
+            }
             else $groups['Te controleren'][]=self::label($label.' · '.$operations[$row->operation]
                 .' ('.($row->status==='failed'?'mislukt':'niet bevestigd').')');
         }
