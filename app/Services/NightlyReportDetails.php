@@ -50,24 +50,47 @@ final class NightlyReportDetails
         return array_values(array_filter(array_keys(self::STUDENT_FIELDS),fn($key)=>in_array($key,$fields,true)));
     }
 
-    public static function sync(string $output): string
+    private const STAFF_FIELDS=[
+        'voornaam'=>'Voornaam',
+        'name'=>'Familienaam',
+        'geboortedatum'=>'Geboortedatum',
+        'groupId'=>'Rol',
+        'smartschool_active'=>'Smartschool-status (actief)',
+    ];
+
+    public static function staffFieldKeys(array $fields): array
     {
-        $groups=[];$studentFields=[];
-        if (preg_match_all('/^SYNC_STUDENT_FIELDS: ([^\\r\\n]+)\\r?$/m',$output,$rows)) {
+        return array_values(array_filter(array_keys(self::STAFF_FIELDS),fn($key)=>in_array($key,$fields,true)));
+    }
+
+    private static function fieldsFromOutput(string $output,string $marker,array $labels): array
+    {
+        $fields=[];
+        if (preg_match_all('/^'.$marker.': ([^\\r\\n]+)\\r?$/m',$output,$rows)) {
             foreach ($rows[1] as $json) {
                 $entry=json_decode($json,true);
                 if (!is_array($entry) || !is_string($entry['username']??null) || !is_array($entry['fields']??null)) continue;
                 $username=$entry['username'];
-                $studentFields[$username]=self::studentFieldKeys(array_merge($studentFields[$username]??[],$entry['fields']));
+                $keys=array_filter(array_keys($labels),fn($key)=>in_array($key,$entry['fields'],true));
+                $fields[$username]=array_values(array_unique(array_merge($fields[$username]??[],array_intersect_key($labels,array_flip($keys)))));
             }
         }
+        return $fields;
+    }
+
+    public static function sync(string $output): string
+    {
+        $groups=[];
+        $studentFields=self::fieldsFromOutput($output,'SYNC_STUDENT_FIELDS',self::STUDENT_FIELDS);
+        $staffFields=self::fieldsFromOutput($output,'SYNC_STAFF_FIELDS',self::STAFF_FIELDS);
         foreach (['CREATED'=>'Aangemaakt','UPDATED'=>'Bijgewerkt','DEACTIVATED'=>'Gedeactiveerd','REACTIVATED'=>'Opnieuw actief'] as $type=>$heading) {
             if (!preg_match_all('/^SYNC_ACCOUNT_'.$type.': ([^\r\n]+)\r?$/mu',$output,$matches)) continue;
             foreach ($matches[1] as $account) {
                 $parts=explode(' — ',$account,2);
                 $label=self::label(count($parts)===2?$parts[1].' — '.$parts[0]:$account);
-                if ($type==='UPDATED' && !empty($studentFields[$parts[0]])) {
-                    $label.=' · Gewijzigd: '.implode(', ',array_map(fn($field)=>self::STUDENT_FIELDS[$field],$studentFields[$parts[0]]));
+                if ($type==='UPDATED') {
+                    $fields=array_values(array_unique(array_merge($studentFields[$parts[0]]??[],$staffFields[$parts[0]]??[])));
+                    if ($fields) $label.=' · Gewijzigd: '.implode(', ',$fields);
                 }
                 $groups[$heading][]=$label;
             }
