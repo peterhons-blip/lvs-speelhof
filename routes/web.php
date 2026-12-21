@@ -34,6 +34,8 @@ Route::middleware([EnsureSmartschoolAuthenticated::class, \App\Http\Middleware\R
     Route::match(['get','post'],'/platform/scholen/accounts',[\App\Http\Controllers\PlatformSchoolsController::class,'staffLinks'])
         ->middleware('throttle:30,1')->name('platform.schools.accounts');
     Route::get('/platform/scholen',[\App\Http\Controllers\PlatformSchoolsController::class,'index'])->name('platform.schools.index');
+    Route::get('/platform/beheerders',[\App\Http\Controllers\PlatformAdministratorsController::class,'index'])->name('platform.admins.index');
+    Route::post('/platform/beheerders',[\App\Http\Controllers\PlatformAdministratorsController::class,'update'])->middleware('throttle:10,1,platform-admins:')->name('platform.admins.update');
     Route::post('/platform/scholen/standaard',[\App\Http\Controllers\PlatformSchoolsController::class,'updateDefaultSchool'])->middleware('throttle:10,1')->name('platform.schools.default');
     Route::post('/platform/scholen/{school}/ict',[ \App\Http\Controllers\PlatformSchoolsController::class,'administrators'])
         ->whereNumber('school')->middleware('throttle:12,1,campus-ict:')->name('platform.schools.ict');
