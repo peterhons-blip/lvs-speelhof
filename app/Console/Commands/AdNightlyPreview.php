@@ -102,6 +102,7 @@ final class AdNightlyPreview extends Command {
                     try {$plan=AdManualStudent::run($cfg,(int)$return->student_id,'reactivate');} catch (\Throwable $e) {$skipped++;continue;}
                     if ($plan['status']!=='preview') {$skipped++;continue;}
                     $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>$school,'actor_id'=>0,'student_id'=>$return->student_id,'operation'=>'reactivate','status'=>'started','created_at'=>now(),'updated_at'=>now()]);
+                    $this->line('AD_REPORT_AUDIT='.$audit);
                     try {$result=AdManualStudent::run($cfg,(int)$return->student_id,'reactivate',true,$plan['hash']);} catch (\Throwable $e) {$result=['status'=>'unconfirmed','stage'=>'exception'];}
                     DB::table('ad_batch_history')->where('id',$audit)->update(['status'=>$result['status'],'stage'=>substr((string)($result['stage']??''),0,100),'updated_at'=>now()]);
                     DB::table('ad_departure_tracking')->where('id',$return->id)->update(['status'=>$result['status']==='success'?'reactivated':'unconfirmed','updated_at'=>now()]);
@@ -141,6 +142,7 @@ final class AdNightlyPreview extends Command {
                     $skipped++;continue;
                 }
                 $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>$school,'actor_id'=>0,'student_id'=>$candidate['id'],'operation'=>$operation,'status'=>'started','created_at'=>now(),'updated_at'=>now()]);
+                $this->line('AD_REPORT_AUDIT='.$audit);
                 try {$result=AdManualStudent::run($cfg,(int)$candidate['id'],$operation,true,$plan['hash']);}
                 catch (\Throwable $e) {$result=['status'=>'unconfirmed','stage'=>'exception'];}
                 DB::table('ad_batch_history')->where('id',$audit)->update(['status'=>$result['status'],'stage'=>substr((string)($result['stage']??''),0,100),'updated_at'=>now()]);
@@ -158,6 +160,7 @@ final class AdNightlyPreview extends Command {
                     $fresh=NightlyReport::settings($school);
                     if (!$fresh['ad_enabled'] || !$fresh['ad_apply'] || !$fresh['ad_departure_disable'] || (int)$fresh['ad_departure_days']!==$days || (int)$fresh['ad_limit']!==$limit) throw new \RuntimeException('departure settings changed');
                     $audit=DB::table('ad_batch_history')->insertGetId(['school_id'=>$school,'actor_id'=>0,'student_id'=>$departure->student_id,'operation'=>'archive','status'=>'started','created_at'=>now(),'updated_at'=>now()]);
+                    $this->line('AD_REPORT_AUDIT='.$audit);
                     DB::table('ad_departure_tracking')->where('id',$departure->id)->update(['status'=>'unconfirmed','updated_at'=>now()]);
                     try {$result=AdDeparture::disable($cfg,$departure);} catch (\Throwable $e) {$result=['status'=>'unconfirmed','stage'=>'exception'];}
                     DB::table('ad_batch_history')->where('id',$audit)->update(['status'=>$result['status'],'stage'=>substr((string)($result['stage']??''),0,100),'updated_at'=>now()]);
@@ -184,6 +187,8 @@ final class AdNightlyPreview extends Command {
                 default=>'technical',
             };
             $this->line("AD_STOP=$reason");
+            $this->line("AD_DEPARTURES wachtend=$departurePending geblokkeerd=$disabled");
+            $this->line("AD_RETURNS geregistreerd=$registered heractiveerd=$reactivated");
             $this->line("AD_TRANSFERS overgezet=$transferred");
             $this->line("AD_APPLY aangemaakt=$created klas=$moved opties=$passwords structuur=$structures mislukt=".($failed+1)." overgeslagen=$skipped");
             $this->error('AD-controle mislukt of veiligheidsstop; controleer instellingen, Smartschool-historiek en AD.');

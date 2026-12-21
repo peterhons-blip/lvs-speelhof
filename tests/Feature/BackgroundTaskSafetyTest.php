@@ -379,6 +379,57 @@ final class BackgroundTaskSafetyTest extends TestCase
         self::assertFalse($class::completeImport(str_replace('mislukte klassen: 0','mislukte klassen: 1',$base).'10. Lege klassen gecontroleerd.'));
     }
 
+    public function test_report_sync_names_are_grouped_and_raw_output_is_not_used(): void
+    {
+        $summary=\App\Services\NightlyReportDetails::sync("private-log\r\nSYNC_ACCOUNT_CREATED: test.first — Test <Naam> (1A)\r\nSYNC_ACCOUNT_DEACTIVATED: test.second — Tweede Test\r\nSYNC_ACCOUNT_REACTIVATED: test.third — Derde Test\r\n");
+        self::assertStringContainsString("Aangemaakt:\n• Test <Naam> (1A) — test.first",$summary);
+        self::assertStringContainsString("Gedeactiveerd:\n• Tweede Test — test.second",$summary);
+        self::assertStringContainsString("Opnieuw actief:\n• Derde Test — test.third",$summary);
+        self::assertStringNotContainsString('private-log',$summary);
+        $detail=\App\Services\NightlyReport::formatSyncDetail('student_sync',"Verwerkt: 10; nieuw: 1; gedeactiveerd: 1.\nAanmeldbrieven: 1 verzonden, 0 in wachtlijst, 0 ter controle.\n".$summary);
+        $presentation=\App\Services\NightlyReportDetails::presentation($detail);
+        self::assertSame(['label'=>'Verwerkt','value'=>'10'],$presentation['metrics'][0]);
+        self::assertSame(['title'=>'Aangemaakt','names'=>['Test <Naam> (1A) — test.first']],$presentation['sections'][0]);
+        $item=['title'=>'Leerlingensynchronisatie','label'=>'Gelukt','timing'=>'Start 03:00','group'=>'ok','detail'=>$detail];
+        $html=view('emails.nightly-report',['title'=>'Leerlingensynchronisatie','items'=>[$item],
+            'counts'=>['ok'=>1,'attention'=>0,'waiting'=>0],'stamp'=>'21/12/2026','url'=>'https://example.test'])->render();
+        self::assertStringContainsString('Test &lt;Naam&gt; (1A) — test.first',$html);
+        self::assertStringContainsString('Gedeactiveerd (1)',$html);
+        self::assertStringNotContainsString('private-log',$html);
+        self::assertStringNotContainsString('SYNC_ACCOUNT_',$html);
+        Mail::assertNothingSent();Http::assertNothingSent();
+    }
+
+    public function test_ad_report_names_only_current_school_confirmed_audit_rows_and_failed_actions(): void
+    {
+        app(SchoolContext::class)->bind(1);
+        Schema::create('leerlingen',function(Blueprint $t){
+            $t->id();$t->integer('schoolid');$t->integer('klasid');$t->string('voornaam');$t->string('naam');$t->string('gebruikersnaam');
+        });
+        Schema::create('klassen',function(Blueprint $t){$t->id();$t->integer('schoolid');$t->string('klasnaam');});
+        Schema::create('ad_batch_history',function(Blueprint $t){
+            $t->id();$t->integer('school_id');$t->integer('actor_id');$t->integer('student_id');$t->string('operation');$t->string('status');$t->string('stage')->nullable();
+        });
+        DB::table('klassen')->insert([['id'=>1,'schoolid'=>1,'klasnaam'=>'3A'],['id'=>2,'schoolid'=>2,'klasnaam'=>'1B']]);
+        foreach ([1=>'Archief',2=>'Correctie',3=>'AndereCampus',4=>'OudeActie',5=>'Handmatig'] as $id=>$name) {
+            DB::table('leerlingen')->insert(['id'=>$id,'schoolid'=>$id===3?2:1,'klasid'=>$id===3?2:1,'voornaam'=>$name,'naam'=>'Test','gebruikersnaam'=>'test.'.$id]);
+            DB::table('ad_batch_history')->insert(['id'=>$id,'school_id'=>$id===3?2:1,'actor_id'=>$id===5?9:0,
+                'student_id'=>$id,'operation'=>$id===2?'move':'archive','status'=>$id===2?'unconfirmed':'success','stage'=>'private-test']);
+        }
+        $output="AD_REPORT_AUDIT=1\r\nAD_REPORT_AUDIT=2\nAD_REPORT_AUDIT=3\nAD_REPORT_AUDIT=5\n";
+        $summary=\App\Services\NightlyReportDetails::ad($output,1);
+        self::assertStringContainsString("Geblokkeerd en gearchiveerd:\n• Archief Test — test.1 · 3A",$summary);
+        self::assertStringContainsString("Te controleren:\n• Correctie Test — test.2 · 3A · Klasgroep gecorrigeerd (niet bevestigd)",$summary);
+        foreach (['AndereCampus','OudeActie','Handmatig','private-test'] as $private) self::assertStringNotContainsString($private,$summary);
+        self::assertSame('',\App\Services\NightlyReportDetails::ad($output,2));
+        $detail=\App\Services\NightlyReport::formatSyncDetail('ad_sync',"Veiligheidsstop. AD: 0 accounts aangemaakt, 0 klascorrecties, 0 wachtwoordopties, 0 structuuronderdelen, 1 fouten of veiligheidsstops, 0 overgeslagen. Uitgeschreven: 2 in opvolging, 1 geblokkeerd en gearchiveerd.\n".$summary);
+        $presentation=\App\Services\NightlyReportDetails::presentation($detail);
+        self::assertContains(['label'=>'Geblokkeerd en gearchiveerd','value'=>'1'],$presentation['metrics']);
+        self::assertContains('Veiligheidsstop.',$presentation['notes']);
+        self::assertSame('Te controleren',$presentation['sections'][1]['title']);
+        Mail::assertNothingSent();Http::assertNothingSent();
+    }
+
     public function test_report_template_renders_and_escapes_results(): void
     {
         $item=['title'=>'Leerlingensynchronisatie','label'=>'Gelukt','timing'=>'Start 03:00','group'=>'ok','detail'=>'640 verwerkt <test>'];

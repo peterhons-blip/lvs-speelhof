@@ -17,11 +17,43 @@
 @foreach($items as $item)
 @php($color = ['ok'=>'#176344','attention'=>'#a02642','waiting'=>'#315e80'][$item['group']])
 <tr><td style="padding:18px 24px;border-bottom:1px solid #e1e8ef">
-<div style="font-size:13px;font-weight:bold;color:{{ $color }}">{{ $item['label'] }}</div>
-@if(count($items)>1)<h2 style="margin:6px 0;font-size:17px">{{ $item['title'] }}</h2>@endif
-<div style="font-size:13px;color:#516779;line-height:1.7">{{ $item['timing'] }}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+<td valign="top">@if(count($items)>1)<h2 style="margin:0 0 7px;font-size:17px">{{ $item['title'] }}</h2>@endif
+<div style="font-size:12px;color:#516779;line-height:1.7">{{ $item['timing'] }}</div></td>
+<td align="right" valign="top"><span style="display:inline-block;font-size:12px;font-weight:bold;color:{{ $color }};background:{{ ['ok'=>'#e8f5ee','attention'=>'#fce9ed','waiting'=>'#e8f0f8'][$item['group']] }};padding:6px 9px;border-radius:6px">{{ $item['label'] }}</span></td>
+</tr></table>
 @if($item['detail'])
-<div style="margin-top:9px;font-size:14px;line-height:1.6;white-space:pre-line;overflow-wrap:anywhere">{{ $item['detail'] }}</div>
+@php($presentation = \App\Services\NightlyReportDetails::presentation($item['detail']))
+@if($presentation['metrics'])
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:13px;border:1px solid #dfe8ee;border-radius:8px;overflow:hidden">
+@foreach(array_chunk($presentation['metrics'],2) as $pair)
+<tr>
+@foreach($pair as $metric)
+<td width="50%" valign="top" style="padding:10px 12px;border-bottom:1px solid #e6edf2;background:#f8fafc">
+<div style="font-size:12px;line-height:1.35;color:#516779">{{ $metric['label'] }}</div>
+<div style="margin-top:4px;font-size:21px;font-weight:bold;color:#15354e">{{ $metric['value'] }}</div>
+</td>
+@endforeach
+@if(count($pair)===1)<td width="50%" style="border-bottom:1px solid #e6edf2;background:#f8fafc">&nbsp;</td>@endif
+</tr>
+@endforeach
+</table>
+@endif
+@if($presentation['notes'])
+<div style="margin-top:12px;font-size:13px;line-height:1.55;color:#425b70">
+@foreach($presentation['notes'] as $note)<p style="margin:5px 0;white-space:pre-line;overflow-wrap:anywhere">{{ $note }}</p>@endforeach
+</div>
+@endif
+@foreach($presentation['sections'] as $section)
+@if($section['names'])
+<div style="margin-top:14px;padding:12px 14px;background:#f5f8fa;border-left:3px solid #759aad;border-radius:4px">
+<strong style="font-size:14px;color:#15354e">{{ $section['title'] }} ({{ count($section['names']) }})</strong>
+<ul style="padding-left:19px;margin:6px 0 0;font-size:14px;line-height:1.65;color:#19344b">
+@foreach($section['names'] as $name)<li style="margin:3px 0;overflow-wrap:anywhere">{{ $name }}</li>@endforeach
+</ul>
+</div>
+@endif
+@endforeach
 @endif
 </td></tr>
 @endforeach
