@@ -203,6 +203,94 @@ final class NightlyReportDetails
         return self::sections($groups);
     }
 
+
+    /** Celebration reports use only structured task markers and school-local names. */
+    public static function celebrations(string $task,string $output,int $school): string
+    {
+        if (SchoolContext::id()!==$school) return '';
+        $groups=[];$metrics=[];$notes=[];
+        if ($task==='birthdays') {
+            if (!preg_match('/^BIRTHDAY_REPORT_READY=1\r?$/m',$output)) return '';
+            preg_match_all('/^BIRTHDAY_REPORT=(leerling|user) ([1-9]\d*) (none|smartschool|email) (birthday|sent|failed|skipped|previous)\r?$/m',$output,$rows,PREG_SET_ORDER);
+            $candidates=[];$results=[];
+            foreach ($rows as [, $type,$id,$channel,$status]) {
+                if ($channel==='none' && $status==='birthday') $candidates[$type][(int)$id]=true;
+                elseif ($channel!=='none' && $status!=='birthday') $results[$type][(int)$id][$channel]=$status;
+            }
+            $labels=['sent'=>'verzonden volgens taak','failed'=>'niet bevestigd','skipped'=>'overgeslagen','previous'=>'eerder geregistreerd; geen nieuwe verzending'];
+            foreach (['leerling'=>'Jarige leerlingen','user'=>'Jarig personeel'] as $type=>$heading) {
+                $people=self::celebrationNames($type,array_keys($candidates[$type]??[]),$school);
+                $metrics[]=$heading.': '.count($people);
+                foreach ($people as $id=>$name) {
+                    $parts=[];
+                    foreach (['smartschool'=>'Smartschool','email'=>'E-mail'] as $channel=>$label) {
+                        if (isset($results[$type][$id][$channel])) $parts[]=$label.': '.$labels[$results[$type][$id][$channel]];
+                    }
+                    $groups[$heading][]=$name.' · '.($parts?implode('; ',$parts):'Geen verzendresultaat geregistreerd');
+                }
+            }
+            if (!$groups) $notes[]='Geen jarigen binnen de gecontroleerde groepen (18-jarigen apart).';
+        } elseif ($task==='becoming_18') {
+            if (!preg_match('/^AGE18_REPORT_READY=1\r?$/m',$output)) return '';
+            $actions=['advance_student'=>'Voorafbericht leerling','advance_coaccount'=>'Voorafberichten co-accounts',
+                'disable_coaccounts'=>'Co-accounts uitschakelen','adult_student_notice'=>'Bericht aan leerling',
+                'adult_secretariat_notice'=>'Uitnodiging secretariaat','overview_ss'=>'Overzicht Smartschool','overview_email'=>'Overzicht e-mail'];
+            preg_match_all('/^AGE18_REPORT=(0|[1-9]\d*) ([a-z_]+) (listed|confirmed|unconfirmed|skipped)\r?$/m',$output,$rows,PREG_SET_ORDER);
+            $candidates=[];$results=[];
+            foreach ($rows as [, $id,$action,$status]) {
+                $id=(int)$id;
+                if ($id>0 && in_array($action,['today','advance'],true) && $status==='listed') $candidates[$action][$id]=true;
+                elseif (isset($actions[$action]) && $status!=='listed' && (($id===0)===str_starts_with($action,'overview_'))) $results[$id][$action][]=$status;
+            }
+            foreach (['today'=>'Worden vandaag 18','advance'=>'Voorafwaarschuwingen'] as $kind=>$heading) {
+                $people=self::celebrationNames('leerling',array_keys($candidates[$kind]??[]),$school);
+                $metrics[]=$heading.': '.count($people);
+                $allowed=$kind==='today'?['disable_coaccounts','adult_student_notice','adult_secretariat_notice']:['advance_student','advance_coaccount'];
+                foreach ($people as $id=>$name) {
+                    $parts=[];
+                    foreach ($allowed as $action) if (isset($results[$id][$action])) {
+                        $parts[]=$actions[$action].': '.self::celebrationOutcome($results[$id][$action]);
+                    }
+                    $groups[$heading][]=$name.' · '.($parts?implode('; ',$parts):'Geen actie geregistreerd');
+                }
+            }
+            foreach (['overview_ss','overview_email'] as $action) if (isset($results[0][$action])) {
+                $notes[]=$actions[$action].': '.self::celebrationOutcome($results[0][$action]);
+            }
+            if (!$groups) $notes[]='Geen leerlingen vandaag 18 en geen voorafwaarschuwingen nodig.';
+            else $notes[]='Bevestigd volgens de actiehistoriek; kan eerder verwerkt zijn.';
+        }
+        return implode("\n",array_filter(array_merge($metrics,$notes,[self::sections($groups)])));
+    }
+
+    private static function celebrationOutcome(array $statuses): string
+    {
+        $parts=[];
+        foreach (['confirmed'=>'bevestigd','unconfirmed'=>'niet bevestigd','skipped'=>'niet uitgevoerd'] as $status=>$label) {
+            $count=count(array_filter($statuses,fn($s)=>$s===$status));
+            if ($count) $parts[]=(count($statuses)>1?$count.' ':'').$label;
+        }
+        return implode(', ',$parts);
+    }
+
+    private static function celebrationNames(string $type,array $ids,int $school): array
+    {
+        if (!$ids) return [];
+        $table=$type==='leerling'?'leerlingen':'users';
+        $last=$type==='leerling'?'naam':'name';
+        $query=DB::table($table.' as p')->where('p.schoolid',$school)->whereIn('p.id',$ids)
+            ->select('p.id','p.voornaam','p.'.$last.' as lastname')->orderBy('p.'.$last)->orderBy('p.voornaam');
+        if ($type==='leerling' && Schema::hasTable('klassen') && Schema::hasColumn('leerlingen','klasid')) {
+            $query->leftJoin('klassen as k',fn($j)=>$j->on('p.klasid','=','k.id')->on('p.schoolid','=','k.schoolid'))->addSelect('k.klasnaam');
+        }
+        $people=[];
+        foreach ($query->get() as $row) {
+            $name=self::label(trim($row->voornaam.' '.$row->lastname));
+            $people[$row->id]=($name?:'Naam niet beschikbaar').(!empty($row->klasnaam)?' · '.self::label($row->klasnaam):'');
+        }
+        return $people;
+    }
+
     /** Presentation of already filtered summaries. No HTML is accepted. */
     public static function presentation(string $detail): array
     {

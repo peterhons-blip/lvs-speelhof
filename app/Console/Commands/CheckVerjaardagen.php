@@ -69,6 +69,7 @@ class CheckVerjaardagen extends Command
             return self::SUCCESS;
         }
 
+        if (!$test) $this->line('BIRTHDAY_REPORT_READY=1');
         if (($only === '' || $only === 'leerlingen') && $settings['students_enabled'] === '1') {
             $query = Leerling::query()->where('active', 1)
                 ->whereMonth('geboortedatum', $today->month)->whereDay('geboortedatum', $today->day);
@@ -103,12 +104,18 @@ class CheckVerjaardagen extends Command
         return self::SUCCESS;
     }
 
+    private function reportBirthday(string $type,int $id,string $channel,string $status): void
+    {
+        $this->line("BIRTHDAY_REPORT=$type $id $channel $status");
+    }
+
     private function deliver(BirthdaySettings $service, array $settings, string $type, int $id,
         int $schoolId, string $date, Carbon $today, $birthdate, string $first, string $last,
         string $schoolName, string $username, string $email, $school, bool $test, string $override): void
     {
         $age = $birthdate ? (int) Carbon::parse($birthdate)->diffInYears($today) : null;
         if ($age === 18) return; // 18-jarigen: aparte privacy- en co-accountprocedure
+        if (!$test) $this->reportBirthday($type,$id,'none','birthday');
         $suffix = $type === 'leerling' ? 'students' : 'staff';
         $vars = ['voornaam' => $first, 'naam' => $last, 'school' => $schoolName, 'leeftijd' => $age ?? ''];
         $subject = $service->render($settings['subject_'.$suffix], $vars);
@@ -124,6 +131,7 @@ class CheckVerjaardagen extends Command
             if ($test && $override !== '' && $channel === 'smartschool') $recipient = $override;
             if (trim($recipient) === '' || ($channel === 'email' && ! filter_var($recipient, FILTER_VALIDATE_EMAIL))) {
                 $this->warn('Overgeslagen: '.$type.' #'.$id.' mist geldig '.$channel.'-adres.');
+                if (!$test) $this->reportBirthday($type,$id,$channel,'skipped');
                 continue;
             }
             if ($test) {
@@ -132,10 +140,12 @@ class CheckVerjaardagen extends Command
             }
             if ($channel === 'email' && in_array(\App\Services\SchoolConnections::transport(), ['log', 'array'], true)) {
                 $this->warn('E-mail uitgeschakeld: configureer eerst een echte mailtransport.');
+                $this->reportBirthday($type,$id,$channel,'skipped');
                 continue;
             }
             if (! $service->claim($schoolId, $type, $id, $date, $channel)) {
                 $this->line('Overgeslagen: al verwerkt voor '.$type.' #'.$id.' via '.$channel.'.');
+                $this->reportBirthday($type,$id,$channel,'previous');
                 continue;
             }
             try {
@@ -149,12 +159,14 @@ class CheckVerjaardagen extends Command
                 }
                 $service->finish($schoolId, $type, $id, $date, $channel, true);
                 $this->info(ucfirst($type).': verstuurd naar '.$recipient.' via '.$channel);
+                $this->reportBirthday($type,$id,$channel,'sent');
             } catch (\Throwable $error) {
                 // Uncertain outcomes must never retry automatically, to prevent duplicate birthday messages.
                 $service->finish($schoolId, $type, $id, $date, $channel, false, $error->getMessage());
                 Log::error('Verjaardagsbericht mislukt', ['type' => $type, 'id' => $id,
                     'schoolid' => $schoolId, 'channel' => $channel, 'error' => $error->getMessage()]);
                 $this->error('Verzenden mislukt voor '.$type.' #'.$id.' via '.$channel.'.');
+                $this->reportBirthday($type,$id,$channel,'failed');
             }
         }
     }
