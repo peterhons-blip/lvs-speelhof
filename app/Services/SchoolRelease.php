@@ -55,7 +55,7 @@ final class SchoolRelease
 
     public static function save(int $id,int $actor,string $mode,bool $sync,bool $jobs,bool $messages): void
     {
-        abort_unless($id>=1 && SchoolContext::mayManagePlatform($actor),403);
+        abort_unless($id>=1 && SchoolContext::mayActForPlatform($actor),403);
         if ($id===1) {
             abort_unless($mode==='active' && self::ready(),403);
             DB::transaction(function()use($actor,$sync,$jobs,$messages){

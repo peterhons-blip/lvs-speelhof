@@ -186,17 +186,23 @@ final class SchoolPortalSettings
 
     public function sync(): array
     {
-        $row=Schema::hasTable('school_sync_settings')?DB::table('school_sync_settings')->where('school_id',SchoolContext::id())->first():null;
-        if (!$row && SchoolContext::id()===1) return [
-            'groups'=>StaffSyncSources::active(['Leerkrachten Atheneum Sint-Truiden'=>'leerkracht','Administratie Campus Speelhof'=>'administratie']),
+        return $this->syncForSchool(SchoolContext::id());
+    }
+
+    /** Explicit target for platform configuration; never change the request's school context. */
+    public function syncForSchool(int $school): array
+    {
+        $row=Schema::hasTable('school_sync_settings')?DB::table('school_sync_settings')->where('school_id',$school)->first():null;
+        if (!$row && $school===1) return [
+            'groups'=>StaffSyncSources::active(['Leerkrachten Atheneum Sint-Truiden'=>'leerkracht','Administratie Campus Speelhof'=>'administratie'],$school),
             'min_teachers'=>80,'min_administration'=>10,'min_total'=>100,'class_codes'=>[],
             'student_email_domain'=>'atheneumsinttruiden.be','service_accounts'=>['ict','lvs','bib','beleid'],
         ];
         if (!$row || !$row->teacher_group || !$row->administration_group || $row->teacher_group===$row->administration_group) throw new RuntimeException('Personeelsgroepen zijn niet eenduidig geconfigureerd.');
         $classes=self::splitIdentifiers($row->student_class_codes);
-        if (!$classes && SchoolContext::id()!==1) throw new RuntimeException('Geen gecontroleerde lijst met leerlingklassen voor deze school.');
+        if (!$classes && $school!==1) throw new RuntimeException('Geen gecontroleerde lijst met leerlingklassen voor deze school.');
         return [
-            'groups'=>StaffSyncSources::active([$row->teacher_group=>'leerkracht',$row->administration_group=>'administratie']),
+            'groups'=>StaffSyncSources::active([$row->teacher_group=>'leerkracht',$row->administration_group=>'administratie'],$school),
             'min_teachers'=>(int)$row->min_teachers,'min_administration'=>(int)$row->min_administration,'min_total'=>(int)$row->min_total,
             'class_codes'=>$classes,'student_email_domain'=>$row->student_email_domain,
             'service_accounts'=>array_map('mb_strtolower',self::splitIdentifiers($row->service_accounts)),

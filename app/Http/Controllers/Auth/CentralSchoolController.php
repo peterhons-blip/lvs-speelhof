@@ -63,7 +63,9 @@ final class CentralSchoolController extends Controller
             $target=(int)$request->session()->get('ss_user.school_id');
             $destination=$request->input('platform_destination','index');
             abort_unless(in_array($destination,['index','smartschool','smtp','report'],true),422);
-            abort_unless(Central::switchTo($request,1),403);
+            if (\App\Services\SchoolContext::platformActor($request,app(\App\Services\LibraryAccess::class))===null) {
+                abort_unless(Central::switchTo($request,1),403);
+            }
             return match($destination) {
                 'smartschool','smtp'=>redirect()->route('platform.connections',[$target,$destination]),
                 'report'=>redirect()->route('platform.schools.edit',$target)->withFragment('rapportage'),

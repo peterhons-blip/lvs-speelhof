@@ -54,7 +54,7 @@ class ManagementDashboardController extends Controller
             $sections = array_values(array_filter($sections, fn($section) => $section['route'] !== 'beheer.sent-items.index'));
         }
 
-        if (!$request->session()->has('portal_preview') && $access->role($request)==='ict_coordinator' && \App\Services\SchoolContext::mayManagePlatform($access->staffId($request)??0)) {
+        if (\App\Services\SchoolContext::platformActor($request,$access)!==null) {
             $sections[]=['route'=>'platform.schools.index','title'=>'Platformbeheer · Scholen','description'=>'Schoolconfiguratie, modules en koppelingen voorbereiden.','icon'=>'settings'];
         }
 

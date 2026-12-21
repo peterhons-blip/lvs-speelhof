@@ -984,7 +984,7 @@ final class CentralSchoolLoginTest extends TestCase
             ->post(self::ORIGIN.'/scholen-kiezen/1',['_token'=>'csrf','platform_management'=>1])->assertForbidden();
     }
 
-    public function test_linked_admin_manages_only_active_campus_connections_without_switching(): void
+    public function test_linked_primary_admin_manages_connections_without_switching(): void
     {
         $this->assertCampusConnections(false);
     }
@@ -1005,12 +1005,16 @@ final class CentralSchoolLoginTest extends TestCase
             ->assertSee('href="'.$base.'smartschool"',false)->assertSee('href="'.$base.'smtp"',false)
             ->assertDontSee('name="platform_destination"',false);
         foreach (['smartschool','smtp'] as $kind) {
-            $this->get($base.$kind)->assertOk()->assertSee('Terug naar beheer')
+            $this->get($base.$kind)->assertOk()->assertSee($direct?'Terug naar beheer':'Terug naar scholen')
                 ->assertSee('action="'.$base.$kind.'"',false)->assertSessionHas('ss_user.school_id',2);
             $foreign=self::ORIGIN.'/platform/scholen/1/koppeling/'.$kind;
-            $this->get($foreign)->assertForbidden();
-            $this->post($foreign,['_token'=>'csrf'])->assertForbidden();
-            $this->post($foreign.'/test',['_token'=>'csrf'])->assertForbidden();
+            if ($direct) {
+                $this->get($foreign)->assertForbidden();
+                $this->post($foreign,['_token'=>'csrf'])->assertForbidden();
+                $this->post($foreign.'/test',['_token'=>'csrf'])->assertForbidden();
+            } else {
+                $this->get($foreign)->assertOk()->assertSessionHas('ss_user.school_id',2);
+            }
         }
         $this->post($base.'smtp',['_token'=>'csrf','host'=>'smtp.example.be','port'=>587,'scheme'=>'smtp',
             'username'=>'school','password'=>'synthetic-mail-password','from_name'=>'School','from_address'=>'school@example.be'])
@@ -1019,7 +1023,7 @@ final class CentralSchoolLoginTest extends TestCase
             'redirect_uri'=>self::CALLBACK,'client_id'=>'client-b','client_secret'=>'synthetic-client-secret',
             'wsdl'=>'https://test-b.smartschool.be/Webservices/V3?wsdl','accesscode'=>'synthetic-soap','identifier'=>'username'])
             ->assertRedirect($base.'smartschool')->assertSessionHas('ss_user.school_id',2);
-        self::assertSame(2,DB::table('school_connections')->where('school_id',2)->where('updated_by',22)->count());
+        self::assertSame(2,DB::table('school_connections')->where('school_id',2)->where('updated_by',$direct?22:11)->count());
         self::assertSame(0,DB::table('school_connections')->where('school_id',1)->count());
         config(['portal_tenancy.platform_admin_ids'=>'']);
         $this->get($base.'smtp')->assertForbidden();
@@ -1061,9 +1065,89 @@ final class CentralSchoolLoginTest extends TestCase
             ->assertSee(route('beheer.performance.index'))->assertSee(route('beheer.backups.index'));
         $this->get(self::ORIGIN.'/beheer/systeemprestaties')->assertOk()->assertViewIs('beheer.performance');
         $this->get(self::ORIGIN.'/beheer')->assertOk()->assertSee('Systeemprestaties')->assertSee('Back-ups');
-        $this->get(self::ORIGIN.'/platform/scholen')->assertForbidden();
+        $this->get(self::ORIGIN.'/platform/scholen')->assertOk();
         self::assertSame(2,session('ss_user.school_id'));
         self::assertFalse(SchoolContext::mayViewPlatformOperations(22));
+    }
+
+    public function test_platform_management_keeps_linked_ict_campus_and_audits_primary_actor(): void
+    {
+        DB::table('users')->where('id',22)->update(['groupId'=>1]);
+        \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
+        $linked=\App\Services\StaffSchoolLinks::resolve($this->identity(1),2);
+        $this->withSession(['ss_user'=>$linked,'_token'=>'csrf'])
+            ->get(self::ORIGIN.'/__central/dashboard')->assertOk()
+            ->assertSee('href="'.self::ORIGIN.'/platform/scholen"',false)
+            ->assertDontSee('name="platform_management"',false);
+        foreach (['/platform/scholen','/platform/scholen/accounts','/platform/scholen/1/instellen'] as $path) {
+            $this->get(self::ORIGIN.$path)->assertOk()
+                ->assertSessionHas('ss_user.school_id',2)->assertSessionHas('ss_user.local_staff_id',22)
+                ->assertSessionHas('ss_user.link_uuid',$linked['link_uuid']);
+        }
+        // An older cached navigation form must not silently switch the active campus either.
+        $this->post(self::ORIGIN.'/scholen-kiezen/1',['_token'=>'csrf','platform_management'=>1])
+            ->assertRedirect(self::ORIGIN.'/platform/scholen')->assertSessionHas('ss_user.school_id',2);
+        $this->post(self::ORIGIN.'/platform/scholen/1/instellen',[
+            '_token'=>'csrf','school_name'=>'Nieuwe testschool','portal_name'=>'Nieuw portaal',
+            'campus'=>'Nieuwe campus','city'=>'Teststad','school_id'=>2,
+        ])->assertRedirect(self::ORIGIN.'/platform/scholen/1/instellen')
+            ->assertSessionHas('ss_user.school_id',2)->assertSessionHas('ss_user.local_staff_id',22);
+        $this->assertDatabaseHas('school_portal_settings',['school_id'=>1,'school_name'=>'Nieuwe testschool','updated_by'=>11]);
+        $this->assertDatabaseHas('school_portal_settings',['school_id'=>2,'school_name'=>'Testschool B']);
+        $this->assertDatabaseHas('school_portal_audit',['school_id'=>1,'event'=>'branding_saved','actor_id'=>11]);
+        (require database_path('migrations/2026_12_16_220000_create_school_releases.php'))->up();
+        $this->post(self::ORIGIN.'/platform/scholen/1/status',[
+            '_token'=>'csrf','stage'=>'active','confirm_release'=>'1','sync_enabled'=>1,
+            'jobs_enabled'=>1,'messages_enabled'=>1,
+        ])->assertRedirect(self::ORIGIN.'/platform/scholen#school-1')->assertSessionHas('ss_user.school_id',2);
+        $this->assertDatabaseHas('school_releases',['school_id'=>1,'mode'=>'active','updated_by'=>11]);
+        $this->assertDatabaseHas('school_portal_audit',['school_id'=>1,'event'=>'stage_active','actor_id'=>11]);
+        $this->get(self::ORIGIN.'/__central/context')->assertJsonPath('school',2)->assertJsonPath('identity.local_staff_id',22);
+        self::assertFalse(SchoolContext::mayManagePlatform(11));
+        self::assertFalse(SchoolContext::mayActForPlatform(11));
+        Http::assertNothingSent();
+    }
+
+    public function test_platform_primary_settings_use_explicit_target_not_active_campus(): void
+    {
+        (require database_path('migrations/2026_12_08_050000_create_school_sync_settings.php'))->up();
+        foreach ([1=>'Alpha',2=>'Beta'] as $id=>$name) {
+            DB::table('school_sync_settings')->insert(['school_id'=>$id,'teacher_group'=>$name.' teachers',
+                'administration_group'=>$name.' admin','min_teachers'=>10,'min_administration'=>2,'min_total'=>12,
+                'student_class_codes'=>$name.' class','student_email_domain'=>'example.be','service_accounts'=>'test-service']);
+        }
+        DB::table('users')->where('id',22)->update(['groupId'=>1]);
+        \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
+        $linked=\App\Services\StaffSchoolLinks::resolve($this->identity(1),2);
+        $this->withSession(['ss_user'=>$linked,'_token'=>'csrf'])
+            ->get(self::ORIGIN.'/platform/scholen/1/instellen')->assertOk()
+            ->assertSee('Alpha teachers')->assertDontSee('Beta teachers')
+            ->assertSee('Wissel via de campuskeuze naar deze school om het lokale synchronisatiebeheer te openen.')
+            ->assertSessionHas('ss_user.school_id',2);
+        self::assertSame(['Beta teachers'=>'leerkracht','Beta admin'=>'administratie'],app(\App\Services\SchoolPortalSettings::class)->sync()['groups']);
+        self::assertSame(['Alpha teachers'=>'leerkracht','Alpha admin'=>'administratie'],app(\App\Services\SchoolPortalSettings::class)->syncForSchool(1)['groups']);
+        Http::assertNothingSent();
+    }
+
+    public function test_platform_management_from_linked_campus_requires_current_allowlist_and_ict_role(): void
+    {
+        DB::table('users')->where('id',22)->update(['groupId'=>1]);
+        \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
+        $linked=\App\Services\StaffSchoolLinks::resolve($this->identity(1),2);
+        $url=self::ORIGIN.'/platform/scholen/1/instellen';
+        $this->withSession(['ss_user'=>$linked,'_token'=>'csrf'])->get($url)->assertOk();
+        config(['portal_tenancy.platform_admin_ids'=>'22']);
+        $this->get($url)->assertForbidden();
+        $this->post($url,['_token'=>'csrf','school_name'=>'Wrong'])->assertForbidden();
+        config(['portal_tenancy.platform_admin_ids'=>'11']);
+        DB::table('users')->where('id',22)->update(['groupId'=>2]);
+        $this->get($url)->assertForbidden();
+        $this->post($url,['_token'=>'csrf','school_name'=>'Wrong'])->assertForbidden();
+        DB::table('users')->where('id',22)->update(['groupId'=>1]);
+        $this->withSession(['ss_user'=>$this->identity(2)])->get($url)->assertForbidden();
+        $this->post($url,['_token'=>'csrf','school_name'=>'Wrong'])->assertForbidden();
+        $this->assertDatabaseMissing('school_portal_settings',['school_id'=>1]);
+        Http::assertNothingSent();
     }
 
     public function test_direct_secondary_ict_cannot_view_shared_server_status_or_see_links(): void

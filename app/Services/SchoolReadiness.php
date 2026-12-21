@@ -25,10 +25,10 @@ final class SchoolReadiness
         $sync=Schema::hasTable('school_sync_settings')?DB::table('school_sync_settings')->where('school_id',$id)->first():null;
         $smtp=SchoolConnections::saved($id,'smtp')!==null;
         $allOfficial=false;
-        if ($id===1 && SchoolContext::id()===1) {
+        if ($id===1) {
             $smtp=$smtp || (config('mail.default')==='smtp' && filled(config('mail.mailers.smtp.host')) && filled(config('mail.from.address')));
             try {
-                $active=app(SchoolPortalSettings::class)->sync();
+                $active=app(SchoolPortalSettings::class)->syncForSchool(1);
                 $sync=(object)($active+[
                     'teacher_group'=>array_search('leerkracht',$active['groups'],true) ?: null,
                     'administration_group'=>array_search('administratie',$active['groups'],true) ?: null,
@@ -60,7 +60,7 @@ final class SchoolReadiness
         $cfg=SchoolConnections::saved($id,'smartschool');
         $sync=Schema::hasTable('school_sync_settings')?DB::table('school_sync_settings')->where('school_id',$id)->first():null;
         if ($id===1) {
-            $active=app(SchoolPortalSettings::class)->sync();
+            $active=app(SchoolPortalSettings::class)->syncForSchool(1);
             $sync=(object)['teacher_group'=>array_search('leerkracht',$active['groups'],true),
                 'administration_group'=>array_search('administratie',$active['groups'],true),
                 'service_accounts'=>implode("\n",$active['service_accounts']),'student_class_codes'=>'',

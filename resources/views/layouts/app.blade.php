@@ -65,7 +65,7 @@
                 @if(!session('portal_preview') && app(\App\Services\LibraryAccess::class)->role(request()) === 'ict_coordinator')
                     @include('partials.portal-preview-picker')
                 @endif
-                @if(!session('portal_preview') && app(\App\Services\LibraryAccess::class)->role(request())==='ict_coordinator' && \App\Services\SchoolContext::mayManagePlatform(app(\App\Services\LibraryAccess::class)->staffId(request())??0))
+                @if(\App\Services\SchoolContext::platformActor(request(),app(\App\Services\LibraryAccess::class))!==null)
                     <a href="{{ route('platform.schools.index') }}" class="portal-logout portal-platform-link" @if(request()->routeIs('platform.*') && !request()->routeIs('platform.connections')) aria-current="page" @endif>Platformbeheer</a>
                 @elseif(\App\Services\CentralSchoolSession::canReturnToPlatform(request()))
                     <form method="post" action="{{ route('central.schools.select',1) }}">

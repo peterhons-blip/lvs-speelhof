@@ -9,7 +9,7 @@ class PlatformStaffGroups
     /** Configured school, never a context switch or a deployment. */
     public function groups(int $school): array
     {
-        if ($school===1) return app(SchoolPortalSettings::class)->sync()['groups'];
+        if ($school===1) return app(SchoolPortalSettings::class)->syncForSchool(1)['groups'];
         $sync=DB::table('school_sync_settings')->where('school_id',$school)->first();
         if (!$sync || !$sync->teacher_group || !$sync->administration_group) throw new \RuntimeException('Configureer de hoofdgroepen eerst.');
         return StaffSyncSources::active([$sync->teacher_group=>'leerkracht',$sync->administration_group=>'administratie'],$school);

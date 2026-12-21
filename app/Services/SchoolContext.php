@@ -112,6 +112,35 @@ final class SchoolContext
             && mb_strtolower($primary['groupname'])===mb_strtolower(LibraryAccess::ROLES['ict_coordinator']);
     }
 
+    /**
+     * Global platform authority is separate from the active campus's local permissions.
+     * Only the independently authenticated, still-authorized primary ICT account can
+     * administer the platform; a derived primary account never grants this authority.
+     */
+    public static function platformActor(Request $request, LibraryAccess $access): ?int
+    {
+        if (!$request->hasSession() || $request->session()->has('portal_preview')
+            || $access->role($request)!=='ict_coordinator') return null;
+        $staffId=$access->staffId($request)??0;
+        if ($staffId<1) return null;
+        if (self::mayManagePlatform($staffId)) return $staffId;
+        if (LocalSchoolDemo::enabled() || !config('portal_tenancy.enabled') || self::id()<=1
+            || $request->session()->get('ss_user.school_id')!==self::id()
+            || $request->session()->get('ss_user.local_staff_id')!==$staffId
+            || !CentralSchoolSession::canReturnToPlatform($request)) return null;
+        $primary=CentralSchoolSession::account($request,1);
+        return $primary!==null && !isset($primary['link_uuid']) ? $primary['local_staff_id'] : null;
+    }
+
+    /** Service-level check for explicit platform operations, without granting local school-1 rights. */
+    public static function mayActForPlatform(int $actor): bool
+    {
+        if (self::mayManagePlatform($actor)) return true;
+        $request=request();
+        return $actor>0 && $request->routeIs('platform.*')
+            && self::platformActor($request,app(LibraryAccess::class))===$actor;
+    }
+
     public static function mayManagePlatform(int $staffId): bool
     {
         if (self::id()!==1 || $staffId<1 || (request()->hasSession() && request()->session()->has('ss_user.link_uuid'))) return false;
