@@ -989,7 +989,7 @@ final class CentralSchoolLoginTest extends TestCase
         $this->assertCampusConnections(false);
     }
 
-    public function test_direct_linked_ict_manages_only_active_campus_connections(): void
+    public function test_direct_linked_platform_admin_manages_connections_without_switching(): void
     {
         $this->assertCampusConnections(true);
     }
@@ -1005,16 +1005,10 @@ final class CentralSchoolLoginTest extends TestCase
             ->assertSee('href="'.$base.'smartschool"',false)->assertSee('href="'.$base.'smtp"',false)
             ->assertDontSee('name="platform_destination"',false);
         foreach (['smartschool','smtp'] as $kind) {
-            $this->get($base.$kind)->assertOk()->assertSee($direct?'Terug naar beheer':'Terug naar scholen')
+            $this->get($base.$kind)->assertOk()->assertSee('Terug naar scholen')
                 ->assertSee('action="'.$base.$kind.'"',false)->assertSessionHas('ss_user.school_id',2);
             $foreign=self::ORIGIN.'/platform/scholen/1/koppeling/'.$kind;
-            if ($direct) {
-                $this->get($foreign)->assertForbidden();
-                $this->post($foreign,['_token'=>'csrf'])->assertForbidden();
-                $this->post($foreign.'/test',['_token'=>'csrf'])->assertForbidden();
-            } else {
-                $this->get($foreign)->assertOk()->assertSessionHas('ss_user.school_id',2);
-            }
+            $this->get($foreign)->assertOk()->assertSessionHas('ss_user.school_id',2);
         }
         $this->post($base.'smtp',['_token'=>'csrf','host'=>'smtp.example.be','port'=>587,'scheme'=>'smtp',
             'username'=>'school','password'=>'synthetic-mail-password','from_name'=>'School','from_address'=>'school@example.be'])
@@ -1023,7 +1017,7 @@ final class CentralSchoolLoginTest extends TestCase
             'redirect_uri'=>self::CALLBACK,'client_id'=>'client-b','client_secret'=>'synthetic-client-secret',
             'wsdl'=>'https://test-b.smartschool.be/Webservices/V3?wsdl','accesscode'=>'synthetic-soap','identifier'=>'username'])
             ->assertRedirect($base.'smartschool')->assertSessionHas('ss_user.school_id',2);
-        self::assertSame(2,DB::table('school_connections')->where('school_id',2)->where('updated_by',$direct?22:11)->count());
+        self::assertSame(2,DB::table('school_connections')->where('school_id',2)->where('updated_by',11)->count());
         self::assertSame(0,DB::table('school_connections')->where('school_id',1)->count());
         config(['portal_tenancy.platform_admin_ids'=>'']);
         $this->get($base.'smtp')->assertForbidden();
@@ -1039,7 +1033,7 @@ final class CentralSchoolLoginTest extends TestCase
         $this->get($base.'smtp')->assertForbidden();
         \App\Services\StaffSchoolLinks::link($values,11);
         $this->get($base.'smtp')->assertOk();
-        $this->get(self::ORIGIN.'/platform/scholen')->assertForbidden();
+        $this->get(self::ORIGIN.'/platform/scholen')->assertOk();
         foreach ([11,22] as $id) {
             DB::table('users')->where('id',$id)->update(['groupId'=>2]);
             $this->get($base.'smartschool')->assertForbidden();
@@ -1144,9 +1138,75 @@ final class CentralSchoolLoginTest extends TestCase
         $this->get($url)->assertForbidden();
         $this->post($url,['_token'=>'csrf','school_name'=>'Wrong'])->assertForbidden();
         DB::table('users')->where('id',22)->update(['groupId'=>1]);
+        config(['portal_tenancy.platform_admin_ids'=>'22']);
         $this->withSession(['ss_user'=>$this->identity(2)])->get($url)->assertForbidden();
         $this->post($url,['_token'=>'csrf','school_name'=>'Wrong'])->assertForbidden();
         $this->assertDatabaseMissing('school_portal_settings',['school_id'=>1]);
+        Http::assertNothingSent();
+    }
+
+    public function test_direct_secondary_platform_admin_retains_campus_and_primary_audit_identity(): void
+    {
+        DB::table('users')->where('id',22)->update(['groupId'=>1]);
+        \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
+        $base=self::ORIGIN.'/platform/scholen';
+        $this->withSession(['ss_user'=>$this->identity(2),'_token'=>'csrf'])
+            ->get(self::ORIGIN.'/__central/dashboard')->assertOk()
+            ->assertSee('href="'.$base.'"',false)->assertDontSee('name="platform_management"',false);
+        foreach (['','/accounts','/1/instellen'] as $path) {
+            $this->get($base.$path)->assertOk()->assertSessionHas('ss_user.school_id',2)
+                ->assertSessionHas('ss_user.local_staff_id',22)->assertSessionMissing('ss_user.link_uuid');
+        }
+        $this->post($base.'/standaard',['default_school_id'=>1])->assertStatus(419);
+        $this->assertDatabaseCount('platform_login_settings',0);
+        $this->post($base.'/standaard',['_token'=>'csrf','default_school_id'=>1])
+            ->assertRedirect($base)->assertSessionHas('ss_user.school_id',2);
+        $this->assertDatabaseHas('platform_login_settings',['id'=>1,'default_school_id'=>1,'updated_by'=>11]);
+        $this->assertDatabaseHas('school_portal_audit',['school_id'=>1,'event'=>'default_school_saved','actor_id'=>11]);
+        $this->get(self::ORIGIN.'/__central/context')->assertJsonPath('school',2)->assertJsonPath('identity.local_staff_id',22);
+        self::assertFalse(SchoolContext::mayManagePlatform(11));
+        self::assertFalse(SchoolContext::mayActForPlatform(11));
+        // A deliberate switch to the linked primary ICT account also retains platform access,
+        // without granting the old implicit school-1-only operations.
+        $this->post(self::ORIGIN.'/scholen-kiezen/1',['_token'=>'csrf','linked_switch'=>1])
+            ->assertRedirect()->assertSessionHas('ss_user.school_id',1)->assertSessionHas('ss_user.local_staff_id',11);
+        $this->app->forgetScopedInstances();
+        $this->get($base)->assertOk()->assertSessionHas('ss_user.link_uuid');
+        self::assertFalse(SchoolContext::mayManagePlatform(11));
+        Http::assertNothingSent();
+    }
+
+    public function test_direct_secondary_platform_admin_access_is_revoked_on_every_request(): void
+    {
+        DB::table('users')->where('id',22)->update(['groupId'=>1]);
+        $values=$this->installLinks();
+        $base=self::ORIGIN.'/platform/scholen';
+        $this->withSession(['ss_user'=>$this->identity(2),'_token'=>'csrf']);
+        $this->get($base)->assertForbidden();
+        \App\Services\StaffSchoolLinks::link($values,11);
+        $this->get($base)->assertOk();
+        $reject=function()use($base){
+            $this->get($base)->assertForbidden();
+            $this->post($base.'/standaard',['_token'=>'csrf','default_school_id'=>1])->assertForbidden();
+        };
+        config(['portal_tenancy.platform_admin_ids'=>'22']);
+        $reject();
+        config(['portal_tenancy.platform_admin_ids'=>'11']);
+        foreach ([11,22] as $id) {
+            DB::table('users')->where('id',$id)->update(['groupId'=>2]);
+            $reject();
+            DB::table('users')->where('id',$id)->update(['groupId'=>1]);
+        }
+        foreach (['allowed_login','smartschool_active'] as $field) {
+            DB::table('users')->where('id',11)->update([$field=>0]);
+            $reject();
+            DB::table('users')->where('id',11)->update([$field=>1]);
+        }
+        DB::table('staff_school_links')->where('school_id',1)->update(['fingerprint'=>str_repeat('0',64)]);
+        $reject();
+        \App\Services\StaffSchoolLinks::unlink(DB::table('staff_school_links')->value('person_uuid'),11);
+        $reject();
+        $this->assertDatabaseCount('platform_login_settings',0);
         Http::assertNothingSent();
     }
 

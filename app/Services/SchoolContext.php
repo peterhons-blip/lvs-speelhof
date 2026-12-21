@@ -113,9 +113,9 @@ final class SchoolContext
     }
 
     /**
-     * Global platform authority is separate from the active campus's local permissions.
-     * Only the independently authenticated, still-authorized primary ICT account can
-     * administer the platform; a derived primary account never grants this authority.
+     * Global platform authority is separate from school-local permissions.
+     * A current, directly authenticated ICT account may use its explicitly linked
+     * primary ICT identity on the allowlist. Revalidate the root and every link.
      */
     public static function platformActor(Request $request, LibraryAccess $access): ?int
     {
@@ -124,12 +124,21 @@ final class SchoolContext
         $staffId=$access->staffId($request)??0;
         if ($staffId<1) return null;
         if (self::mayManagePlatform($staffId)) return $staffId;
-        if (LocalSchoolDemo::enabled() || !config('portal_tenancy.enabled') || self::id()<=1
+        if (LocalSchoolDemo::enabled() || !config('portal_tenancy.enabled') || !StaffSchoolLinks::ready()
             || $request->session()->get('ss_user.school_id')!==self::id()
-            || $request->session()->get('ss_user.local_staff_id')!==$staffId
-            || !CentralSchoolSession::canReturnToPlatform($request)) return null;
+            || $request->session()->get('ss_user.local_staff_id')!==$staffId) return null;
+
+        $current=$request->session()->get('ss_user');
+        $verified=CentralSchoolSession::verifiedStaff($current);
+        if (!$verified || mb_strtolower($verified['groupname'])!==mb_strtolower(LibraryAccess::ROLES['ict_coordinator'])) return null;
+        // A linked teacher must never acquire platform rights by switching to an ICT account.
+        $root=isset($current['link_uuid']) ? CentralSchoolSession::verifiedStaff($current['link_origin']??[]) : $verified;
+        if (!$root || isset($root['link_uuid'])
+            || mb_strtolower($root['groupname'])!==mb_strtolower(LibraryAccess::ROLES['ict_coordinator'])) return null;
         $primary=CentralSchoolSession::account($request,1);
-        return $primary!==null && !isset($primary['link_uuid']) ? $primary['local_staff_id'] : null;
+        return $primary!==null && self::isPlatformAdminId($primary['local_staff_id'])
+            && mb_strtolower($primary['groupname'])===mb_strtolower(LibraryAccess::ROLES['ict_coordinator'])
+            ? $primary['local_staff_id'] : null;
     }
 
     /** Service-level check for explicit platform operations, without granting local school-1 rights. */
