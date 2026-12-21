@@ -1095,9 +1095,37 @@ final class CentralSchoolLoginTest extends TestCase
         $this->assertDatabaseHas('school_portal_settings',['school_id'=>1,'school_name'=>'Nieuwe testschool','updated_by'=>11]);
         $this->assertDatabaseHas('school_portal_settings',['school_id'=>2,'school_name'=>'Testschool B']);
         $this->assertDatabaseHas('school_portal_audit',['school_id'=>1,'event'=>'branding_saved','actor_id'=>11]);
+        (require database_path('migrations/2026_12_16_220000_create_school_releases.php'))->up();
+        $this->post(self::ORIGIN.'/platform/scholen/1/status',[
+            '_token'=>'csrf','stage'=>'active','confirm_release'=>'1','sync_enabled'=>1,
+            'jobs_enabled'=>1,'messages_enabled'=>1,
+        ])->assertRedirect(self::ORIGIN.'/platform/scholen#school-1')->assertSessionHas('ss_user.school_id',2);
+        $this->assertDatabaseHas('school_releases',['school_id'=>1,'mode'=>'active','updated_by'=>11]);
+        $this->assertDatabaseHas('school_portal_audit',['school_id'=>1,'event'=>'stage_active','actor_id'=>11]);
         $this->get(self::ORIGIN.'/__central/context')->assertJsonPath('school',2)->assertJsonPath('identity.local_staff_id',22);
         self::assertFalse(SchoolContext::mayManagePlatform(11));
         self::assertFalse(SchoolContext::mayActForPlatform(11));
+        Http::assertNothingSent();
+    }
+
+    public function test_platform_primary_settings_use_explicit_target_not_active_campus(): void
+    {
+        (require database_path('migrations/2026_12_08_050000_create_school_sync_settings.php'))->up();
+        foreach ([1=>'Alpha',2=>'Beta'] as $id=>$name) {
+            DB::table('school_sync_settings')->insert(['school_id'=>$id,'teacher_group'=>$name.' teachers',
+                'administration_group'=>$name.' admin','min_teachers'=>10,'min_administration'=>2,'min_total'=>12,
+                'student_class_codes'=>$name.' class','student_email_domain'=>'example.be','service_accounts'=>'test-service']);
+        }
+        DB::table('users')->where('id',22)->update(['groupId'=>1]);
+        \App\Services\StaffSchoolLinks::link($this->installLinks(),11);
+        $linked=\App\Services\StaffSchoolLinks::resolve($this->identity(1),2);
+        $this->withSession(['ss_user'=>$linked,'_token'=>'csrf'])
+            ->get(self::ORIGIN.'/platform/scholen/1/instellen')->assertOk()
+            ->assertSee('Alpha teachers')->assertDontSee('Beta teachers')
+            ->assertSee('Wissel via de campuskeuze naar deze school om het lokale synchronisatiebeheer te openen.')
+            ->assertSessionHas('ss_user.school_id',2);
+        self::assertSame(['Beta teachers'=>'leerkracht','Beta admin'=>'administratie'],app(\App\Services\SchoolPortalSettings::class)->sync()['groups']);
+        self::assertSame(['Alpha teachers'=>'leerkracht','Alpha admin'=>'administratie'],app(\App\Services\SchoolPortalSettings::class)->syncForSchool(1)['groups']);
         Http::assertNothingSent();
     }
 

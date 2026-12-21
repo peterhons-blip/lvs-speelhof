@@ -9,6 +9,7 @@
 @section('content')
 @php
     $primary = (int)$record->id===1;
+    $activeTarget = (int)$record->id===\App\Services\SchoolContext::id();
     $live = \App\Services\SchoolRelease::permits((int)$record->id,'jobs');
     $messages = \App\Services\SchoolRelease::permits((int)$record->id,'messages');
     $demo = \App\Services\LocalSchoolDemo::enabled();
@@ -235,10 +236,14 @@
                     <p>Er zijn meerdere groepen per rol. Beheer ze via Personeelssynchronisatie.</p>
                 @endif
                 <p><label><input type="checkbox" name="apply_sync" value="1"> Ook de synchronisatie-instellingen bewaren. Ik heb de selectie gecontroleerd.</label></p>
+                @if($activeTarget)
                 <div class="platform-row-actions">
                     <a class="library-button library-button-secondary" href="{{ route('beheer.staff-sync.index') }}">Personeelssynchronisatie</a>
                     <a class="library-button library-button-secondary" href="{{ route('beheer.smartschool-sync.index') }}">Leerlingensynchronisatie</a>
                 </div>
+                @else
+                <p>Wissel via de campuskeuze naar deze school om het lokale synchronisatiebeheer te openen.</p>
+                @endif
                 @else
                 <p><strong>Stap 2 · Bewaar en controleer de selectie</strong></p>
                 <p>Bewaar de geselecteerde groepen, klascodes en veiligheidsdrempels. Voer daarna eerst een testsynchronisatie uit en controleer de aantallen. De schoolstatus bepaalt of synchronisaties mogen starten.</p>
@@ -339,10 +344,14 @@
         <div class="platform-section-head"><span class="platform-section-number" aria-hidden="true">{{ isset($admins)?'06':'05' }}</span><div><h2>Geplande taken</h2><p>Stel per taak het gewenste tijdstip voor deze school in (Europe/Brussels).</p></div></div>
         @if($primary)
         <div class="platform-info"><p>De planning geldt voor deze campus. Beheer Active Directory via de uitvoeringsopties en de rapportmail onder Rapportage.</p>
+            @if($activeTarget)
             <div class="platform-row-actions">
                 <a class="library-button library-button-secondary" href="{{ route('beheer.scheduled-tasks.index') }}">Geplande taken en historiek</a>
                 <a class="library-button library-button-secondary" href="{{ route('beheer.birthdays.index') }}">Verjaardagen en 18-jarigen</a>
             </div>
+            @else
+            <p>Wissel via de campuskeuze naar deze school om de lokale taakinstellingen en historiek te openen.</p>
+            @endif
         </div>
         @else
         <div class="platform-info"><p>Automatische taken zijn {{ $live?'ingeschakeld':'uitgeschakeld' }}. Synchronisaties en berichten volgen hun eigen toestemming in de schoolstatus. De rapportmail stel je afzonderlijk in onder Rapportage.</p></div>
@@ -359,7 +368,7 @@
                 @endif
                 @if($primary && $key==='ad_sync')
                     <div class="platform-task"><strong>{{ $task['label'] }}</strong><span>{{ $task['time'] }} · {{ $task['enabled']?'Aan':'Uit' }}</span>
-                        <a href="{{ route('beheer.scheduled-tasks.index') }}">Instellingen wijzigen</a></div>
+                        @if($activeTarget)<a href="{{ route('beheer.scheduled-tasks.index') }}">Instellingen wijzigen</a>@else<span>Wissel eerst naar deze school</span>@endif</div>
                     @continue
                 @endif
                 <div class="platform-task">
